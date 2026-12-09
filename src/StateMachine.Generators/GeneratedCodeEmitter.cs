@@ -138,9 +138,9 @@ internal static class GeneratedCodeEmitter
                 case SmNodeKind.Step:
                     sb.AppendLine($"        protected abstract global::StateMachine.Core.StepOutcome On{node.Id}Tick(global::StateMachine.Core.StepContext context);");
                     sb.AppendLine();
-                    sb.AppendLine($"        partial void On{node.Id}Enter(global::StateMachine.Core.StepContext context);");
+                    sb.AppendLine($"        protected virtual void On{node.Id}Enter(global::StateMachine.Core.StepContext context) {{ }}");
                     sb.AppendLine();
-                    sb.AppendLine($"        partial void On{node.Id}Exit(global::StateMachine.Core.StepContext context);");
+                    sb.AppendLine($"        protected virtual void On{node.Id}Exit(global::StateMachine.Core.StepContext context) {{ }}");
                     break;
                 case SmNodeKind.Decision:
                     sb.AppendLine($"        protected abstract string Evaluate{node.Id}(global::StateMachine.Core.DecisionContext context);");

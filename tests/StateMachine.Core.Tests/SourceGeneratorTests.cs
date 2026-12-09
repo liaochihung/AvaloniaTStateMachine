@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -63,6 +62,7 @@ internal static class GeneratorTestHelper
     """;
 
     public const string FullImplementation = """
+    using System.Collections.Generic;
     using StateMachine.Core;
 
     namespace TestMachines;
@@ -70,6 +70,12 @@ internal static class GeneratorTestHelper
     public sealed class AlphaImpl : AlphaMachineBase
     {
         public AlphaImpl() { }
+
+        public List<string> Lifecycle { get; } = new();
+
+        protected override void OnprepareEnter(StepContext context) => Lifecycle.Add("prepare-enter");
+
+        protected override void OnprepareExit(StepContext context) => Lifecycle.Add("prepare-exit");
 
         protected override StepOutcome OnprepareTick(StepContext context) => StepOutcome.Next;
 
@@ -81,13 +87,6 @@ internal static class GeneratorTestHelper
     public sealed class BetaImpl : BetaMachineBase
     {
         protected override StepOutcome OnbworkTick(StepContext context) => StepOutcome.Next;
-    }
-
-    public abstract partial class AlphaMachineBase
-    {
-        partial void OnprepareEnter(StepContext context) => EnterCount++;
-
-        internal static int EnterCount;
     }
     """;
 
@@ -205,8 +204,8 @@ public class SourceGeneratorTests
         Assert.Contains(snapshot.History, t => t.FromNodeId == "prepare" && t.ToNodeId == "check");
         Assert.Contains(snapshot.History, t => t.FromNodeId == "gate" && t.ToNodeId == "runChild");
 
-        var enterCount = (int)baseType.GetField("EnterCount", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!.GetValue(null)!;
-        Assert.Equal(1, enterCount);
+        var lifecycle = (IEnumerable<string>)implType.GetProperty("Lifecycle")!.GetValue(instance)!;
+        Assert.Equal(new[] { "prepare-enter", "prepare-exit" }, lifecycle);
     }
 
     [Fact]
