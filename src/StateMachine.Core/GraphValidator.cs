@@ -116,6 +116,12 @@ public sealed class GraphValidator
                 diagnostics.Add(new GraphDiagnostic(GraphIssue.UnknownTransitionTarget, $"Transition 目標節點 '{t.Target}' 不存在。", t.Target, i));
         }
 
+        var referencedLinkTargets = new HashSet<string>(
+            definition.Nodes
+                .Where(n => n.Kind == NodeKind.Link && !string.IsNullOrWhiteSpace(n.LinkTarget))
+                .Select(n => n.LinkTarget!),
+            StringComparer.Ordinal);
+
         foreach (var node in definition.Nodes)
         {
             var outgoing = definition.Outgoing(node.Id);
@@ -133,7 +139,7 @@ public sealed class GraphValidator
 
             if (node.Kind == NodeKind.Link)
             {
-                if (!definition.HasIncoming(node.Id))
+                if (!definition.HasIncoming(node.Id) && !referencedLinkTargets.Contains(node.Id))
                     diagnostics.Add(new GraphDiagnostic(GraphIssue.OrphanLink, $"Link 節點 '{node.Id}' 沒有任何入線（孤立 Link）。", node.Id));
 
                 if (definition.Outgoing(node.Id).Count > 0)

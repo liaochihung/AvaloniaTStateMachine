@@ -5,7 +5,7 @@
 - [x] **1. 多專案骨架與圖表定義／驗證／`.sm.json` 序列化切片**
   建立 `StateMachine.Core` 與 `StateMachine.Core.Tests` 並加入 `AvaloniaTStateMachine.slnx`；實作 6 種節點與連線純資料模型、`GraphValidator`（含唯一 Start、Stop、Port 完整性、Link 配對與循環 `SubMachine` 偵測）及 `StateMachineJsonSerializer`，以行為測試驗證 JSON 往返與所有診斷情境。
 
-- [ ] **2. 單層確定性 Scan 執行引擎切片**
+- [x] **2. 單層確定性 Scan 執行引擎切片**
   在 `StateMachine.Core` 實作 `StepOutcome`、`StepContext` 與 `StateMachineInstance` 單層執行邏輯（`Start`/`Stop`/`Step` 的 Enter-Tick-Exit 與 `TimeProvider` 確定性超時/`Decision`/`Link` 防無窮跳轉/`Fault` 與未預期例外防護/環狀轉換歷程與不可變快照），並以行為測試覆蓋所有合法與禁止轉換。
 
 - [ ] **3. 階層式 `SubMachine` 執行與級聯控制切片**
