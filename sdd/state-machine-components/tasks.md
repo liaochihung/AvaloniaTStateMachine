@@ -8,7 +8,7 @@
 - [x] **2. 單層確定性 Scan 執行引擎切片**
   在 `StateMachine.Core` 實作 `StepOutcome`、`StepContext` 與 `StateMachineInstance` 單層執行邏輯（`Start`/`Stop`/`Step` 的 Enter-Tick-Exit 與 `TimeProvider` 確定性超時/`Decision`/`Link` 防無窮跳轉/`Fault` 與未預期例外防護/環狀轉換歷程與不可變快照），並以行為測試覆蓋所有合法與禁止轉換。
 
-- [ ] **3. 階層式 `SubMachine` 執行與級聯控制切片**
+- [x] **3. 階層式 `SubMachine` 執行與級聯控制切片**
   擴充 `StateMachineInstance` 支援多層 `SubMachine` 節點呼叫：進入時重置並啟動子機台、依子機台 `Stop(Outcome)` 映射父層出口、`Fault` 上報、以及 `Pause`/`Resume`/`StepOnce`/`Reset`/`Abort` 完整父子級聯與巢狀快照回報，補齊對應行為測試。
 
 - [ ] **4. 多站並跑 `ScanCoordinator`、互鎖、飛拍槽與 Fluent Builder 切片**

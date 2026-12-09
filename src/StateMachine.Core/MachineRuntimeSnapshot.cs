@@ -15,4 +15,5 @@ public sealed record MachineRuntimeSnapshot(
     string? FaultCode,
     string? FaultMessage,
     string? AbortReason,
-    IReadOnlyList<TransitionRecord> History);
+    IReadOnlyList<TransitionRecord> History,
+    MachineRuntimeSnapshot? ActiveSubMachine = null);

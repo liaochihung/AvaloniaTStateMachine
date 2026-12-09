@@ -50,6 +50,8 @@ public readonly record struct DecisionContext(string MachineName, string NodeId)
 
 public delegate StepOutcome StepHandler(StepContext context);
 
+public delegate StateMachineInstance? SubMachineFactory(NodeDefinition node);
+
 public delegate string DecisionEvaluator(DecisionContext context);
 
 public sealed record MachineStepHandlers

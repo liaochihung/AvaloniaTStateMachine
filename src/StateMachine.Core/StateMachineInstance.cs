@@ -9,6 +9,7 @@ public class StateMachineInstance
     private readonly StateMachineDefinition _definition;
     private readonly MachineStepHandlers _handlers;
     private readonly TimeProvider _timeProvider;
+    private readonly SubMachineFactory? _subMachineFactory;
     private readonly int _linkHopLimit;
     private readonly TransitionRingBuffer _history;
 
@@ -22,15 +23,18 @@ public class StateMachineInstance
     private string? _faultMessage;
     private string? _abortReason;
     private int _linkHops;
+    private StateMachineInstance? _activeSubMachine;
 
     public StateMachineInstance(
         StateMachineDefinition definition,
         MachineStepHandlers? handlers = null,
         TimeProvider? timeProvider = null,
+        SubMachineFactory? subMachineFactory = null,
+        ISubMachineResolver? subMachineResolver = null,
         int linkHopLimit = DefaultLinkHopLimit,
         int historyCapacity = DefaultHistoryCapacity)
     {
-        var validation = GraphValidator.Validate(definition);
+        var validation = GraphValidator.Validate(definition, subMachineResolver);
         if (!validation.IsValid)
             throw new ArgumentException(
                 $"狀態機圖表驗證失敗：{string.Join("; ", validation.Diagnostics.Select(d => d.Message))}",
@@ -39,6 +43,7 @@ public class StateMachineInstance
         _definition = definition;
         _handlers = handlers ?? new MachineStepHandlers();
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _subMachineFactory = subMachineFactory;
         _linkHopLimit = linkHopLimit;
         _history = new TransitionRingBuffer(historyCapacity);
     }
@@ -80,7 +85,7 @@ public class StateMachineInstance
             return false;
 
         _linkHops = 0;
-        return TickCurrent();
+        return TickCurrent(stepOnce: false);
     }
 
     public bool Pause()
@@ -94,6 +99,7 @@ public class StateMachineInstance
             _timing = false;
         }
 
+        _activeSubMachine?.Pause();
         _state = MachineRunState.Paused;
         return true;
     }
@@ -109,6 +115,7 @@ public class StateMachineInstance
             _timing = true;
         }
 
+        _activeSubMachine?.Resume();
         _state = MachineRunState.Running;
         return true;
     }
@@ -119,7 +126,7 @@ public class StateMachineInstance
             return false;
 
         _linkHops = 0;
-        return TickCurrent();
+        return TickCurrent(stepOnce: true);
     }
 
     public bool Reset()
@@ -127,6 +134,8 @@ public class StateMachineInstance
         if (_state == MachineRunState.Idle)
             return false;
 
+        _activeSubMachine?.Reset();
+        _activeSubMachine = null;
         _state = MachineRunState.Idle;
         _current = null;
         _timing = false;
@@ -144,6 +153,7 @@ public class StateMachineInstance
         if (_state is MachineRunState.Completed or MachineRunState.Faulted or MachineRunState.Aborted or MachineRunState.Idle)
             return false;
 
+        _activeSubMachine?.Abort(reason);
         _state = MachineRunState.Aborted;
         _abortReason = reason;
         return true;
@@ -162,7 +172,8 @@ public class StateMachineInstance
             _faultCode,
             _faultMessage,
             _abortReason,
-            _history.ToArray());
+            _history.ToArray(),
+            _activeSubMachine?.CaptureSnapshot());
     }
 
     protected virtual void OnStepEnter(NodeDefinition node, StepContext context)
@@ -183,7 +194,10 @@ public class StateMachineInstance
     protected virtual string OnDecisionEvaluate(NodeDefinition node, DecisionContext context) =>
         _handlers.Decisions.TryGetValue(node.Id, out var evaluator) ? evaluator(context) : throw new InvalidOperationException($"Decision 節點 '{node.Id}' 未註冊評估函式。");
 
-    private bool TickCurrent()
+    protected virtual StateMachineInstance? OnCreateSubMachine(NodeDefinition node) =>
+        _subMachineFactory?.Invoke(node);
+
+    private bool TickCurrent(bool stepOnce)
     {
         var node = _current;
         if (node is null)
@@ -195,6 +209,8 @@ public class StateMachineInstance
                 return TickStep(node);
             case NodeKind.Decision:
                 return TickDecision(node);
+            case NodeKind.SubMachine:
+                return TickSubMachine(node, stepOnce);
             default:
                 Fault("NO_ACTIVE_NODE", $"當前節點 '{node.Id}' 不可 Tick。");
                 return true;
@@ -206,16 +222,17 @@ public class StateMachineInstance
         var elapsed = StepElapsedNow();
         if (node.TimeoutMs is > 0 && elapsed > TimeSpan.FromMilliseconds(node.TimeoutMs.Value))
         {
-                if (FindTarget(node, "Timeout") is { } timeoutTarget && ExitCurrent())
-                {
+            if (FindTarget(node, "Timeout") is { } timeoutTarget)
+            {
+                if (ExitCurrent())
                     Enter(timeoutTarget.Id, "Timeout");
-                }
-                else
-                {
-                    Fault("STEP_TIMEOUT", $"節點 '{node.Id}' 超過 TimeoutMs={node.TimeoutMs} 且無 'Timeout' 出口。");
-                }
+            }
+            else
+            {
+                Fault("STEP_TIMEOUT", $"節點 '{node.Id}' 超過 TimeoutMs={node.TimeoutMs} 且無 'Timeout' 出口。");
+            }
 
-                return true;
+            return true;
         }
 
         var context = new StepContext(_definition.Name, node.Id, elapsed);
@@ -242,15 +259,62 @@ public class StateMachineInstance
                     ? FaultResult("MISSING_EXIT", $"StepOutcome.To 缺少 port（節點 '{node.Id}'）。")
                     : ResolvePort(node, outcome.Port) ?? true;
             case StepOutcomeKind.Fault:
-                if (FindTarget(node, "Fault") is { } faultTarget && ExitCurrent())
+                if (FindTarget(node, "Fault") is { } faultTarget)
                 {
-                    Enter(faultTarget.Id, "Fault");
+                    if (ExitCurrent())
+                        Enter(faultTarget.Id, "Fault");
                 }
                 else
                 {
                     Fault(outcome.FaultCode ?? "FAULT", outcome.FaultMessage ?? string.Empty);
                 }
 
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private bool TickSubMachine(NodeDefinition node, bool stepOnce)
+    {
+        if (_activeSubMachine is not { } child)
+            return FaultResult("MISSING_SUBMACHINE", $"SubMachine 節點 '{node.Id}' 沒有活動子機台。");
+
+        if (stepOnce)
+            child.StepOnce();
+        else
+            child.Tick();
+
+        switch (child.State)
+        {
+            case MachineRunState.Completed:
+            {
+                var outcome = child.FinalOutcome ?? DefaultStopOutcome;
+                _activeSubMachine = null;
+
+                if (FindTarget(node, outcome) is { } exactTarget)
+                {
+                    Enter(exactTarget.Id, outcome);
+                    return true;
+                }
+
+                if (FindTarget(node, "Next") is { } nextTarget)
+                {
+                    Enter(nextTarget.Id, "Next");
+                    return true;
+                }
+
+                return FaultResult("MISSING_EXIT", $"SubMachine 節點 '{node.Id}' 無 '{outcome}' 出口也無 'Next' 出口。");
+            }
+            case MachineRunState.Faulted:
+                if (FindTarget(node, "Fault") is { } faultTarget)
+                {
+                    _activeSubMachine = null;
+                    Enter(faultTarget.Id, "Fault");
+                    return true;
+                }
+
+                Fault(child.FaultCode ?? "SUBMACHINE_FAULT", child.FaultMessage ?? string.Empty);
                 return true;
             default:
                 return true;
@@ -312,7 +376,7 @@ public class StateMachineInstance
             case NodeKind.Step:
                 _accumulatedElapsed = TimeSpan.Zero;
                 _enteredUtc = _timeProvider.GetUtcNow();
-                _timing = true;
+                _timing = _state == MachineRunState.Running;
                 try
                 {
                     OnStepEnter(target, new StepContext(_definition.Name, target.Id, TimeSpan.Zero));
@@ -352,6 +416,22 @@ public class StateMachineInstance
                 }
 
                 Enter(linkTarget.Id, "Link");
+                break;
+            case NodeKind.SubMachine:
+                _timing = false;
+                _accumulatedElapsed = TimeSpan.Zero;
+                var child = OnCreateSubMachine(target);
+                if (child is null)
+                {
+                    Fault("MISSING_SUBMACHINE", $"SubMachine 節點 '{target.Id}' 無法建立子機台。");
+                    break;
+                }
+
+                if (child.State != MachineRunState.Idle)
+                    child.Reset();
+
+                child.Start();
+                _activeSubMachine = child;
                 break;
             default:
                 _timing = false;
