@@ -38,11 +38,12 @@ public class StateMachineBuilderTests
     {
         var definition = new StateMachineBuilder("Grid")
             .Start()
-            .Step("a")
+            .Step("a", title: "Step A")
             .Step("b")
             .Stop()
             .BuildDefinition();
 
+        Assert.Equal("Step A", definition.NodeById("a")!.Title);
         Assert.All(definition.Nodes, n => Assert.Equal(0, n.Y));
         Assert.Equal([0d, 180d, 360d, 540d], definition.Nodes.Select(n => n.X));
 

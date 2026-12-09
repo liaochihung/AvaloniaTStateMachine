@@ -252,6 +252,55 @@ public class ScanCoordinatorTests
     }
 
     [Fact]
+    public void EStopAbort_ThenResetAllAndStartAll_ResumesNormalTicking()
+    {
+        var ticked = false;
+        var machine = new StateMachineInstance(
+            SimpleMachine(),
+            new MachineStepHandlers { Steps = new Dictionary<string, StepHandler> { ["work"] = _ => { ticked = true; return StepOutcome.Stay; } } });
+        var coordinator = new ScanCoordinator();
+        coordinator.AddStation(machine);
+        coordinator.StartAll();
+
+        coordinator.TriggerInterrupt(InterruptSignal.EStop);
+        coordinator.ExecuteSingleCycle();
+        Assert.Equal(MachineRunState.Aborted, machine.State);
+
+        // 中斷排除後：ResetAll 必須一併清除中斷 lock 存，否則後續週期永遠跳過 Tick
+        coordinator.ResetAll();
+        Assert.Equal(MachineRunState.Idle, machine.State);
+        Assert.Equal(InterruptSignal.None, coordinator.ActiveInterrupt);
+        Assert.Equal(InterruptSignal.None, coordinator.CurrentSnapshot!.ActiveInterrupt);
+
+        coordinator.StartAll();
+        ticked = false;
+        coordinator.ExecuteSingleCycle();
+
+        Assert.True(ticked); // 恢復正常 Tick
+        Assert.Equal(MachineRunState.Running, machine.State);
+    }
+
+    [Fact]
+    public void ControlCommands_PublishSnapshotImmediately()
+    {
+        var machine = Machine("M");
+        var coordinator = new ScanCoordinator();
+        coordinator.AddStation(machine);
+
+        coordinator.StartAll();
+        Assert.Equal(MachineRunState.Running, coordinator.CurrentSnapshot!.Stations[0].State);
+
+        coordinator.PauseAll();
+        Assert.Equal(MachineRunState.Paused, coordinator.CurrentSnapshot!.Stations[0].State);
+
+        coordinator.StepAllOnce();
+        Assert.Equal(MachineRunState.Paused, coordinator.CurrentSnapshot!.Stations[0].State);
+
+        coordinator.ResetAll();
+        Assert.Equal(MachineRunState.Idle, coordinator.CurrentSnapshot!.Stations[0].State);
+    }
+
+    [Fact]
     public void TriggerInterrupt_None_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new ScanCoordinator().TriggerInterrupt(InterruptSignal.None));

@@ -1,8 +1,8 @@
 namespace StateMachine.Core;
 
 /// <summary>
-/// 飛拍／非同步結果交接槽：以序號防呆確保舊序號（遲到）結果永遠不會被後續消費誤用。
-/// 無鎖執行緒安全：整個槽狀態是不可變快照，所有转换皆以單次 CompareExchange 完成，
+/// 非同步結果交接槽：以序號防呆確保舊序號（遲到）結果永遠不會被後續消費誤用。
+/// 無鎖執行緒安全：整個槽狀態是不可變快照，所有轉換皆以單次 CompareExchange 完成，
 /// 杜絕「重設序號與消費同一個值」的撕裂讀取；同一序號僅首次 Publish 生效、僅消費一次。
 /// </summary>
 public sealed class AsyncResultSlot<T>
@@ -11,10 +11,7 @@ public sealed class AsyncResultSlot<T>
     private const int Published = 1;
     private const int Consumed = 2;
 
-    private sealed record SlotState<TValue>(long SequenceId, TValue? Value, int Flags)
-    {
-        public static readonly SlotState<TValue> Empty = new(long.MinValue, default, Armed);
-    }
+    private sealed record SlotState<TValue>(long SequenceId, TValue? Value, int Flags);
 
     private SlotState<T>? _state;
 

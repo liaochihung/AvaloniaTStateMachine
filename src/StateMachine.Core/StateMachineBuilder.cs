@@ -35,11 +35,12 @@ public sealed class StateMachineBuilder
     public StateMachineBuilder Step(
         string id,
         int? timeoutMs = null,
+        string? title = null,
         Action<StepContext>? onEnter = null,
         StepHandler? onTick = null,
         Action<StepContext>? onExit = null)
     {
-        AddNode(new NodeDefinition { Id = id, Kind = NodeKind.Step, TimeoutMs = timeoutMs });
+        AddNode(new NodeDefinition { Id = id, Kind = NodeKind.Step, TimeoutMs = timeoutMs, Title = title });
         if (onEnter is not null)
             _stepEnters[id] = onEnter;
         if (onTick is not null)

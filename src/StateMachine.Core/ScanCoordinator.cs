@@ -1,5 +1,7 @@
 namespace StateMachine.Core;
 
+using System.Diagnostics;
+
 public enum InterruptSignal : byte
 {
     None = 0,
@@ -10,7 +12,7 @@ public enum InterruptSignal : byte
 public sealed record SystemRuntimeSnapshot(
     IReadOnlyList<MachineRuntimeSnapshot> Stations,
     long TickCount,
-    long LastScanTimeMs,
+    double LastScanTimeMs,
     double MaxScanTimeMs,
     double AvgScanTimeMs,
     InterruptSignal ActiveInterrupt);
@@ -23,14 +25,15 @@ public sealed class ScanCoordinator : IDisposable
 {
     private readonly List<StateMachineInstance> _stations = [];
     private readonly object _gate = new();
+    private readonly object _cycleGate = new();
     private Thread? _loopThread;
     private volatile bool _stopRequested;
     private int _interrupt;
     private long _tickCount;
-    private long _lastScanTimeMs;
+    private double _lastScanTimeMs;
     private double _maxScanTimeMs;
     private double _avgScanTimeMs;
-    private bool _interruptHandled;
+    private volatile bool _interruptHandled;
     private SystemRuntimeSnapshot? _snapshot;
 
     public Func<InterruptSignal?>? PreTickSafetyGuard { get; set; }
@@ -83,15 +86,65 @@ public sealed class ScanCoordinator : IDisposable
         }
     }
 
-    public int StartAll() => Stations.Count(s => s.Start());
+    /// <summary>與背景 Scan 週期互斥的全站控制指令；完成後同步刷新快照，讓 UI 立即看到最新狀態。</summary>
+    public int StartAll()
+    {
+        lock (_cycleGate)
+        {
+            var count = Stations.Count(s => s.Start());
+            PublishCurrentSnapshot(ActiveInterrupt);
+            return count;
+        }
+    }
 
-    public int PauseAll() => Stations.Count(s => s.Pause());
+    public int PauseAll()
+    {
+        lock (_cycleGate)
+        {
+            var count = Stations.Count(s => s.Pause());
+            PublishCurrentSnapshot(ActiveInterrupt);
+            return count;
+        }
+    }
 
-    public int ResumeAll() => Stations.Count(s => s.Resume());
+    public int ResumeAll()
+    {
+        lock (_cycleGate)
+        {
+            var count = Stations.Count(s => s.Resume());
+            PublishCurrentSnapshot(ActiveInterrupt);
+            return count;
+        }
+    }
 
-    public int StepAllOnce() => Stations.Count(s => s.StepOnce());
+    public int StepAllOnce()
+    {
+        lock (_cycleGate)
+        {
+            var count = Stations.Count(s => s.StepOnce());
+            PublishCurrentSnapshot(ActiveInterrupt);
+            return count;
+        }
+    }
 
-    public int ResetAll() => Stations.Count(s => s.Reset());
+    /// <summary>重置全站並一併清除中斷锁存，讓機台可在 E-Stop 排除後重新運轉。</summary>
+    public int ResetAll()
+    {
+        lock (_cycleGate)
+        {
+            var count = Stations.Count(s => s.Reset());
+            ClearInterrupt();
+            PublishCurrentSnapshot(ActiveInterrupt);
+            return count;
+        }
+    }
+
+    /// <summary>清除中斷锁存與已處理旗標；TriggerInterrupt 本身維持 100% 無鎖，不受本方法影響。</summary>
+    public void ClearInterrupt()
+    {
+        Volatile.Write(ref _interrupt, 0);
+        _interruptHandled = false;
+    }
 
     public void TriggerInterrupt(InterruptSignal signal)
     {
@@ -153,51 +206,57 @@ public sealed class ScanCoordinator : IDisposable
     {
         while (!_stopRequested)
         {
-            var cycleStart = Environment.TickCount64;
+            var cycleStart = Stopwatch.GetTimestamp();
             RunCycle();
             if (_stopRequested)
                 break;
 
-            var remaining = (long)(targetCycleMs - (Environment.TickCount64 - cycleStart));
-            if (remaining > 0)
-                Thread.Sleep((int)remaining);
+            var remainingMs = targetCycleMs - Stopwatch.GetElapsedTime(cycleStart).TotalMilliseconds;
+            if (remainingMs > 0)
+                Thread.Sleep((int)Math.Ceiling(remainingMs));
         }
     }
 
     private void RunCycle()
     {
-        var cycleStart = Environment.TickCount64;
-        var signal = LatchInterrupt();
-
-        if (signal != InterruptSignal.None)
+        lock (_cycleGate)
         {
-            if (!_interruptHandled)
+            var cycleStart = Stopwatch.GetTimestamp();
+            var signal = LatchInterrupt();
+
+            if (signal != InterruptSignal.None)
             {
-                _interruptHandled = true;
+                if (!_interruptHandled)
+                {
+                    _interruptHandled = true;
+                    foreach (var station in Stations)
+                        station.Abort($"SafetyAbort:{signal}");
+                    OnSafetyAbort?.Invoke(signal);
+                }
+            }
+            else
+            {
+                OnBeforeScan?.Invoke();
                 foreach (var station in Stations)
-                    station.Abort($"SafetyAbort:{signal}");
-                OnSafetyAbort?.Invoke(signal);
-            }
-        }
-        else
-        {
-            OnBeforeScan?.Invoke();
-            foreach (var station in Stations)
-            {
-                if (station.State == MachineRunState.Running)
-                    station.Tick();
+                {
+                    if (station.State == MachineRunState.Running)
+                        station.Tick();
+                }
+
+                OnAfterScan?.Invoke();
             }
 
-            OnAfterScan?.Invoke();
+            Interlocked.Increment(ref _tickCount);
+
+            _lastScanTimeMs = Stopwatch.GetElapsedTime(cycleStart).TotalMilliseconds;
+            _maxScanTimeMs = Math.Max(_maxScanTimeMs, _lastScanTimeMs);
+            _avgScanTimeMs += (_lastScanTimeMs - _avgScanTimeMs) / Math.Max(1, Volatile.Read(ref _tickCount));
+
+            PublishCurrentSnapshot(signal);
         }
+    }
 
-        Interlocked.Increment(ref _tickCount);
-
-        var scanMs = Environment.TickCount64 - cycleStart;
-        _lastScanTimeMs = scanMs;
-        _maxScanTimeMs = Math.Max(_maxScanTimeMs, scanMs);
-        _avgScanTimeMs += (scanMs - _avgScanTimeMs) / Math.Max(1, Volatile.Read(ref _tickCount));
-
+    private void PublishCurrentSnapshot(InterruptSignal signal) =>
         Volatile.Write(ref _snapshot, new SystemRuntimeSnapshot(
             Stations.Select(s => s.CaptureSnapshot()).ToList(),
             Volatile.Read(ref _tickCount),
@@ -205,7 +264,6 @@ public sealed class ScanCoordinator : IDisposable
             _maxScanTimeMs,
             _avgScanTimeMs,
             signal));
-    }
 
     private InterruptSignal LatchInterrupt()
     {
