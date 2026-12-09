@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="AvaloniaTStateMachine/AvaloniaTStateMachine.csproj" />
   <Project Path="src/StateMachine.Core/StateMachine.Core.csproj" />
+  <Project Path="src/StateMachine.Generators/StateMachine.Generators.csproj" />
   <Project Path="tests/StateMachine.Core.Tests/StateMachine.Core.Tests.csproj" />
 </Solution>

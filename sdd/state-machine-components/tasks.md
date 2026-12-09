@@ -14,7 +14,7 @@
 - [x] **4. 多站並跑 `ScanCoordinator`、互鎖、飛拍槽與 Fluent Builder 切片**
   實作 `ScanCoordinator`（單一高優先權 Scan Thread、`ExecuteSingleCycle` 確定性步進、`PreTickSafetyGuard` 與無鎖 `TriggerInterrupt` 中斷快路徑、ScanTime 統計）、無鎖序號防呆 `AsyncResultSlot<T>`，以及 `StateMachineBuilder` 純 C# Fluent API，並以多站互鎖與中斷行為測試驗證。
 
-- [ ] **5. `StateMachine.Generators` Roslyn Source Generator 切片**
+- [x] **5. `StateMachine.Generators` Roslyn Source Generator 切片**
   建立 `netstandard2.0` 的 `StateMachine.Generators` 增量產生器，解析 `AdditionalFiles` 中的 `*.sm.json` 生成強型別 `partial`/`abstract` 基底與 O(1) 無反射分派器，非法圖表輸出 `SMGxxx` 編譯診斷，並以 `CSharpGeneratorDriver` 編譯測試驗證產碼正確可執行。
 
 - [ ] **6. `StateMachine.Avalonia` 畫布核心切片（方案 B：`Nodify.Avalonia 2.0.0`）**
