@@ -44,9 +44,9 @@ public readonly record struct StepOutcome
         new(StepOutcomeKind.Fault, null, code, message);
 }
 
-public sealed record StepContext(string MachineName, string NodeId, TimeSpan StepElapsed);
+public readonly record struct StepContext(string MachineName, string NodeId, TimeSpan StepElapsed);
 
-public sealed record DecisionContext(string MachineName, string NodeId);
+public readonly record struct DecisionContext(string MachineName, string NodeId);
 
 public delegate StepOutcome StepHandler(StepContext context);
 
@@ -57,4 +57,8 @@ public sealed record MachineStepHandlers
     public IReadOnlyDictionary<string, StepHandler> Steps { get; init; } = new Dictionary<string, StepHandler>();
 
     public IReadOnlyDictionary<string, DecisionEvaluator> Decisions { get; init; } = new Dictionary<string, DecisionEvaluator>();
+
+    public IReadOnlyDictionary<string, Action<StepContext>> StepEnters { get; init; } = new Dictionary<string, Action<StepContext>>();
+
+    public IReadOnlyDictionary<string, Action<StepContext>> StepExits { get; init; } = new Dictionary<string, Action<StepContext>>();
 }

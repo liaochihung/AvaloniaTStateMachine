@@ -167,7 +167,60 @@ public class EngineTests
         Assert.Equal(MachineRunState.Faulted, noFaultPort.State);
         Assert.Equal("VAC", noFaultPort.FaultCode);
         Assert.Equal("vacuum fail", noFaultPort.FaultMessage);
-        Assert.Null(noFaultPort.CurrentNodeId);
+        Assert.Equal("stepA", noFaultPort.CurrentNodeId);
+    }
+
+    [Fact]
+    public void PauseFreezesStepElapsed_NoSpuriousTimeoutAfterResume()
+    {
+        var time = new FakeTimeProvider();
+        var machine = new StateMachineInstance(FlowMachine(stepATimeoutMs: 1000), Steps(("stepA", StepOutcome.Stay)), time);
+        machine.Start();
+
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.True(machine.Pause());
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        var frozen = machine.CaptureSnapshot().StepElapsed;
+        Assert.Equal(TimeSpan.FromMilliseconds(500), frozen);
+
+        Assert.True(machine.Resume());
+        Assert.True(machine.Tick());
+        Assert.Equal(MachineRunState.Running, machine.State);
+        Assert.Equal("stepA", machine.CurrentNodeId);
+        Assert.Null(machine.FaultCode);
+    }
+
+    [Fact]
+    public void StepEnterHook_Throws_BecomesFaultedUnhandledException()
+    {
+        var machine = new StateMachineInstance(FlowMachine(), new MachineStepHandlers
+        {
+            StepEnters = new Dictionary<string, Action<StepContext>> { ["stepA"] = _ => throw new InvalidOperationException("enter boom") },
+        });
+
+        Assert.True(machine.Start());
+        Assert.Equal(MachineRunState.Faulted, machine.State);
+        Assert.Equal("UNHANDLED_EXCEPTION", machine.FaultCode);
+        Assert.Equal("enter boom", machine.FaultMessage);
+        Assert.Equal("stepA", machine.CurrentNodeId);
+    }
+
+    [Fact]
+    public void StepExitHook_ThrowsOnTransition_BecomesFaultedUnhandledException()
+    {
+        var machine = new StateMachineInstance(FlowMachine(), new MachineStepHandlers
+        {
+            Steps = new Dictionary<string, StepHandler> { ["stepA"] = _ => StepOutcome.Next },
+            StepExits = new Dictionary<string, Action<StepContext>> { ["stepA"] = _ => throw new InvalidOperationException("exit boom") },
+        });
+        machine.Start();
+
+        Assert.True(machine.Tick());
+        Assert.Equal(MachineRunState.Faulted, machine.State);
+        Assert.Equal("UNHANDLED_EXCEPTION", machine.FaultCode);
+        Assert.Equal("exit boom", machine.FaultMessage);
+        Assert.Equal("stepA", machine.CurrentNodeId);
     }
 
     [Fact]

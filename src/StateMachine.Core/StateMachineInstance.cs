@@ -15,7 +15,8 @@ public class StateMachineInstance
     private MachineRunState _state = MachineRunState.Idle;
     private NodeDefinition? _current;
     private DateTimeOffset _enteredUtc;
-    private bool _enteredAtUtcSet;
+    private TimeSpan _accumulatedElapsed;
+    private bool _timing;
     private string? _finalOutcome;
     private string? _faultCode;
     private string? _faultMessage;
@@ -87,6 +88,12 @@ public class StateMachineInstance
         if (_state != MachineRunState.Running)
             return false;
 
+        if (_timing)
+        {
+            _accumulatedElapsed += _timeProvider.GetUtcNow() - _enteredUtc;
+            _timing = false;
+        }
+
         _state = MachineRunState.Paused;
         return true;
     }
@@ -95,6 +102,12 @@ public class StateMachineInstance
     {
         if (_state != MachineRunState.Paused)
             return false;
+
+        if (_current is { Kind: NodeKind.Step })
+        {
+            _enteredUtc = _timeProvider.GetUtcNow();
+            _timing = true;
+        }
 
         _state = MachineRunState.Running;
         return true;
@@ -116,7 +129,8 @@ public class StateMachineInstance
 
         _state = MachineRunState.Idle;
         _current = null;
-        _enteredAtUtcSet = false;
+        _timing = false;
+        _accumulatedElapsed = TimeSpan.Zero;
         _finalOutcome = null;
         _faultCode = null;
         _faultMessage = null;
@@ -137,9 +151,7 @@ public class StateMachineInstance
 
     public MachineRuntimeSnapshot CaptureSnapshot()
     {
-        TimeSpan? elapsed = _current is { Kind: NodeKind.Step } && _enteredAtUtcSet
-            ? _timeProvider.GetUtcNow() - _enteredUtc
-            : null;
+        TimeSpan? elapsed = _current is { Kind: NodeKind.Step } ? StepElapsedNow() : null;
 
         return new MachineRuntimeSnapshot(
             _definition.Name,
@@ -153,12 +165,16 @@ public class StateMachineInstance
             _history.ToArray());
     }
 
-    protected virtual void OnStepEnter(NodeDefinition node)
+    protected virtual void OnStepEnter(NodeDefinition node, StepContext context)
     {
+        if (_handlers.StepEnters.TryGetValue(node.Id, out var onEnter))
+            onEnter(context);
     }
 
-    protected virtual void OnStepExit(NodeDefinition node)
+    protected virtual void OnStepExit(NodeDefinition node, StepContext context)
     {
+        if (_handlers.StepExits.TryGetValue(node.Id, out var onExit))
+            onExit(context);
     }
 
     protected virtual StepOutcome OnStepTick(NodeDefinition node, StepContext context) =>
@@ -187,14 +203,11 @@ public class StateMachineInstance
 
     private bool TickStep(NodeDefinition node)
     {
-        if (node.TimeoutMs is > 0 && _enteredAtUtcSet)
+        var elapsed = StepElapsedNow();
+        if (node.TimeoutMs is > 0 && elapsed > TimeSpan.FromMilliseconds(node.TimeoutMs.Value))
         {
-            var elapsed = _timeProvider.GetUtcNow() - _enteredUtc;
-            if (elapsed > TimeSpan.FromMilliseconds(node.TimeoutMs.Value))
-            {
-                if (FindTarget(node, "Timeout") is { } timeoutTarget)
+                if (FindTarget(node, "Timeout") is { } timeoutTarget && ExitCurrent())
                 {
-                    ExitCurrent();
                     Enter(timeoutTarget.Id, "Timeout");
                 }
                 else
@@ -203,10 +216,9 @@ public class StateMachineInstance
                 }
 
                 return true;
-            }
         }
 
-        var context = new StepContext(_definition.Name, node.Id, _enteredAtUtcSet ? _timeProvider.GetUtcNow() - _enteredUtc : TimeSpan.Zero);
+        var context = new StepContext(_definition.Name, node.Id, elapsed);
 
         StepOutcome outcome;
         try
@@ -230,9 +242,8 @@ public class StateMachineInstance
                     ? FaultResult("MISSING_EXIT", $"StepOutcome.To 缺少 port（節點 '{node.Id}'）。")
                     : ResolvePort(node, outcome.Port) ?? true;
             case StepOutcomeKind.Fault:
-                if (FindTarget(node, "Fault") is { } faultTarget)
+                if (FindTarget(node, "Fault") is { } faultTarget && ExitCurrent())
                 {
-                    ExitCurrent();
                     Enter(faultTarget.Id, "Fault");
                 }
                 else
@@ -269,7 +280,9 @@ public class StateMachineInstance
         if (FindTarget(node, port) is not { } target)
             return FaultResult("MISSING_EXIT", $"節點 '{node.Id}' 找不到出口 '{port}'。");
 
-        ExitCurrent();
+        if (!ExitCurrent())
+            return true;
+
         Enter(target.Id, port);
         return true;
     }
@@ -297,23 +310,34 @@ public class StateMachineInstance
         switch (target.Kind)
         {
             case NodeKind.Step:
+                _accumulatedElapsed = TimeSpan.Zero;
                 _enteredUtc = _timeProvider.GetUtcNow();
-                _enteredAtUtcSet = true;
-                OnStepEnter(target);
+                _timing = true;
+                try
+                {
+                    OnStepEnter(target, new StepContext(_definition.Name, target.Id, TimeSpan.Zero));
+                }
+                catch (Exception ex)
+                {
+                    Fault("UNHANDLED_EXCEPTION", ex.Message);
+                }
+
                 break;
             case NodeKind.Stop:
-                _enteredAtUtcSet = false;
+                _timing = false;
+                _accumulatedElapsed = TimeSpan.Zero;
                 _finalOutcome = string.IsNullOrWhiteSpace(target.StopOutcome) ? DefaultStopOutcome : target.StopOutcome;
                 _state = MachineRunState.Completed;
                 break;
             case NodeKind.Start:
-                _enteredAtUtcSet = false;
+                _timing = false;
                 var exit = _definition.Outgoing(target.Id).Single();
                 var startTarget = _definition.NodeById(exit.Target)!;
                 Enter(startTarget.Id, NormalizePort(exit.Port));
                 break;
             case NodeKind.Link:
-                _enteredAtUtcSet = false;
+                _timing = false;
+                _accumulatedElapsed = TimeSpan.Zero;
                 _linkHops++;
                 if (_linkHops > _linkHopLimit)
                 {
@@ -323,23 +347,38 @@ public class StateMachineInstance
 
                 if (string.IsNullOrWhiteSpace(target.LinkTarget) || _definition.NodeById(target.LinkTarget) is not { } linkTarget)
                 {
-                    Fault("MISSING_EXIT", $"Link '{target.Id}' 的 LinkTarget 无效。");
+                    Fault("MISSING_EXIT", $"Link '{target.Id}' 的 LinkTarget 無效。");
                     break;
                 }
 
                 Enter(linkTarget.Id, "Link");
                 break;
             default:
-                _enteredAtUtcSet = false;
+                _timing = false;
+                _accumulatedElapsed = TimeSpan.Zero;
                 break;
         }
     }
 
-    private void ExitCurrent()
+    private bool ExitCurrent()
     {
-        if (_current is { Kind: NodeKind.Step } step)
-            OnStepExit(step);
+        if (_current is not { Kind: NodeKind.Step } step)
+            return true;
+
+        try
+        {
+            OnStepExit(step, new StepContext(_definition.Name, step.Id, StepElapsedNow()));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            SetFaulted("UNHANDLED_EXCEPTION", ex.Message);
+            return false;
+        }
     }
+
+    private TimeSpan StepElapsedNow() =>
+        _accumulatedElapsed + (_timing ? _timeProvider.GetUtcNow() - _enteredUtc : TimeSpan.Zero);
 
     private bool FaultResult(string code, string message)
     {
@@ -349,9 +388,25 @@ public class StateMachineInstance
 
     private void Fault(string code, string message)
     {
-        ExitCurrent();
-        _current = null;
-        _enteredAtUtcSet = false;
+        if (_current is { Kind: NodeKind.Step })
+        {
+            try
+            {
+                OnStepExit(_current, new StepContext(_definition.Name, _current.Id, StepElapsedNow()));
+            }
+            catch
+            {
+                // 已在 Fault 路徑上，Exit hook 的二次例外直接吞掉，避免遞歸
+            }
+        }
+
+        SetFaulted(code, message);
+    }
+
+    private void SetFaulted(string code, string message)
+    {
+        _timing = false;
+        _accumulatedElapsed = TimeSpan.Zero;
         _faultCode = code;
         _faultMessage = message;
         _state = MachineRunState.Faulted;
