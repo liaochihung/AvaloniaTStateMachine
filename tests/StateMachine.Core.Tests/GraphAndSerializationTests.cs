@@ -8,14 +8,15 @@ internal static class Fixture
     public static StateMachineDefinition AllKindsMachine() => new()
     {
         Name = "Demo",
+        Namespace = "Demo.Space",
         Nodes =
         [
             new NodeDefinition { Id = "start", Kind = NodeKind.Start, X = 0, Y = 0 },
-            new NodeDefinition { Id = "work", Kind = NodeKind.Step, X = 120, Y = 40, TimeoutMs = 5000 },
+            new NodeDefinition { Id = "work", Kind = NodeKind.Step, X = 120, Y = 40, Title = "工作站", TimeoutMs = 5000 },
             new NodeDefinition { Id = "judge", Kind = NodeKind.Decision, X = 240, Y = 40 },
             new NodeDefinition { Id = "child", Kind = NodeKind.SubMachine, X = 360, Y = 0, SubMachineRef = "Child" },
             new NodeDefinition { Id = "loop", Kind = NodeKind.Link, X = 360, Y = 120, LinkTarget = "work" },
-            new NodeDefinition { Id = "done", Kind = NodeKind.Stop, X = 480, Y = 40 },
+            new NodeDefinition { Id = "done", Kind = NodeKind.Stop, X = 480, Y = 40, StopOutcome = "Done" },
         ],
         Transitions =
         [
@@ -69,12 +70,28 @@ public class JsonSerializerTests
         var original = Fixture.MinimalMachine();
 
         var json = StateMachineJsonSerializer.Serialize(original);
+        Assert.DoesNotContain("timeoutMs", json, StringComparison.Ordinal);
+
         var result = StateMachineJsonSerializer.Deserialize(json);
 
         Assert.True(result.Success);
         Assert.Null(result.Definition!.Nodes[0].TimeoutMs);
         Assert.Null(result.Definition.Nodes[0].SubMachineRef);
         Assert.Null(result.Definition.Transitions[0].Port);
+        Assert.Equal(1, result.Definition.Version);
+    }
+
+    [Fact]
+    public void RoundTrip_Preserves_Title_StopOutcome_Namespace()
+    {
+        var json = StateMachineJsonSerializer.Serialize(Fixture.AllKindsMachine());
+        var result = StateMachineJsonSerializer.Deserialize(json);
+
+        Assert.True(result.Success);
+        var def = result.Definition!;
+        Assert.Equal("Demo.Space", def.Namespace);
+        Assert.Equal("工作站", def.Nodes.Single(n => n.Id == "work").Title);
+        Assert.Equal("Done", def.Nodes.Single(n => n.Id == "done").StopOutcome);
     }
 
     [Fact]
@@ -246,6 +263,123 @@ public class GraphValidatorTests
         var result = GraphValidator.Validate(def);
 
         Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.DuplicatePort);
+    }
+
+    [Fact]
+    public void DuplicatePorts_NullPortNormalizedToNext_ConflictsWithExplicitNext()
+    {
+        var def = Fixture.MinimalMachine() with
+        {
+            Nodes = [.. Fixture.MinimalMachine().Nodes, new NodeDefinition { Id = "judge", Kind = NodeKind.Decision }],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "judge", Port = null, Target = "stop" },
+                new TransitionDefinition { Source = "judge", Port = "Next", Target = "stop" },
+            ],
+        };
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.DuplicatePort);
+    }
+
+    [Fact]
+    public void InvalidIdentifier_NodeIdAndName_ReportsDiagnostics()
+    {
+        var def = Fixture.MinimalMachine() with
+        {
+            Name = "bad-name",
+            Nodes =
+            [
+                new NodeDefinition { Id = "start", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "1bad", Kind = NodeKind.Step },
+                new NodeDefinition { Id = "class", Kind = NodeKind.Step },
+                new NodeDefinition { Id = "stop", Kind = NodeKind.Stop },
+            ],
+            Transitions = [new TransitionDefinition { Source = "start", Target = "stop" }],
+        };
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.InvalidNodeId && d.NodeId == "1bad");
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.InvalidNodeId && d.NodeId == "class");
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.InvalidNodeId && d.NodeId is null);
+    }
+
+    [Fact]
+    public void StartWithZeroExits_ReportsStartMissingExit()
+    {
+        var def = Fixture.MinimalMachine() with { Transitions = [] };
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.StartMissingExit);
+    }
+
+    [Fact]
+    public void StartWithTwoExits_ReportsStartMultipleExits()
+    {
+        var def = Fixture.MinimalMachine() with
+        {
+            Transitions =
+            [
+                new TransitionDefinition { Source = "start", Target = "stop" },
+                new TransitionDefinition { Source = "start", Target = "stop" },
+            ],
+        };
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.StartMultipleExits);
+    }
+
+    [Fact]
+    public void LinkWithOutgoingTransition_ReportsLinkHasOutgoing()
+    {
+        var minimal = Fixture.MinimalMachine();
+        var def = minimal with
+        {
+            Nodes = [.. minimal.Nodes, new NodeDefinition { Id = "loop", Kind = NodeKind.Link, LinkTarget = "stop" }],
+            Transitions =
+            [
+                .. minimal.Transitions,
+                new TransitionDefinition { Source = "start", Target = "loop" },
+                new TransitionDefinition { Source = "loop", Target = "stop" },
+            ],
+        };
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.LinkHasOutgoing);
+    }
+
+    [Fact]
+    public void NonPositiveTimeout_ReportsInvalidTimeout()
+    {
+        var minimal = Fixture.MinimalMachine();
+        var def = minimal with
+        {
+            Nodes = [.. minimal.Nodes, new NodeDefinition { Id = "work", Kind = NodeKind.Step, TimeoutMs = 0 }],
+            Transitions =
+            [
+                .. minimal.Transitions,
+                new TransitionDefinition { Source = "work", Target = "stop" },
+            ],
+        };
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.InvalidTimeout);
+    }
+
+    [Fact]
+    public void SelfReferencingSubMachine_WithoutResolver_ReportsCycle()
+    {
+        var def = Fixture.With("child", NodeKind.SubMachine, subRef: "Minimal");
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.SubMachineCycle);
     }
 
     [Fact]

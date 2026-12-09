@@ -14,11 +14,13 @@ public sealed record NodeDefinition
 {
     public required string Id { get; init; }
     public required NodeKind Kind { get; init; }
+    public string? Title { get; init; }
     public double X { get; init; }
     public double Y { get; init; }
     public int? TimeoutMs { get; init; }
     public string? SubMachineRef { get; init; }
     public string? LinkTarget { get; init; }
+    public string? StopOutcome { get; init; }
 }
 
 public sealed record TransitionDefinition
@@ -31,6 +33,8 @@ public sealed record TransitionDefinition
 public sealed record StateMachineDefinition
 {
     public required string Name { get; init; }
+    public string? Namespace { get; init; }
+    public int Version { get; init; } = 1;
     public required IReadOnlyList<NodeDefinition> Nodes { get; init; }
     public required IReadOnlyList<TransitionDefinition> Transitions { get; init; }
 

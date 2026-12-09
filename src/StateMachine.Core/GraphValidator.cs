@@ -13,6 +13,10 @@ public enum GraphIssue
     UnknownTransitionTarget,
     DuplicatePort,
     DecisionInsufficientExits,
+    StartMissingExit,
+    StartMultipleExits,
+    LinkHasOutgoing,
+    InvalidTimeout,
     LinkMissingTarget,
     LinkUnknownTarget,
     OrphanLink,
@@ -41,6 +45,20 @@ public interface ISubMachineResolver
 
 public sealed class GraphValidator
 {
+    private static readonly HashSet<string> CSharpReservedWords = new(StringComparer.Ordinal)
+    {
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class",
+        "const", "continue", "decimal", "default", "delegate", "do", "double", "else", "enum", "event",
+        "explicit", "extern", "false", "finally", "fixed", "float", "for", "foreach", "goto", "if",
+        "implicit", "in", "int", "interface", "internal", "is", "lock", "long", "namespace", "new",
+        "null", "object", "operator", "out", "override", "params", "private", "protected", "public",
+        "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static",
+        "string", "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong",
+        "unchecked", "unsafe", "ushort", "using", "virtual", "volatile", "while",
+    };
+
+    private const string DefaultPort = "Next";
+
     public static GraphValidationResult Validate(StateMachineDefinition definition) =>
         Validate(definition, resolver: null);
 
@@ -50,12 +68,15 @@ public sealed class GraphValidator
     {
         var diagnostics = new List<GraphDiagnostic>();
 
+        if (!IsValidIdentifier(definition.Name))
+            diagnostics.Add(new GraphDiagnostic(GraphIssue.InvalidNodeId, $"狀態機名稱 '{definition.Name}' 不是合法的 C# 識別字。"));
+
         var starts = definition.Nodes.Where(n => n.Kind == NodeKind.Start).ToList();
         var stops = definition.Nodes.Where(n => n.Kind == NodeKind.Stop).ToList();
 
         foreach (var node in definition.Nodes)
-            if (string.IsNullOrWhiteSpace(node.Id))
-                diagnostics.Add(new GraphDiagnostic(GraphIssue.InvalidNodeId, "節點 Id 不可為空或空白。", node.Id));
+            if (!IsValidIdentifier(node.Id))
+                diagnostics.Add(new GraphDiagnostic(GraphIssue.InvalidNodeId, $"節點 Id '{node.Id}' 不是合法的 C# 識別字（不可為保留字）。", node.Id));
 
         foreach (var group in definition.Nodes.GroupBy(n => n.Id, StringComparer.Ordinal).Where(g => g.Count() > 1))
             diagnostics.Add(new GraphDiagnostic(GraphIssue.DuplicateNodeId, $"節點 Id '{group.Key}' 重複出現。", group.Key));
@@ -69,8 +90,16 @@ public sealed class GraphValidator
             diagnostics.Add(new GraphDiagnostic(GraphIssue.MissingStop, "狀態機缺少 Stop 節點。"));
 
         foreach (var start in starts)
+        {
             if (definition.HasIncoming(start.Id))
                 diagnostics.Add(new GraphDiagnostic(GraphIssue.StartHasIncoming, "Start 節點不可有任何入線。", start.Id));
+
+            var exitCount = definition.Outgoing(start.Id).Count;
+            if (exitCount == 0)
+                diagnostics.Add(new GraphDiagnostic(GraphIssue.StartMissingExit, $"Start 節點 '{start.Id}' 必須剛好有 1 條出口，但目前沒有。", start.Id));
+            else if (exitCount > 1)
+                diagnostics.Add(new GraphDiagnostic(GraphIssue.StartMultipleExits, $"Start 節點 '{start.Id}' 必須剛好有 1 條出口，但目前有 {exitCount} 條。", start.Id));
+        }
 
         foreach (var stop in stops)
             if (definition.Outgoing(stop.Id).Count > 0)
@@ -92,10 +121,12 @@ public sealed class GraphValidator
             var outgoing = definition.Outgoing(node.Id);
 
             foreach (var portGroup in outgoing
-                         .Where(t => t.Port is not null)
-                         .GroupBy(t => t.Port!, StringComparer.Ordinal)
+                         .GroupBy(t => NormalizePort(t.Port), StringComparer.Ordinal)
                          .Where(g => g.Count() > 1))
                 diagnostics.Add(new GraphDiagnostic(GraphIssue.DuplicatePort, $"節點 '{node.Id}' 的出口 '{portGroup.Key}' 重複。", node.Id));
+
+            if (node.TimeoutMs is <= 0)
+                diagnostics.Add(new GraphDiagnostic(GraphIssue.InvalidTimeout, $"節點 '{node.Id}' 的 TimeoutMs 必須为正整數。", node.Id));
 
             if (node.Kind == NodeKind.Decision && outgoing.Count < 2)
                 diagnostics.Add(new GraphDiagnostic(GraphIssue.DecisionInsufficientExits, $"Decision 節點 '{node.Id}' 必須至少有 2 個出口。", node.Id));
@@ -104,6 +135,9 @@ public sealed class GraphValidator
             {
                 if (!definition.HasIncoming(node.Id))
                     diagnostics.Add(new GraphDiagnostic(GraphIssue.OrphanLink, $"Link 節點 '{node.Id}' 沒有任何入線（孤立 Link）。", node.Id));
+
+                if (definition.Outgoing(node.Id).Count > 0)
+                    diagnostics.Add(new GraphDiagnostic(GraphIssue.LinkHasOutgoing, $"Link 節點 '{node.Id}' 不可有出口 Transition（僅能透過 LinkTarget 跳轉）。", node.Id));
 
                 if (string.IsNullOrWhiteSpace(node.LinkTarget))
                     diagnostics.Add(new GraphDiagnostic(GraphIssue.LinkMissingTarget, $"Link 節點 '{node.Id}' 缺少 LinkTarget。", node.Id));
@@ -120,27 +154,36 @@ public sealed class GraphValidator
             }
         }
 
-        if (resolver is not null && HasSubMachineCycle(definition, resolver))
+        if (HasSubMachineCycle(definition, resolver))
             diagnostics.Add(new GraphDiagnostic(GraphIssue.SubMachineCycle, $"偵測到循環 SubMachine 參照（起點 '{definition.Name}'）。", null));
 
         return new GraphValidationResult(diagnostics);
     }
 
-    private static bool HasSubMachineCycle(StateMachineDefinition definition, ISubMachineResolver resolver)
+    private static string NormalizePort(string? port) =>
+        string.IsNullOrWhiteSpace(port) ? DefaultPort : port;
+
+    public static bool IsValidIdentifier(string name) =>
+        !string.IsNullOrEmpty(name)
+        && (char.IsLetter(name[0]) || name[0] == '_')
+        && name.Skip(1).All(c => char.IsLetterOrDigit(c) || c == '_')
+        && !CSharpReservedWords.Contains(name);
+
+    private static bool HasSubMachineCycle(StateMachineDefinition definition, ISubMachineResolver? resolver)
     {
-        var onPath = new HashSet<string>(StringComparer.Ordinal);
+        var onPath = new HashSet<string>(StringComparer.Ordinal) { definition.Name };
         foreach (var node in definition.Nodes.Where(n => n.Kind == NodeKind.SubMachine && !string.IsNullOrWhiteSpace(n.SubMachineRef)))
             if (ReachesSubMachine(node.SubMachineRef!, onPath, resolver))
                 return true;
         return false;
     }
 
-    private static bool ReachesSubMachine(string name, HashSet<string> onPath, ISubMachineResolver resolver)
+    private static bool ReachesSubMachine(string name, HashSet<string> onPath, ISubMachineResolver? resolver)
     {
         if (!onPath.Add(name))
             return true;
 
-        if (resolver.Resolve(name) is { } child)
+        if (resolver?.Resolve(name) is { } child)
             foreach (var node in child.Nodes.Where(n => n.Kind == NodeKind.SubMachine && !string.IsNullOrWhiteSpace(n.SubMachineRef)))
                 if (ReachesSubMachine(node.SubMachineRef!, onPath, resolver))
                     return true;
