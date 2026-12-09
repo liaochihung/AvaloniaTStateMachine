@@ -2,7 +2,7 @@
 
 > 依 Vertical Slice（行為切片）拆分為 8 個可獨立驗證步驟；每完成一條必須執行驗證閘門全數通過才打勾。
 
-- [ ] **1. 多專案骨架與圖表定義／驗證／`.sm.json` 序列化切片**
+- [x] **1. 多專案骨架與圖表定義／驗證／`.sm.json` 序列化切片**
   建立 `StateMachine.Core` 與 `StateMachine.Core.Tests` 並加入 `AvaloniaTStateMachine.slnx`；實作 6 種節點與連線純資料模型、`GraphValidator`（含唯一 Start、Stop、Port 完整性、Link 配對與循環 `SubMachine` 偵測）及 `StateMachineJsonSerializer`，以行為測試驗證 JSON 往返與所有診斷情境。
 
 - [ ] **2. 單層確定性 Scan 執行引擎切片**
