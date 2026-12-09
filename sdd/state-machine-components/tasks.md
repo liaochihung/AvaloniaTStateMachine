@@ -11,7 +11,7 @@
 - [x] **3. 階層式 `SubMachine` 執行與級聯控制切片**
   擴充 `StateMachineInstance` 支援多層 `SubMachine` 節點呼叫：進入時重置並啟動子機台、依子機台 `Stop(Outcome)` 映射父層出口、`Fault` 上報、以及 `Pause`/`Resume`/`StepOnce`/`Reset`/`Abort` 完整父子級聯與巢狀快照回報，補齊對應行為測試。
 
-- [ ] **4. 多站並跑 `ScanCoordinator`、互鎖、飛拍槽與 Fluent Builder 切片**
+- [x] **4. 多站並跑 `ScanCoordinator`、互鎖、飛拍槽與 Fluent Builder 切片**
   實作 `ScanCoordinator`（單一高優先權 Scan Thread、`ExecuteSingleCycle` 確定性步進、`PreTickSafetyGuard` 與無鎖 `TriggerInterrupt` 中斷快路徑、ScanTime 統計）、無鎖序號防呆 `AsyncResultSlot<T>`，以及 `StateMachineBuilder` 純 C# Fluent API，並以多站互鎖與中斷行為測試驗證。
 
 - [ ] **5. `StateMachine.Generators` Roslyn Source Generator 切片**

@@ -409,6 +409,49 @@ public class SubMachineTests
     }
 
     [Fact]
+    public void PausedParent_StepOnceIntoSubMachine_KeepsChildPaused_ThenAdvances()
+    {
+        var machine = BuildParent(
+            ParentMachine([new TransitionDefinition { Source = "sub", Port = "Next", Target = "done" }], [new NodeDefinition { Id = "done", Kind = NodeKind.Stop }]),
+            TwoStepChild(),
+            TwoStepHandlers);
+
+        machine.Start();
+        Assert.True(machine.Pause());
+
+        // 父 Paused 下 StepOnce：run Next → 進入 SubMachine，子機應同步 Paused（而非 Running）
+        Assert.True(machine.StepOnce());
+        var entered = machine.CaptureSnapshot();
+        Assert.Equal("sub", entered.CurrentNodeId);
+        Assert.Equal(MachineRunState.Paused, entered.State);
+        Assert.Equal(MachineRunState.Paused, entered.ActiveSubMachine!.State);
+        Assert.Equal("w1", entered.ActiveSubMachine.CurrentNodeId);
+
+        // 下一次 StepOnce 必須能正常推進子機台（若子機停在 Running 則會卡死）
+        Assert.True(machine.StepOnce());
+        var advanced = machine.CaptureSnapshot();
+        Assert.Equal(MachineRunState.Paused, advanced.State);
+        Assert.Equal("w2", advanced.ActiveSubMachine!.CurrentNodeId);
+        Assert.Equal(MachineRunState.Paused, advanced.ActiveSubMachine.State);
+    }
+
+    [Fact]
+    public void SubMachineFactory_Throws_BecomesFaultedUnhandledException()
+    {
+        var parent = ParentMachine([new TransitionDefinition { Source = "sub", Port = "Pass", Target = "done" }], [new NodeDefinition { Id = "done", Kind = NodeKind.Stop }]);
+        var machine = new StateMachineInstance(
+            parent,
+            new MachineStepHandlers { Steps = new Dictionary<string, StepHandler> { ["run"] = _ => StepOutcome.Next } },
+            subMachineFactory: _ => throw new InvalidOperationException("factory boom"));
+        machine.Start();
+
+        Assert.True(machine.Tick());
+        Assert.Equal(MachineRunState.Faulted, machine.State);
+        Assert.Equal("UNHANDLED_EXCEPTION", machine.FaultCode);
+        Assert.Equal("factory boom", machine.FaultMessage);
+    }
+
+    [Fact]
     public void Constructor_CircularSubMachineHierarchy_Throws()
     {
         var machineA = new StateMachineDefinition

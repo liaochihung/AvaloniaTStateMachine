@@ -420,7 +420,17 @@ public class StateMachineInstance
             case NodeKind.SubMachine:
                 _timing = false;
                 _accumulatedElapsed = TimeSpan.Zero;
-                var child = OnCreateSubMachine(target);
+                StateMachineInstance? child;
+                try
+                {
+                    child = OnCreateSubMachine(target);
+                }
+                catch (Exception ex)
+                {
+                    Fault("UNHANDLED_EXCEPTION", ex.Message);
+                    break;
+                }
+
                 if (child is null)
                 {
                     Fault("MISSING_SUBMACHINE", $"SubMachine 節點 '{target.Id}' 無法建立子機台。");
@@ -431,6 +441,10 @@ public class StateMachineInstance
                     child.Reset();
 
                 child.Start();
+                // 父機 Paused 時經 StepOnce() 進入子機：子機必須同步 Paused，
+                // 否則下一次 StepOnce() 會打進子機 Running 分支而無法推進。
+                if (_state == MachineRunState.Paused)
+                    child.Pause();
                 _activeSubMachine = child;
                 break;
             default:
