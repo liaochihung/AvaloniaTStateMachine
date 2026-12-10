@@ -23,8 +23,8 @@
 - [x] **7. `StateMachine.Avalonia` 設計模式編輯與並排多窗格工作區切片**
   實作 `StateMachineWorkspaceView`：左側階層樹與設計工具箱、中央多窗格分割（Single / 左右並排 / 上下並排 / 左 1 右 2 三窗格）與多 Tab、設計期新增/拖曳節點與拉線、屬性檢查器與即時 `GraphValidator` 錯誤提示、Undo/Redo、儲存 `.sm.json` 與頂部統一控制列（含 E-Stop 與 ScanTime 遙測）。
 
-- [ ] **8. `AvaloniaTStateMachine` 半導體 Die-to-Tape 模擬驗證應用切片**
-  串接 Core / Generators / Avalonia：實作 `PickHead.sm.json` + `PickDieSub.sm.json`（Source Generator 產碼實作）、`TapeIndexerMachine`（Fluent Builder 實作）、背景模擬 Flying Vision Worker 與故障注入控制條（飛拍 NG / 相機超時 / 真空失敗 / E-Stop），預設三窗格並排呈現並完成全套建置、測試與啟動驗證。
+- [ ] **8. `AvaloniaTStateMachine` 經典 PizzaOrder 雙層＋並跑廚房站示範應用切片**
+  串接 Core / Generators / Avalonia，將原 `TStateMachine` 經典語音訂餐範例升級為完整驗證平台：以 `.sm.json` + Source Generator 實作第一層 `PizzaOrderMachine` 與第二層子狀態機 `AddressVerificationMachine`（含超時、取消與地址驗證結果分流），以純 C# `StateMachineBuilder` 實作獨立並跑的 `KitchenStation`（與 `PizzaOrderMachine` 同週期無鎖互鎖觸發烘烤），提供精簡互動條（`Make a Call` 按鈕與分支/超時切換開關），預設三窗格並排顯示並完成全套建置、測試與啟動驗證。
 
 ---
 
@@ -35,7 +35,7 @@
 3. **情境（雙層 SubMachine 結果分流與級聯）**：`PickHead` 進入 `PickDieSub` 後，當子狀態機因真空失敗抵達 `Stop("VacuumFail")`，父層自動沿 `"VacuumFail"` 出口進入異常處理；對父層下達 `Pause()` 或 `Abort()` 時，子狀態機在同一週期內同步切換狀態。
 4. **情境（飛拍序號防呆與硬體 E-Stop 中斷）**：發起 `Arm(seq=2)` 後，若遲到的 `seq=1` 飛拍結果才 `Publish`，`WaitVisionResult` 必忽略舊結果繼續等待；在任意時刻從另一執行緒觸發 `TriggerInterrupt(EStop)`，下一個 Scan 週期開頭即跳過所有站別 `Tick()` 並將全站級聯切入 `Aborted`。
 5. **情境（Source Generator 編譯期保護）**：修改 `.sm.json` 新增一個 `Step` 節點但未在對應 C# 類別實作 `On<Node>Tick`，執行 `dotnet build` 必產生編譯錯誤；補齊後零反射通過編譯且正常運作。
-6. **情境（多窗格並排即時監控與設計編輯）**：啟動 `AvaloniaTStateMachine` 後預設並排顯示 `PickHead`、`PickDieSub` 與 `TapeIndexer`；按 Start 可即時看到三張圖節點同步高亮與互鎖流轉、Pause + Single-Step 可逐拍推進、注入 NG/超時/真空失敗/E-Stop 行為完全正確；切換至 Design Mode 可新增/拖拉節點、拉線、Undo/Redo 並儲存 `.sm.json`。
+6. **情境（多窗格並排即時監控與設計編輯）**：啟動 `AvaloniaTStateMachine` 後預設三窗格並排顯示 `PizzaOrderMachine`、`AddressVerificationMachine`（第二層）與 `KitchenStation`（並跑站）；按 Start 後點 `Make a Call` 可即時看到三張圖節點同步高亮與互鎖流轉（含 `CollectAddress` 節點徽章顯示子步驟、`SaveOrder` 觸發 `KitchenStation` 烘烤）、Pause + Single-Step 可逐拍推進、切換 More Pizza / Address Valid / Confirm Order / Simulate Timeout / E-Stop 行為完全正確；切換至 Design Mode 可新增/拖拉節點、拉線、Undo/Redo 並儲存 `.sm.json`。
 
 ---
 

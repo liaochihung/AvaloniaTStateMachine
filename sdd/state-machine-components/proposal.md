@@ -48,11 +48,11 @@
   - `StateMachineWorkspaceView`：多窗格並排工作區（左側階層樹＋設計工具箱、中央支援 Single / 左右並排 / 上下並排 / 左 1 右 2 三窗格與多 Tab、右側屬性與即時轉換追蹤面板、頂部統一控制列與 E-Stop 按鈕）。
   - UI 與引擎完全解耦：UI 端透過 `DispatcherTimer`（~30fps）被動讀取 `ScanCoordinator` 發布的不可變 `SystemRuntimeSnapshot`，Control Thread 永不觸碰 UI。
 
-### 4. `AvaloniaTStateMachine`（半導體 Die-to-Tape 模擬驗證應用）
-- 升級現有範例 App 為完整雙站互鎖＋雙層子狀態機驗證平台：
-  - `PickHead`（主取放站，`.sm.json` + Source Generator）呼叫第二層 `PickDieSub`（吸取重試子狀態機，`.sm.json` + Source Generator）。
-  - `TapeIndexer`（獨立載帶站，純 C# `StateMachineBuilder`），與 `PickHead` 共用同週期無鎖互鎖。
-  - 背景模擬 Flying Vision Worker 透過 `AsyncResultSlot<VisionResult>` 回傳補償值；提供一鍵故障注入（飛拍 NG、相機超時、真空失敗、硬體 E-Stop 中斷），預設三窗格並排同步監看。
+### 4. `AvaloniaTStateMachine`（經典 PizzaOrder 雙層＋並跑廚房站示範應用）
+- 承襲原 `TStateMachine` 經典語音電話訂披薩範例並升級為完整多層＋多站互鎖驗證平台：
+  - `PizzaOrderMachine`（第一層主流程，`.sm.json` + Source Generator）呼叫第二層 `AddressVerificationMachine`（地址驗證子狀態機，`.sm.json` + Source Generator，回傳 `Done` / `InvalidAddress` 結果碼分流）。
+  - `KitchenStation`（獨立並跑廚房站，純 C# `StateMachineBuilder`），與 `PizzaOrderMachine` 共用同週期無鎖訊號互鎖（點餐儲存後自動觸發烘烤並通知完成）。
+  - 精簡互動控制列（`Make a Call` 按鈕與 `More Pizza` / `Address Valid` / `Confirm Order` / `Simulate Timeout` 開關，加上工作區內建 Start / Pause / Step / Reset / E-Stop），預設三窗格並排同步監看。
 
 ---
 
@@ -113,4 +113,4 @@
 - `src/StateMachine.Generators/`：Roslyn Incremental Source Generator（`netstandard2.0`）
 - `src/StateMachine.Avalonia/`：基於 `Nodify.Avalonia 2.0.0` 的 `StateMachineCanvas`、`StateMachineWorkspaceView`、ViewModels、Fluent 主題資源
 - `tests/StateMachine.Core.Tests/`：涵蓋引擎、階層級聯、超時、多站互鎖與中斷、JSON/驗證、Source Generator 的行為測試
-- `AvaloniaTStateMachine/Machines/` & `Simulation/`：Die-to-Tape 模擬機台（`PickHead.sm.json` + `.cs`、`PickDieSub.sm.json` + `.cs`、`TapeIndexerMachine.cs`、`DieToTapeSimulator.cs`）
+- `AvaloniaTStateMachine/Machines/` & `Simulation/`：PizzaOrder 雙層與並跑廚房示範機台（`PizzaOrder.sm.json` + `PizzaOrderMachine.cs`、`AddressVerification.sm.json` + `AddressVerificationMachine.cs`、`KitchenStationMachine.cs`、`PizzaShopSimulation.cs`）
