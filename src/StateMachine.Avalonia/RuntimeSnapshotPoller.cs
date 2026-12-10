@@ -6,8 +6,11 @@ namespace StateMachine.Avalonia;
 
 /// <summary>
 /// Pulls immutable snapshots from <see cref="ScanCoordinator"/> on the UI thread
-/// (~30fps) and fans them out to matching documents. The scan thread is never
-/// touched; only the already-published snapshot is read.
+/// (~30fps) and fans them out to matching documents. Nested ActiveSubMachine
+/// snapshots are expanded recursively so second-level sub-machine canvases also
+/// receive highlights; documents whose machine is not currently active get their
+/// runtime highlight cleared. The scan thread is never touched; only the
+/// already-published snapshot is read.
 /// </summary>
 public sealed class RuntimeSnapshotPoller : IDisposable
 {
@@ -58,19 +61,43 @@ public sealed class RuntimeSnapshotPoller : IDisposable
         _timer = null;
     }
 
-    private void OnTick(object? sender, EventArgs e)
+    public void ApplySystemSnapshot(SystemRuntimeSnapshot system)
     {
-        var system = _coordinator.CurrentSnapshot;
-        if (system is null)
-            return;
+        ArgumentNullException.ThrowIfNull(system);
+
+        var byName = new Dictionary<string, MachineRuntimeSnapshot>(StringComparer.Ordinal);
+        CollectSnapshots(system, byName);
 
         foreach (var document in _documents)
         {
-            var station = system.Stations.FirstOrDefault(s =>
-                string.Equals(s.MachineName, document.Name, StringComparison.Ordinal));
-            if (station is not null)
-                document.ApplySnapshot(station);
+            if (byName.TryGetValue(document.Name, out var snapshot))
+                document.ApplySnapshot(snapshot);
+            else
+                document.ClearRuntimeHighlight();
         }
+    }
+
+    private static void CollectSnapshots(
+        SystemRuntimeSnapshot system,
+        Dictionary<string, MachineRuntimeSnapshot> byName)
+    {
+        foreach (var station in system.Stations)
+        {
+            byName.TryAdd(station.MachineName, station);
+            var sub = station.ActiveSubMachine;
+            while (sub is not null)
+            {
+                byName.TryAdd(sub.MachineName, sub);
+                sub = sub.ActiveSubMachine;
+            }
+        }
+    }
+
+    private void OnTick(object? sender, EventArgs e)
+    {
+        var system = _coordinator.CurrentSnapshot;
+        if (system is not null)
+            ApplySystemSnapshot(system);
     }
 
     public void Dispose() => Stop();

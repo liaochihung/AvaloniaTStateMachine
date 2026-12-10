@@ -1,3 +1,4 @@
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace StateMachine.Avalonia.ViewModels;
@@ -14,11 +15,11 @@ public sealed partial class TransitionViewModel : ObservableObject
 
     public SemanticTone SemanticTone { get; init; } = SemanticTone.Normal;
 
-    public string ConnectionStrokeHex => SemanticTone switch
+    public IBrush StrokeBrush => SemanticTone switch
     {
-        SemanticTone.Positive => "#2ECC71",
-        SemanticTone.Negative => "#E74C3C",
-        _ => "#9AA5B1",
+        SemanticTone.Positive => PositiveStroke,
+        SemanticTone.Negative => NegativeStroke,
+        _ => NormalStroke,
     };
 
     [ObservableProperty]
@@ -29,4 +30,10 @@ public sealed partial class TransitionViewModel : ObservableObject
     private bool _isRecentlyTaken;
 
     public double StrokeThicknessPx => IsRecentlyTaken ? 4 : 2;
+
+    private static readonly IBrush NormalStroke = Frozen("#9AA5B1");
+    private static readonly IBrush PositiveStroke = Frozen("#2ECC71");
+    private static readonly IBrush NegativeStroke = Frozen("#E74C3C");
+
+    private static IBrush Frozen(string hex) => new SolidColorBrush(Color.Parse(hex));
 }

@@ -85,15 +85,7 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        foreach (var node in Nodes)
-        {
-            node.IsActive = false;
-            node.IsPaused = false;
-            node.IsFaulted = false;
-            node.StepElapsedMs = 0;
-            node.TimeoutProgress = 0;
-            node.SubMachineActiveNodeTitle = null;
-        }
+        ResetRuntimeFlags();
 
         if (snapshot.CurrentNodeId is { } currentId)
         {
@@ -105,6 +97,7 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
                     or MachineRunState.Completed;
                 node.IsPaused = snapshot.State == MachineRunState.Paused;
                 node.IsFaulted = snapshot.State == MachineRunState.Faulted;
+                node.IsAborted = snapshot.State == MachineRunState.Aborted;
                 node.StepElapsedMs = snapshot.StepElapsed?.TotalMilliseconds ?? 0;
                 node.TimeoutProgress = node.TimeoutMs is > 0
                     ? Math.Clamp(node.StepElapsedMs / node.TimeoutMs.Value, 0, 1)
@@ -127,6 +120,27 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
                 && string.Equals(t.DisplayPortName, NormalizePort(last.Port), StringComparison.Ordinal));
             if (target is not null)
                 target.IsRecentlyTaken = true;
+        }
+    }
+
+    public void ClearRuntimeHighlight()
+    {
+        ResetRuntimeFlags();
+        foreach (var transition in Transitions)
+            transition.IsRecentlyTaken = false;
+    }
+
+    private void ResetRuntimeFlags()
+    {
+        foreach (var node in Nodes)
+        {
+            node.IsActive = false;
+            node.IsPaused = false;
+            node.IsFaulted = false;
+            node.IsAborted = false;
+            node.StepElapsedMs = 0;
+            node.TimeoutProgress = 0;
+            node.SubMachineActiveNodeTitle = null;
         }
     }
 
@@ -200,8 +214,13 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
             if (node.InputPort is not null)
                 node.InputPort.IsConnected = definition.HasIncoming(node.Id);
 
+            var multiExit = node.IsDecision || node.OutputPorts.Count > 1;
             foreach (var port in node.OutputPorts)
+            {
                 port.IsConnected = Transitions.Any(t => ReferenceEquals(t.SourcePort, port));
+                port.ShowNameLabel = multiExit
+                    || (port.Name.Length > 0 && !string.Equals(port.Name, "Next", StringComparison.Ordinal));
+            }
 
             UpdatePortAnchors(node);
         }
@@ -237,10 +256,4 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
 
     internal static string NormalizePort(string? port) =>
         string.IsNullOrWhiteSpace(port) ? "Next" : port;
-}
-
-internal static class TransitionViewModelExtensions
-{
-    internal static void SetIsRecentlyTaken(this TransitionViewModel transition) =>
-        transition.IsRecentlyTaken = true;
 }

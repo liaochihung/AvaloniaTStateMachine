@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Avalonia;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using StateMachine.Core;
 
@@ -64,41 +65,43 @@ public sealed partial class NodeViewModel : ObservableObject
     public bool IsSubMachine => Kind == NodeKind.SubMachine;
     public bool IsLink => Kind == NodeKind.Link;
 
-    public string NodeBackgroundHex => Kind switch
+    public IBrush NodeBackground => Kind switch
     {
-        NodeKind.Start => "#1B7A43",
-        NodeKind.Stop => "#7A1B25",
-        NodeKind.Step => "#223041",
-        NodeKind.Decision => "Transparent",
-        NodeKind.SubMachine => "#2B2350",
-        NodeKind.Link => "Transparent",
-        _ => "#223041",
+        NodeKind.Start => StartBackground,
+        NodeKind.Stop => StopBackground,
+        NodeKind.Step => StepBackground,
+        NodeKind.Decision => TransparentBrush,
+        NodeKind.SubMachine => SubMachineBackground,
+        NodeKind.Link => TransparentBrush,
+        _ => StepBackground,
     };
 
-    public string NodeBorderHex => Kind switch
+    public IBrush NodeBorderBrush => Kind switch
     {
-        NodeKind.Start => "#34C77B",
-        NodeKind.Stop => "#E74C3C",
-        NodeKind.Step => "#3D5A80",
-        NodeKind.Decision => "Transparent",
-        NodeKind.SubMachine => "#7C6BD1",
-        NodeKind.Link => "Transparent",
-        _ => "#3D5A80",
+        NodeKind.Start => StartBorder,
+        NodeKind.Stop => StopBorder,
+        NodeKind.Step => StepBorder,
+        NodeKind.Decision => TransparentBrush,
+        NodeKind.SubMachine => SubMachineBorder,
+        NodeKind.Link => TransparentBrush,
+        _ => StepBorder,
     };
 
-
-    public double NodeCornerRadius => Kind switch
+    public CornerRadius NodeCornerRadius => Kind switch
     {
-        NodeKind.Start => 999,
-        NodeKind.Stop => 999,
-        NodeKind.Step => 10,
-        NodeKind.Decision => 0,
-        NodeKind.SubMachine => 8,
-        NodeKind.Link => 0,
-        _ => 10,
+        NodeKind.Start => CapsuleRadius,
+        NodeKind.Stop => CapsuleRadius,
+        NodeKind.Step => CardRadius,
+        NodeKind.Decision => ZeroRadius,
+        NodeKind.SubMachine => SubMachineRadius,
+        NodeKind.Link => ZeroRadius,
+        _ => CardRadius,
     };
 
-    public double NodeBorderThickness => Kind is NodeKind.Stop or NodeKind.SubMachine ? 3 : Kind is NodeKind.Decision or NodeKind.Link ? 0 : 2;
+    public Thickness NodeBorderThickness =>
+        Kind is NodeKind.Stop or NodeKind.SubMachine ? BorderThick
+        : Kind is NodeKind.Decision or NodeKind.Link ? ThicknessZero
+        : BorderThin;
 
     public PortViewModel? InputPort { get; internal set; }
 
@@ -113,21 +116,29 @@ public sealed partial class NodeViewModel : ObservableObject
     internal void RaiseDraggabilityChanged() => OnPropertyChanged(nameof(IsDraggable));
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HighlightBrushHex), nameof(HighlightThickness))]
+    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness))]
     private bool _isActive;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HighlightBrushHex), nameof(HighlightThickness))]
+    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness))]
     private bool _isPaused;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HighlightBrushHex), nameof(HighlightThickness))]
+    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness))]
     private bool _isFaulted;
 
-    public string? HighlightBrushHex =>
-        IsFaulted ? "#E74C3C" : IsPaused ? "#F5A623" : IsActive ? "#35D07F" : null;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness))]
+    private bool _isAborted;
 
-    public double HighlightThickness => HighlightBrushHex is null ? 0 : 3;
+    public IBrush? HighlightBrush =>
+        IsAborted ? AbortedHighlight
+        : IsFaulted ? FaultedHighlight
+        : IsPaused ? PausedHighlight
+        : IsActive ? ActiveHighlight
+        : null;
+
+    public Thickness HighlightThickness => HighlightBrush is null ? ThicknessZero : HighlightThick;
 
     [ObservableProperty]
     private double _stepElapsedMs;
@@ -140,4 +151,29 @@ public sealed partial class NodeViewModel : ObservableObject
     private string? _subMachineActiveNodeTitle;
 
     public bool HasSubActiveStep => !string.IsNullOrEmpty(SubMachineActiveNodeTitle);
+
+    private static readonly IBrush TransparentBrush = Brushes.Transparent;
+    private static readonly IBrush StartBackground = Frozen("#1B7A43");
+    private static readonly IBrush StopBackground = Frozen("#7A1B25");
+    private static readonly IBrush StepBackground = Frozen("#223041");
+    private static readonly IBrush SubMachineBackground = Frozen("#2B2350");
+    private static readonly IBrush StartBorder = Frozen("#34C77B");
+    private static readonly IBrush StopBorder = Frozen("#E74C3C");
+    private static readonly IBrush StepBorder = Frozen("#3D5A80");
+    private static readonly IBrush SubMachineBorder = Frozen("#7C6BD1");
+    private static readonly IBrush ActiveHighlight = Frozen("#35D07F");
+    private static readonly IBrush PausedHighlight = Frozen("#F5A623");
+    private static readonly IBrush FaultedHighlight = Frozen("#E74C3C");
+    private static readonly IBrush AbortedHighlight = Frozen("#FF2D55");
+
+    private static readonly CornerRadius CapsuleRadius = new(999);
+    private static readonly CornerRadius CardRadius = new(10);
+    private static readonly CornerRadius SubMachineRadius = new(8);
+    private static readonly CornerRadius ZeroRadius = new(0);
+    private static readonly Thickness BorderThick = new(3);
+    private static readonly Thickness BorderThin = new(2);
+    private static readonly Thickness HighlightThick = new(3);
+    private static readonly Thickness ThicknessZero = new(0);
+
+    private static IBrush Frozen(string hex) => new SolidColorBrush(Color.Parse(hex));
 }

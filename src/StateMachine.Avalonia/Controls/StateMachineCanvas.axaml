@@ -23,8 +23,8 @@
       <DataTemplate DataType="{x:Type vm:NodeViewModel}">
         <Border Width="{Binding NodeWidth}"
                 Height="{Binding NodeHeight}"
-                Background="{Binding NodeBackgroundHex}"
-                BorderBrush="{Binding NodeBorderHex}"
+                Background="{Binding NodeBackground}"
+                BorderBrush="{Binding NodeBorderBrush}"
                 BorderThickness="{Binding NodeBorderThickness}"
                 CornerRadius="{Binding NodeCornerRadius}">
           <Panel>
@@ -50,7 +50,8 @@
                        TextAlignment="Center"
                        TextWrapping="Wrap"
                        Margin="10"
-                       VerticalAlignment="Center" />
+                       VerticalAlignment="Center"
+                       IsVisible="{Binding !IsLink}" />
 
             <TextBlock Text="{Binding LinkTarget}"
                        Foreground="#9FE8DF"
@@ -91,7 +92,7 @@
                          VerticalAlignment="Bottom"
                          IsVisible="{Binding IsTimeoutEnabled}" />
 
-            <Border BorderBrush="{Binding HighlightBrushHex}"
+            <Border BorderBrush="{Binding HighlightBrush}"
                     BorderThickness="{Binding HighlightThickness}"
                     CornerRadius="{Binding NodeCornerRadius}"
                     IsHitTestVisible="False" />
@@ -106,11 +107,19 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:PortViewModel}">
-                  <Ellipse Width="12" Height="12"
-                           Fill="{Binding FillHex}"
-                           Stroke="White" StrokeThickness="1.5"
-                           Canvas.Left="{Binding MarkerLeft}"
-                           Canvas.Top="{Binding MarkerTop}" />
+                  <StackPanel Orientation="Horizontal"
+                              Canvas.Left="{Binding MarkerLeft}"
+                              Canvas.Top="{Binding MarkerTop}">
+                    <Ellipse Width="12" Height="12"
+                             Fill="{Binding FillBrush}"
+                             Stroke="White" StrokeThickness="1.5" />
+                    <TextBlock Text="{Binding Name}"
+                               Foreground="#D7E3F0"
+                               FontSize="10"
+                               VerticalAlignment="Center"
+                               Margin="3,0,0,0"
+                               IsVisible="{Binding ShowNameLabel}" />
+                  </StackPanel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>

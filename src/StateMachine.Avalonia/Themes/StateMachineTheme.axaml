@@ -19,7 +19,7 @@
                                       Target="{Binding TargetPort.Anchor}"
                                       SourcePosition="Right"
                                       TargetPosition="Left"
-                                      Stroke="{Binding ConnectionStrokeHex}"
+                                      Stroke="{Binding StrokeBrush}"
                                       StrokeThickness="{Binding StrokeThicknessPx}"
                                       Fill="Transparent"
                                       ArrowEnds="End"

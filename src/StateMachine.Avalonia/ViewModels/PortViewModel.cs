@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace StateMachine.Avalonia.ViewModels;
@@ -24,8 +25,16 @@ public sealed partial class PortViewModel : ObservableObject
     public double MarkerTop => OffsetY - NodeLayout.PortRadius;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(FillHex))]
     private bool _isConnected;
 
-    public string FillHex => IsInput ? "#8899AA" : "#4FA3E3";
+    /// <summary>Shows the exit-name label (True/False/Timeout/...) beside the port dot.</summary>
+    [ObservableProperty]
+    private bool _showNameLabel;
+
+    public IBrush FillBrush => IsInput ? InputFill : OutputFill;
+
+    private static readonly IBrush InputFill = Frozen("#8899AA");
+    private static readonly IBrush OutputFill = Frozen("#4FA3E3");
+
+    private static IBrush Frozen(string hex) => new SolidColorBrush(Color.Parse(hex));
 }
