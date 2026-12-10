@@ -1,0 +1,47 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:nodify="clr-namespace:Nodify.Avalonia;assembly=Nodify.Avalonia"
+        xmlns:connections="clr-namespace:Nodify.Avalonia.Connections;assembly=Nodify.Avalonia"
+        xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels">
+
+  <!-- Nodify base control themes (editor template, connectors, selection rectangle). -->
+  <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
+
+  <!-- ============================ Connections ============================ -->
+  <!-- Orthogonal step connection; stroke color/thickness come from the transition VM
+       (SemanticTone + IsRecentlyTaken), so no selector predicates are needed. -->
+
+  <Style Selector="nodify|NodifyEditor">
+    <Setter Property="ConnectionTemplate">
+      <Setter.Value>
+        <DataTemplate DataType="{x:Type vm:TransitionViewModel}">
+          <connections:StepConnection Source="{Binding SourcePort.Anchor}"
+                                      Target="{Binding TargetPort.Anchor}"
+                                      SourcePosition="Right"
+                                      TargetPosition="Left"
+                                      Stroke="{Binding ConnectionStrokeHex}"
+                                      StrokeThickness="{Binding StrokeThicknessPx}"
+                                      Fill="Transparent"
+                                      ArrowEnds="End"
+                                      ArrowSize="10,10" />
+        </DataTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- ============================ Node containers ============================ -->
+
+  <Style Selector="nodify|ItemContainer" x:DataType="vm:NodeViewModel">
+    <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
+    <Setter Property="IsDraggable" Value="{Binding IsDraggable}" />
+    <Setter Property="IsSelectable" Value="True" />
+  </Style>
+
+  <!-- ============================ Timeout bar ============================ -->
+
+  <Style Selector="ProgressBar.timeoutBar">
+    <Setter Property="Foreground" Value="#F5A623" />
+    <Setter Property="Background" Value="#101820" />
+  </Style>
+
+</Styles>

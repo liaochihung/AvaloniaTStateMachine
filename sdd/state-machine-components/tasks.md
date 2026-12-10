@@ -17,7 +17,7 @@
 - [x] **5. `StateMachine.Generators` Roslyn Source Generator 切片**
   建立 `netstandard2.0` 的 `StateMachine.Generators` 增量產生器，解析 `AdditionalFiles` 中的 `*.sm.json` 生成強型別 `partial`/`abstract` 基底與 O(1) 無反射分派器，非法圖表輸出 `SMGxxx` 編譯診斷，並以 `CSharpGeneratorDriver` 編譯測試驗證產碼正確可執行。
 
-- [ ] **6. `StateMachine.Avalonia` 畫布核心切片（方案 B：`Nodify.Avalonia 2.0.0`）**
+- [x] **6. `StateMachine.Avalonia` 畫布核心切片（方案 B：`Nodify.Avalonia 2.0.0`）**
   建立 `StateMachine.Avalonia` 並封裝 `Nodify.Avalonia 2.0.0`（透過自有 `GraphDocumentViewModel` 隔離底層依賴）；實作 6 種工控節點樣式模板、正交連線與出口顏色標籤、執行期 30fps 被動快照拉取高亮／超時條／`SubMachine` 子步驟徽章，以及雙擊 `SubMachine` 與 `Step` 的外部事件。
 
 - [ ] **7. `StateMachine.Avalonia` 設計模式編輯與並排多窗格工作區切片**

@@ -1,0 +1,123 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:nodify="clr-namespace:Nodify.Avalonia;assembly=Nodify.Avalonia"
+             xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels"
+             x:Class="StateMachine.Avalonia.Controls.StateMachineCanvas"
+             x:Name="CanvasRoot"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DesignWidth="800" d:DesignHeight="450">
+
+  <UserControl.Styles>
+    <StyleInclude Source="avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml" />
+  </UserControl.Styles>
+
+  <nodify:NodifyEditor x:Name="Editor"
+                       Background="Transparent"
+                       ItemsSource="{Binding #CanvasRoot.GraphDocument.Nodes}"
+                       SelectedItem="{Binding #CanvasRoot.GraphDocument.SelectedNode}"
+                       Connections="{Binding #CanvasRoot.GraphDocument.Transitions}"
+                       SelectedConnection="{Binding #CanvasRoot.GraphDocument.SelectedTransition}">
+    <nodify:NodifyEditor.DataTemplates>
+      <DataTemplate DataType="{x:Type vm:NodeViewModel}">
+        <Border Width="{Binding NodeWidth}"
+                Height="{Binding NodeHeight}"
+                Background="{Binding NodeBackgroundHex}"
+                BorderBrush="{Binding NodeBorderHex}"
+                BorderThickness="{Binding NodeBorderThickness}"
+                CornerRadius="{Binding NodeCornerRadius}">
+          <Panel>
+            <Border x:Name="StopFrame" Margin="4"
+                    CornerRadius="999" BorderThickness="2" BorderBrush="#E74C3C"
+                    IsVisible="{Binding IsStop}" />
+            <Border x:Name="SubFrame" Margin="5"
+                    CornerRadius="6" BorderThickness="1.5" BorderBrush="#A79BEC"
+                    IsVisible="{Binding IsSubMachine}" />
+            <Polygon x:Name="DiamondShape"
+                     Points="84,2 166,52 84,102 2,52"
+                     Fill="#6B5518" Stroke="#E8B84B" StrokeThickness="2"
+                     IsVisible="{Binding IsDecision}" />
+            <Ellipse x:Name="LinkCircle"
+                     Width="44" Height="44"
+                     Fill="#0F5661" Stroke="#2EC4B6" StrokeThickness="2"
+                     IsVisible="{Binding IsLink}" />
+
+            <TextBlock Text="{Binding DisplayName}"
+                       Foreground="White"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Margin="10"
+                       VerticalAlignment="Center" />
+
+            <TextBlock Text="{Binding LinkTarget}"
+                       Foreground="#9FE8DF"
+                       FontSize="10"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       Margin="6"
+                       VerticalAlignment="Center"
+                       IsVisible="{Binding IsLink}" />
+
+            <TextBlock Text="{Binding StopOutcome}"
+                       Foreground="#FFB4AC"
+                       FontSize="10"
+                       TextAlignment="Center"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Bottom"
+                       Margin="4,0,4,5"
+                       IsVisible="{Binding IsStop}" />
+
+            <Border Background="#A79BEC"
+                    CornerRadius="8"
+                    Padding="6,2"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="4"
+                    IsVisible="{Binding HasSubActiveStep}">
+              <TextBlock Text="{Binding SubMachineActiveNodeTitle}"
+                         Foreground="#0F0B2E"
+                         FontSize="10"
+                         FontWeight="Bold" />
+            </Border>
+
+            <ProgressBar Minimum="0" Maximum="1"
+                         Value="{Binding TimeoutProgress}"
+                         Classes="timeoutBar"
+                         Height="6"
+                         Margin="10,0,10,7"
+                         VerticalAlignment="Bottom"
+                         IsVisible="{Binding IsTimeoutEnabled}" />
+
+            <Border BorderBrush="{Binding HighlightBrushHex}"
+                    BorderThickness="{Binding HighlightThickness}"
+                    CornerRadius="{Binding NodeCornerRadius}"
+                    IsHitTestVisible="False" />
+
+            <ItemsControl ItemsSource="{Binding AllPorts}"
+                          IsHitTestVisible="False"
+                          Focusable="False">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <Canvas />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:PortViewModel}">
+                  <Ellipse Width="12" Height="12"
+                           Fill="{Binding FillHex}"
+                           Stroke="White" StrokeThickness="1.5"
+                           Canvas.Left="{Binding MarkerLeft}"
+                           Canvas.Top="{Binding MarkerTop}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Panel>
+        </Border>
+      </DataTemplate>
+    </nodify:NodifyEditor.DataTemplates>
+  </nodify:NodifyEditor>
+
+</UserControl>
