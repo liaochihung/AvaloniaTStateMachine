@@ -23,7 +23,7 @@
 - [x] **7. `StateMachine.Avalonia` 設計模式編輯與並排多窗格工作區切片**
   實作 `StateMachineWorkspaceView`：左側階層樹與設計工具箱、中央多窗格分割（Single / 左右並排 / 上下並排 / 左 1 右 2 三窗格）與多 Tab、設計期新增/拖曳節點與拉線、屬性檢查器與即時 `GraphValidator` 錯誤提示、Undo/Redo、儲存 `.sm.json` 與頂部統一控制列（含 E-Stop 與 ScanTime 遙測）。
 
-- [ ] **8. `AvaloniaTStateMachine` 經典 PizzaOrder 雙層＋並跑廚房站示範應用切片**
+- [x] **8. `AvaloniaTStateMachine` 經典 PizzaOrder 雙層＋並跑廚房站示範應用切片**
   串接 Core / Generators / Avalonia，將原 `TStateMachine` 經典語音訂餐範例升級為完整驗證平台：以 `.sm.json` + Source Generator 實作第一層 `PizzaOrderMachine` 與第二層子狀態機 `AddressVerificationMachine`（含超時、取消與地址驗證結果分流），以純 C# `StateMachineBuilder` 實作獨立並跑的 `KitchenStation`（與 `PizzaOrderMachine` 同週期無鎖互鎖觸發烘烤），提供精簡互動條（`Make a Call` 按鈕與分支/超時切換開關），預設三窗格並排顯示並完成全套建置、測試與啟動驗證。
 
 ---

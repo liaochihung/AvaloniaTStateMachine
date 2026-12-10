@@ -167,19 +167,22 @@ public sealed partial class NodeViewModel : ObservableObject
 
     public bool HasSubActiveStep => !string.IsNullOrEmpty(SubMachineActiveNodeTitle);
 
-    private static readonly IBrush TransparentBrush = Brushes.Transparent;
-    private static readonly IBrush StartBackground = Frozen("#1B7A43");
-    private static readonly IBrush StopBackground = Frozen("#7A1B25");
-    private static readonly IBrush StepBackground = Frozen("#223041");
-    private static readonly IBrush SubMachineBackground = Frozen("#2B2350");
-    private static readonly IBrush StartBorder = Frozen("#34C77B");
-    private static readonly IBrush StopBorder = Frozen("#E74C3C");
-    private static readonly IBrush StepBorder = Frozen("#3D5A80");
-    private static readonly IBrush SubMachineBorder = Frozen("#7C6BD1");
-    private static readonly IBrush ActiveHighlight = Frozen("#35D07F");
-    private static readonly IBrush PausedHighlight = Frozen("#F5A623");
-    private static readonly IBrush FaultedHighlight = Frozen("#E74C3C");
-    private static readonly IBrush AbortedHighlight = Frozen("#FF2D55");
+    // Brushes are AvaloniaObjects with thread affinity, so they must be per-instance:
+    // a process-wide static would throw VerifyAccess when tests touch documents from
+    // different worker threads.
+    private readonly IBrush TransparentBrush = Frozen("#00000000");
+    private readonly IBrush StartBackground = Frozen("#1B7A43");
+    private readonly IBrush StopBackground = Frozen("#7A1B25");
+    private readonly IBrush StepBackground = Frozen("#223041");
+    private readonly IBrush SubMachineBackground = Frozen("#2B2350");
+    private readonly IBrush StartBorder = Frozen("#34C77B");
+    private readonly IBrush StopBorder = Frozen("#E74C3C");
+    private readonly IBrush StepBorder = Frozen("#3D5A80");
+    private readonly IBrush SubMachineBorder = Frozen("#7C6BD1");
+    private readonly IBrush ActiveHighlight = Frozen("#35D07F");
+    private readonly IBrush PausedHighlight = Frozen("#F5A623");
+    private readonly IBrush FaultedHighlight = Frozen("#E74C3C");
+    private readonly IBrush AbortedHighlight = Frozen("#FF2D55");
 
     private static readonly CornerRadius CapsuleRadius = new(999);
     private static readonly CornerRadius CardRadius = new(10);

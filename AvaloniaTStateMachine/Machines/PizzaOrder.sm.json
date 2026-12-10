@@ -1,0 +1,43 @@
+{
+  "name": "PizzaOrder",
+  "namespace": "AvaloniaTStateMachine.Machines",
+  "version": 1,
+  "nodes": [
+    { "id": "Start", "kind": "Start", "title": "Start", "x": 0, "y": 220 },
+    { "id": "Initialize", "kind": "Step", "title": "Initialize", "x": 240, "y": 220 },
+    { "id": "WaitForCall", "kind": "Step", "title": "Wait For Call", "x": 480, "y": 220 },
+    { "id": "StopShutdown", "kind": "Stop", "title": "Shutdown", "stopOutcome": "Shutdown", "x": 480, "y": 460 },
+    { "id": "GreetCaller", "kind": "Step", "title": "Greet Caller", "x": 720, "y": 220 },
+    { "id": "PromptPizza", "kind": "Step", "title": "Prompt Pizza (2.5s)", "timeoutMs": 2500, "x": 960, "y": 220 },
+    { "id": "MorePizza", "kind": "Decision", "title": "More Pizza?", "x": 1200, "y": 220 },
+    { "id": "CollectAddress", "kind": "SubMachine", "title": "Collect Address", "subMachineRef": "AddressVerification", "x": 1440, "y": 460 },
+    { "id": "VerifyOrder", "kind": "Step", "title": "Verify Order", "x": 1680, "y": 460 },
+    { "id": "OrderConfirmed", "kind": "Decision", "title": "Order Confirmed?", "x": 1920, "y": 460 },
+    { "id": "SaveOrder", "kind": "Step", "title": "Save Order", "x": 2160, "y": 460 },
+    { "id": "ThanksGoodbye", "kind": "Step", "title": "Thanks & Goodbye", "x": 2400, "y": 460 },
+    { "id": "LoopReset", "kind": "Link", "title": "Loop Reset", "linkTarget": "Initialize", "x": 2640, "y": 460 },
+    { "id": "CancelOrder", "kind": "Step", "title": "Cancel Order", "x": 1920, "y": 700 },
+    { "id": "GoodbyeNoOrder", "kind": "Step", "title": "Goodbye (No Order)", "x": 2160, "y": 700 },
+    { "id": "LoopCancel", "kind": "Link", "title": "Loop Cancel", "linkTarget": "Initialize", "x": 2400, "y": 700 }
+  ],
+  "transitions": [
+    { "source": "Start", "target": "Initialize" },
+    { "source": "Initialize", "target": "WaitForCall" },
+    { "source": "WaitForCall", "target": "GreetCaller" },
+    { "source": "WaitForCall", "port": "Shutdown", "target": "StopShutdown" },
+    { "source": "GreetCaller", "target": "PromptPizza" },
+    { "source": "PromptPizza", "target": "MorePizza" },
+    { "source": "PromptPizza", "port": "Timeout", "target": "GoodbyeNoOrder" },
+    { "source": "MorePizza", "port": "True", "target": "PromptPizza" },
+    { "source": "MorePizza", "port": "False", "target": "CollectAddress" },
+    { "source": "CollectAddress", "port": "Done", "target": "VerifyOrder" },
+    { "source": "CollectAddress", "port": "InvalidAddress", "target": "CancelOrder" },
+    { "source": "VerifyOrder", "target": "OrderConfirmed" },
+    { "source": "OrderConfirmed", "port": "True", "target": "SaveOrder" },
+    { "source": "OrderConfirmed", "port": "False", "target": "CancelOrder" },
+    { "source": "SaveOrder", "target": "ThanksGoodbye" },
+    { "source": "ThanksGoodbye", "target": "LoopReset" },
+    { "source": "CancelOrder", "target": "GoodbyeNoOrder" },
+    { "source": "GoodbyeNoOrder", "target": "LoopCancel" }
+  ]
+}
