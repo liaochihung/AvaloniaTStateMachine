@@ -44,15 +44,15 @@ public class StateMachineBuilderTests
             .BuildDefinition();
 
         Assert.Equal("Step A", definition.NodeById("a")!.Title);
-        Assert.All(definition.Nodes, n => Assert.Equal(0, n.Y));
-        Assert.Equal([0d, 180d, 360d, 540d], definition.Nodes.Select(n => n.X));
+        Assert.All(definition.Nodes, n => Assert.Equal(0, n.X));
+        Assert.Equal([0d, 130d, 260d, 390d], definition.Nodes.Select(n => n.Y));
 
         var wrapped = new StateMachineBuilder("Wrap");
         for (var i = 0; i < 7; i++)
             wrapped.Step($"n{i}");
         var nodes = wrapped.BuildDefinition().Nodes;
-        Assert.Equal(0d, nodes[6].X);
-        Assert.Equal(120d, nodes[6].Y);
+        Assert.Equal(240d, nodes[6].X);
+        Assert.Equal(0d, nodes[6].Y);
     }
 
     [Fact]

@@ -6,9 +6,9 @@ namespace StateMachine.Core;
 /// </summary>
 public sealed class StateMachineBuilder
 {
-    private const int ColumnsPerRow = 6;
-    private const double ColumnWidth = 180;
-    private const double RowHeight = 120;
+    private const int RowsPerColumn = 6;
+    private const double ColumnWidth = 240;
+    private const double RowHeight = 130;
 
     private readonly string _name;
     private readonly List<NodeDefinition> _nodes = [];
@@ -115,7 +115,7 @@ public sealed class StateMachineBuilder
             throw new ArgumentException($"節點 Id '{node.Id}' 重複。");
 
         var index = _nodes.Count;
-        _nodes.Add(node with { X = index % ColumnsPerRow * ColumnWidth, Y = index / ColumnsPerRow * RowHeight });
+        _nodes.Add(node with { X = index / RowsPerColumn * ColumnWidth, Y = index % RowsPerColumn * RowHeight });
         return this;
     }
 }

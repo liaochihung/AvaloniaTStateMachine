@@ -17,8 +17,8 @@
         <DataTemplate DataType="{x:Type vm:TransitionViewModel}">
           <connections:StepConnection Source="{Binding SourcePort.Anchor}"
                                       Target="{Binding TargetPort.Anchor}"
-                                      SourcePosition="Right"
-                                      TargetPosition="Left"
+                                      SourcePosition="Bottom"
+                                      TargetPosition="Top"
                                       Stroke="{Binding StrokeBrush}"
                                       StrokeThickness="{Binding StrokeThicknessPx}"
                                       Fill="Transparent"

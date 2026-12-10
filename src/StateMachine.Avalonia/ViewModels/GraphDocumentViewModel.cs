@@ -550,18 +550,21 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     {
         if (node.InputPort is { } input)
         {
-            input.OffsetX = 0;
-            input.OffsetY = node.NodeHeight / 2;
+            input.OffsetX = node.NodeWidth / 2;
+            input.OffsetY = 0;
             input.Anchor = node.Location + new Vector(input.OffsetX, input.OffsetY);
         }
 
         var count = node.OutputPorts.Count;
-        var startY = node.NodeHeight / 2 - (count - 1) * NodeLayout.PortSpacing / 2;
+        var spacing = count > 1
+            ? Math.Min(NodeLayout.PortSpacing, (node.NodeWidth - 24) / Math.Max(1, count - 1))
+            : 0;
+        var startX = node.NodeWidth / 2 - (count - 1) * spacing / 2;
         for (var i = 0; i < count; i++)
         {
             var port = node.OutputPorts[i];
-            port.OffsetX = node.NodeWidth;
-            port.OffsetY = startY + i * NodeLayout.PortSpacing;
+            port.OffsetX = startX + i * spacing;
+            port.OffsetY = node.NodeHeight;
             port.Anchor = node.Location + new Vector(port.OffsetX, port.OffsetY);
         }
     }

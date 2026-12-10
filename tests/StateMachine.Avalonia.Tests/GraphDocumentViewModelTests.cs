@@ -170,7 +170,7 @@ public class GraphDocumentViewModelTests
 
         Assert.Equal(new Point(500, 260), go.Location);
         var output = go.OutputPorts.Single();
-        Assert.Equal(new Point(500 + go.NodeWidth, 260 + go.NodeHeight / 2), output.Anchor);
+        Assert.Equal(new Point(500 + go.NodeWidth / 2, 260 + go.NodeHeight), output.Anchor);
 
         var readInput = document.Nodes.Single(n => n.Id == "ReadInput");
         Assert.NotNull(readInput.InputPort);

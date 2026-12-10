@@ -3,16 +3,16 @@
   "namespace": "AvaloniaTStateMachine.Machines",
   "version": 1,
   "nodes": [
-    { "id": "Start", "kind": "Start", "title": "Start", "x": 0, "y": 220 },
-    { "id": "GetStreet", "kind": "Step", "title": "Get Street", "x": 240, "y": 220 },
-    { "id": "StreetValid", "kind": "Decision", "title": "Street Valid?", "x": 480, "y": 220 },
-    { "id": "RejectStreet", "kind": "Step", "title": "Reject Street", "x": 480, "y": 460 },
-    { "id": "GetNumber", "kind": "Step", "title": "Get Number", "x": 720, "y": 220 },
-    { "id": "NumberValid", "kind": "Decision", "title": "Number Valid?", "x": 960, "y": 220 },
-    { "id": "RejectNumber", "kind": "Step", "title": "Reject Number", "x": 960, "y": 460 },
-    { "id": "RetryCheck", "kind": "Decision", "title": "Retry < 2?", "x": 720, "y": 460 },
-    { "id": "StopDone", "kind": "Stop", "title": "Done", "stopOutcome": "Done", "x": 1200, "y": 60 },
-    { "id": "StopInvalid", "kind": "Stop", "title": "Invalid Address", "stopOutcome": "InvalidAddress", "x": 720, "y": 700 }
+    { "id": "Start", "kind": "Start", "title": "Start", "x": 120, "y": 20 },
+    { "id": "GetStreet", "kind": "Step", "title": "Get Street", "x": 94, "y": 100 },
+    { "id": "StreetValid", "kind": "Decision", "title": "Street Valid?", "x": 96, "y": 220 },
+    { "id": "RejectStreet", "kind": "Step", "title": "Reject Street", "x": 354, "y": 234 },
+    { "id": "GetNumber", "kind": "Step", "title": "Get Number", "x": 94, "y": 370 },
+    { "id": "NumberValid", "kind": "Decision", "title": "Number Valid?", "x": 96, "y": 490 },
+    { "id": "RejectNumber", "kind": "Step", "title": "Reject Number", "x": 354, "y": 504 },
+    { "id": "RetryCheck", "kind": "Decision", "title": "Retry < 2?", "x": 356, "y": 630 },
+    { "id": "StopDone", "kind": "Stop", "title": "Done", "stopOutcome": "Done", "x": 114, "y": 640 },
+    { "id": "StopInvalid", "kind": "Stop", "title": "Invalid Address", "stopOutcome": "InvalidAddress", "x": 374, "y": 780 }
   ],
   "transitions": [
     { "source": "Start", "target": "GetStreet" },

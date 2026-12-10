@@ -5,7 +5,7 @@ namespace StateMachine.Avalonia.ViewModels;
 
 internal static class NodeLayout
 {
-    public const double PortSpacing = 26.0;
+    public const double PortSpacing = 56.0;
     public const double PortRadius = 6.0;
 
     public static Size SizeOf(NodeKind kind) => kind switch

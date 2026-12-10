@@ -128,18 +128,22 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:PortViewModel}">
-                  <StackPanel Orientation="Horizontal"
+                  <StackPanel Orientation="Vertical"
                               Canvas.Left="{Binding MarkerLeft}"
                               Canvas.Top="{Binding MarkerTop}">
                     <nodifyc:Connector Anchor="{Binding Anchor, Mode=TwoWay}"
                                        Width="12" Height="12"
+                                       HorizontalAlignment="Left"
                                        IsHitTestVisible="{Binding #CanvasRoot.GraphDocument.IsDesignMode}" />
-                    <TextBlock Text="{Binding Name}"
-                               Foreground="#D7E3F0"
-                               FontSize="10"
-                               VerticalAlignment="Center"
-                               Margin="3,0,0,0"
-                               IsVisible="{Binding ShowNameLabel}" />
+                    <Border Background="#CC10151C"
+                            CornerRadius="3"
+                            Padding="3,0"
+                            Margin="0,2,0,0"
+                            IsVisible="{Binding ShowNameLabel}">
+                      <TextBlock Text="{Binding Name}"
+                                 Foreground="#D7E3F0"
+                                 FontSize="10" />
+                    </Border>
                   </StackPanel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
