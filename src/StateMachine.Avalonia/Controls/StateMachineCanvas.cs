@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -28,7 +29,57 @@ public partial class StateMachineCanvas : UserControl
     public StateMachineCanvas()
     {
         InitializeComponent();
+        Editor.ConnectionCompletedCommand = new DelegateCommand(OnConnectionCompleted);
         AddHandler(PointerPressedEvent, OnCanvasPointerPressed, RoutingStrategies.Tunnel, true);
+        AddHandler(KeyDownEvent, OnCanvasKeyDown, RoutingStrategies.Tunnel, true);
+    }
+
+    private void OnConnectionCompleted(object? parameter)
+    {
+        if (GraphDocument is not { EditorMode: EditorMode.Design } document || parameter is not Tuple<object?, object?> pair)
+            return;
+
+        var sourceId = GetNodeId(pair.Item1, out var portName);
+        var targetId = GetNodeId(pair.Item2, out _);
+        if (sourceId is not null && targetId is not null)
+            document.AddTransitionById(sourceId, targetId, portName);
+    }
+
+    private static string? GetNodeId(object? endpoint, out string? portName)
+    {
+        portName = null;
+        switch (endpoint)
+        {
+            case PortViewModel port:
+                portName = port.Name;
+                return port.NodeId;
+            case NodeViewModel node:
+                return node.Id;
+            default:
+                return null;
+        }
+    }
+
+    private sealed class DelegateCommand(Action<object?> execute) : ICommand
+    {
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => execute(parameter);
+        public event EventHandler? CanExecuteChanged
+        {
+            add { }
+            remove { }
+        }
+    }
+
+    private void OnCanvasKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (GraphDocument is not { } document || document.EditorMode != EditorMode.Design)
+            return;
+        if (e.Key is not (Key.Delete or Key.Back))
+            return;
+
+        if (document.DeleteSelected())
+            e.Handled = true;
     }
 
     private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)

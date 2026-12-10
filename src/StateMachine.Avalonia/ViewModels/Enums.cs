@@ -6,6 +6,14 @@ public enum EditorMode
     Design,
 }
 
+public enum WorkspaceLayoutMode
+{
+    Single,
+    SplitHorizontal,
+    SplitVertical,
+    ThreePane,
+}
+
 public enum SemanticTone
 {
     Normal,

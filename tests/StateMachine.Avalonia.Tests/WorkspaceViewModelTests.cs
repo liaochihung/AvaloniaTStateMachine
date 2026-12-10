@@ -1,0 +1,315 @@
+using StateMachine.Avalonia.Controls;
+using StateMachine.Avalonia.ViewModels;
+using StateMachine.Core;
+using Xunit;
+
+namespace StateMachine.Avalonia.Tests;
+
+public class WorkspaceViewModelTests
+{
+
+
+    private static GraphDocumentViewModel MakeDocument(string name, params (string Source, string Target)[] edges)
+    {
+        var builder = new StateMachineBuilder(name)
+            .Start("start")
+            .Step("work")
+            .Stop("stop");
+        foreach (var (source, target) in edges)
+            builder.Transition(source, target);
+        return GraphDocumentViewModel.FromDefinition(builder.BuildDefinition());
+    }
+
+    private static StateMachineWorkspaceViewModel CreateWorkspace(params GraphDocumentViewModel[] documents)
+    {
+        var workspace = new StateMachineWorkspaceViewModel();
+        foreach (var document in documents)
+            workspace.RegisterDocument(document);
+        return workspace;
+    }
+
+    [Fact]
+    public void LayoutMode_SwitchesPaneCount()
+    {
+        var workspace = CreateWorkspace();
+        Assert.Equal(WorkspaceLayoutMode.Single, workspace.LayoutMode);
+        Assert.Single(workspace.Panes);
+
+        workspace.LayoutMode = WorkspaceLayoutMode.SplitHorizontal;
+        Assert.Equal(2, workspace.Panes.Count);
+
+        workspace.LayoutMode = WorkspaceLayoutMode.SplitVertical;
+        Assert.Equal(2, workspace.Panes.Count);
+
+        workspace.LayoutMode = WorkspaceLayoutMode.ThreePane;
+        Assert.Equal(3, workspace.Panes.Count);
+
+        workspace.LayoutMode = WorkspaceLayoutMode.Single;
+        Assert.Single(workspace.Panes);
+        Assert.Same(workspace.Panes[0], workspace.ActivePane);
+    }
+
+    [Fact]
+    public void OpenDocument_OpensOrFocusesTabInActivePane()
+    {
+        var first = MakeDocument("MachineA");
+        var second = MakeDocument("MachineB");
+        var workspace = CreateWorkspace(first, second);
+
+        Assert.True(workspace.OpenDocument("MachineA"));
+        var pane = workspace.ActivePane!;
+        Assert.Contains(first, pane.Tabs);
+        Assert.Same(first, pane.ActiveTab);
+        Assert.Same(first, workspace.ActiveDocument);
+
+        Assert.True(workspace.OpenDocument("MachineA"));
+        Assert.Single(pane.Tabs);
+
+        Assert.True(workspace.OpenDocument("MachineB"));
+        Assert.Equal(2, pane.Tabs.Count);
+        Assert.Same(second, pane.ActiveTab);
+
+        Assert.False(workspace.OpenDocument("NoSuchMachine"));
+    }
+
+    [Fact]
+    public void Pane_CloseTab_SelectsNeighbor()
+    {
+        var first = MakeDocument("MachineA");
+        var second = MakeDocument("MachineB");
+        var workspace = CreateWorkspace(first, second);
+        workspace.OpenDocument("MachineA");
+        workspace.OpenDocument("MachineB");
+        var pane = workspace.ActivePane!;
+
+        pane.CloseTab(second);
+        Assert.Single(pane.Tabs);
+        Assert.Same(first, pane.ActiveTab);
+    }
+
+    [Fact]
+    public void OpenDocumentToSide_AutoSplitsAndOpensNeighborPane()
+    {
+        var first = MakeDocument("MachineA");
+        var second = MakeDocument("MachineB");
+        var workspace = CreateWorkspace(first, second);
+        workspace.OpenDocument("MachineA");
+
+        Assert.True(workspace.OpenDocumentToSide("MachineB"));
+        Assert.Equal(WorkspaceLayoutMode.SplitHorizontal, workspace.LayoutMode);
+        Assert.Equal(2, workspace.Panes.Count);
+        Assert.Contains(second, workspace.Panes[1].Tabs);
+        Assert.Same(second, workspace.Panes[1].ActiveTab);
+        Assert.Same(workspace.Panes[1], workspace.ActivePane);
+
+        // 已在並排模式下再次呼叫：聚焦相鄰窗格而不是新增
+        Assert.True(workspace.OpenDocumentToSide("MachineA"));
+        Assert.Equal(2, workspace.Panes.Count);
+        Assert.Contains(first, workspace.Panes[0].Tabs);
+        Assert.Same(workspace.Panes[0], workspace.ActivePane);
+    }
+
+    [Fact]
+    public void OpenDocumentToSide_SubMachineDoubleClickChain()
+    {
+        var parent = MakeDocument("PickHead");
+        var child = MakeDocument("PickDieSub");
+        var workspace = CreateWorkspace(parent, child);
+        workspace.OpenDocument("PickHead");
+
+        workspace.OpenSubMachineSide("PickDieSub");
+        Assert.Equal(WorkspaceLayoutMode.SplitHorizontal, workspace.LayoutMode);
+        Assert.Contains(child, workspace.Panes[1].Tabs);
+
+        workspace.OpenSubMachineSide(null);
+        Assert.Equal(2, workspace.Panes.Count);
+    }
+
+    [Fact]
+    public void EditorMode_SyncsAllRegisteredDocuments()
+    {
+        var first = MakeDocument("MachineA");
+        var second = MakeDocument("MachineB");
+        var workspace = CreateWorkspace(first, second);
+
+        workspace.EditorMode = EditorMode.Design;
+        Assert.Equal(EditorMode.Design, first.EditorMode);
+        Assert.Equal(EditorMode.Design, second.EditorMode);
+        Assert.True(workspace.IsDesignMode);
+
+        var late = MakeDocument("MachineC");
+        workspace.RegisterDocument(late);
+        Assert.Equal(EditorMode.Design, late.EditorMode);
+
+        workspace.EditorMode = EditorMode.Monitor;
+        Assert.True(workspace.IsMonitorMode);
+        Assert.All(workspace.Documents, d => Assert.Equal(EditorMode.Monitor, d.EditorMode));
+    }
+
+    [Fact]
+    public void Tree_BuiltWithHierarchyAndStates()
+    {
+        var parentDef = new StateMachineBuilder("Parent")
+            .Start("start")
+            .SubMachine("child", "ChildMachine")
+            .Stop("stop")
+            .Transition("start", "child")
+            .Transition("child", "stop")
+            .BuildDefinition();
+        var parent = GraphDocumentViewModel.FromDefinition(parentDef);
+        var child = MakeDocument("ChildMachine");
+
+        var workspace = CreateWorkspace(parent, child);
+
+        Assert.Equal(2, workspace.TreeItems.Count);
+        var childItem = workspace.TreeItems.Single(i => i.Name == "ChildMachine");
+        Assert.Equal(1, childItem.Depth);
+        var parentItem = workspace.TreeItems.Single(i => i.Name == "Parent");
+        Assert.Equal(0, parentItem.Depth);
+        Assert.Contains(childItem, parentItem.Children);
+    }
+
+    [Fact]
+    public void CoordinatorCommands_DriveStationsAndSnapshotSync()
+    {
+        using var coordinator = new ScanCoordinator();
+        var builderA = new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("work", onTick: _ => StepOutcome.Stay)
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop");
+        var builderB = new StateMachineBuilder("StationB")
+            .Start("start")
+            .Step("work", onTick: _ => StepOutcome.Stay)
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop");
+        coordinator.AddStation(builderA.BuildInstance());
+        coordinator.AddStation(builderB.BuildInstance());
+
+        var workspace = CreateWorkspace(
+            GraphDocumentViewModel.FromDefinition(builderA.BuildDefinition()),
+            GraphDocumentViewModel.FromDefinition(builderB.BuildDefinition()));
+        workspace.AttachCoordinator(coordinator);
+        workspace.OpenDocument("StationA");
+
+        workspace.StartCommand.Execute(null);
+        Assert.Equal(MachineRunState.Running, TreeItem(workspace, "StationA").RunState);
+        Assert.Equal(MachineRunState.Running, TreeItem(workspace, "StationB").RunState);
+
+        workspace.PauseCommand.Execute(null);
+        Assert.Equal(MachineRunState.Paused, TreeItem(workspace, "StationA").RunState);
+
+        var ticksBefore = workspace.TickCount;
+        workspace.SingleStepCommand.Execute(null);
+        coordinator.ExecuteSingleCycle();
+        workspace.ApplySystemSnapshot(coordinator.CurrentSnapshot!);
+        Assert.True(workspace.TickCount > ticksBefore);
+
+        workspace.TriggerEStopCommand.Execute(null);
+        Assert.Equal(InterruptSignal.EStop, coordinator.ActiveInterrupt);
+        coordinator.ExecuteSingleCycle();
+        workspace.ApplySystemSnapshot(coordinator.CurrentSnapshot!);
+        Assert.Equal(MachineRunState.Aborted, TreeItem(workspace, "StationA").RunState);
+        Assert.Equal("E-STOP", workspace.ActiveInterruptText);
+
+        workspace.ResetCommand.Execute(null);
+        Assert.Equal(MachineRunState.Idle, TreeItem(workspace, "StationA").RunState);
+        Assert.Equal(InterruptSignal.None, coordinator.ActiveInterrupt);
+    }
+
+    [Fact]
+    public void ApplySystemSnapshot_UpdatesTelemetryAndHistory()
+    {
+        var document = MakeDocument("StationA", ("start", "work"), ("work", "stop"));
+        var workspace = CreateWorkspace(document);
+        workspace.OpenDocument("StationA");
+
+        var snapshot = new MachineRuntimeSnapshot(
+            "StationA",
+            MachineRunState.Running,
+            "work",
+            TimeSpan.FromMilliseconds(12),
+            null, null, null, null,
+            [new TransitionRecord("start", null, "work", DateTimeOffset.UnixEpoch)]);
+        var system = new SystemRuntimeSnapshot([snapshot], 42, 1.5, 3.25, 2.0, InterruptSignal.None);
+
+        workspace.ApplySystemSnapshot(system);
+
+        Assert.Equal(42, workspace.TickCount);
+        Assert.Equal("42", workspace.TickCountText);
+        Assert.Equal("1.50 ms", workspace.LastScanTimeText);
+        Assert.Equal("3.25 ms", workspace.MaxScanTimeText);
+        Assert.Equal("2.00 ms", workspace.AvgScanTimeText);
+        Assert.Equal("None", workspace.ActiveInterruptText);
+        Assert.Equal(MachineRunState.Running.ToString(), workspace.ActiveDocumentState);
+        Assert.Single(workspace.RecentTransitions);
+        Assert.Equal("work", workspace.RecentTransitions[0].ToNodeId);
+
+        Assert.True(document.Nodes.Single(n => n.Id == "work").IsActive);
+    }
+
+    [Fact]
+    public void OpenCodeRequested_IsForwardedFromDocuments()
+    {
+        var workspace = CreateWorkspace();
+        OpenCodeRequestedEventArgs? received = null;
+        workspace.OpenCodeRequested += (_, e) => received = e;
+
+        workspace.NotifyOpenCodeRequested("StationA", "work");
+
+        Assert.NotNull(received);
+        Assert.Equal("StationA", received.MachineName);
+        Assert.Equal("work", received.NodeId);
+    }
+
+    [Fact]
+    public void PublicApi_DoesNotLeakNodifyTypes()
+    {
+        var assembly = typeof(StateMachineWorkspaceViewModel).Assembly;
+        Assert.Empty(NodifyLeakScanner.ScanForNodifyLeaks(assembly));
+
+        Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.StateMachineWorkspaceViewModel"));
+        Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.WorkspacePaneViewModel"));
+        Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.MachineTreeItemViewModel"));
+        Assert.NotNull(assembly.GetType("StateMachine.Avalonia.Controls.StateMachineWorkspaceView"));
+    }
+
+    [Fact]
+    public void BuildTree_AttachesMultipleSubMachinesUnderSameParent()
+    {
+        var childA = MakeDocument("SubA", ("start", "stop"));
+        var childB = MakeDocument("SubB", ("start", "stop"));
+        var parentDef = new StateMachineDefinition
+        {
+            Name = "Parent",
+            Nodes =
+            [
+                new NodeDefinition { Id = "start", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "callA", Kind = NodeKind.SubMachine, SubMachineRef = "SubA" },
+                new NodeDefinition { Id = "callB", Kind = NodeKind.SubMachine, SubMachineRef = "SubB" },
+                new NodeDefinition { Id = "stop", Kind = NodeKind.Stop },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "start", Target = "callA" },
+                new TransitionDefinition { Source = "callA", Target = "callB" },
+                new TransitionDefinition { Source = "callB", Target = "stop" },
+            ],
+        };
+        var parent = GraphDocumentViewModel.FromDefinition(parentDef);
+
+        using var workspace = CreateWorkspace(parent, childA, childB);
+
+        var root = Assert.Single(workspace.Tree);
+        Assert.Equal("Parent", root.Name);
+        Assert.Equal(2, root.Children.Count);
+        Assert.Contains(root.Children, c => c.Name == "SubA");
+        Assert.Contains(root.Children, c => c.Name == "SubB");
+    }
+
+    private static MachineTreeItemViewModel TreeItem(StateMachineWorkspaceViewModel workspace, string name) =>
+        workspace.TreeItems.Single(i => i.Name == name);
+
+}

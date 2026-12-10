@@ -9,8 +9,6 @@ namespace StateMachine.Avalonia.Tests;
 
 public class GraphDocumentViewModelTests
 {
-    private static readonly HashSet<Type> visited = [];
-
     private static StateMachineDefinition CreateDefinition() => new()
     {
         Name = "FlowA",
@@ -207,61 +205,14 @@ public class GraphDocumentViewModelTests
     public void PublicApi_DoesNotLeakNodifyTypes()
     {
         var assembly = typeof(GraphDocumentViewModel).Assembly;
-        var leaked = new List<string>();
-        visited.Clear();
 
-        foreach (var type in assembly.GetExportedTypes())
-            Collect(type, leaked);
-
-        Assert.Empty(leaked);
+        Assert.Empty(NodifyLeakScanner.ScanForNodifyLeaks(assembly));
 
         Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.GraphDocumentViewModel"));
         Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.NodeViewModel"));
         Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.PortViewModel"));
         Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.TransitionViewModel"));
         Assert.NotNull(assembly.GetType("StateMachine.Avalonia.Controls.StateMachineCanvas"));
-    }
-
-    private static void Collect(Type type, List<string> leaked)
-    {
-        if (!visited.Add(type))
-            return;
-
-        if (type.Namespace?.StartsWith("Nodify", StringComparison.Ordinal) == true)
-            leaked.Add(type.FullName ?? type.Name);
-
-        if (type.BaseType is not null && type.BaseType != typeof(object))
-            Collect(type.BaseType, leaked);
-
-        foreach (var iface in type.GetInterfaces())
-            Collect(iface, leaked);
-
-        foreach (var arg in type.GetGenericArguments())
-            Collect(arg, leaked);
-
-        foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
-        {
-            Collect(property.PropertyType, leaked);
-            foreach (var arg in property.PropertyType.GetGenericArguments())
-                Collect(arg, leaked);
-        }
-
-        foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
-            Collect(field.FieldType, leaked);
-
-        foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
-        {
-            Collect(method.ReturnType, leaked);
-            foreach (var parameter in method.GetParameters())
-                Collect(parameter.ParameterType, leaked);
-        }
-
-        foreach (var constructor in type.GetConstructors(BindingFlags.Public | BindingFlags.Instance))
-            foreach (var parameter in constructor.GetParameters())
-                Collect(parameter.ParameterType, leaked);
-
-        foreach (var eventInfo in type.GetEvents(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
-            Collect(eventInfo.EventHandlerType ?? typeof(object), leaked);
     }
 
     private sealed class SingleResolver(StateMachineDefinition child) : ISubMachineResolver

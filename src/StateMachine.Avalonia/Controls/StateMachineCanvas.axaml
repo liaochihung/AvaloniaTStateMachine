@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:nodify="clr-namespace:Nodify.Avalonia;assembly=Nodify.Avalonia"
+             xmlns:nodifyc="clr-namespace:Nodify.Avalonia.Connections;assembly=Nodify.Avalonia"
              xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels"
              x:Class="StateMachine.Avalonia.Controls.StateMachineCanvas"
              x:Name="CanvasRoot"
@@ -8,6 +9,27 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d"
              d:DesignWidth="800" d:DesignHeight="450">
+
+  <UserControl.Resources>
+    <!-- Port connectors double as the visible port dot so design mode can drag wires
+         from them; Thumb is the anchor calculation part required by Nodify. -->
+    <ControlTheme x:Key="{x:Type nodifyc:Connector}" TargetType="nodifyc:Connector">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate>
+            <Ellipse x:Name="Thumb"
+                     x:DataType="vm:PortViewModel"
+                     Width="{TemplateBinding Width}"
+                     Height="{TemplateBinding Height}"
+                     Fill="{Binding FillBrush}"
+                     Stroke="White" StrokeThickness="1.5" />
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </ControlTheme>
+  </UserControl.Resources>
 
   <UserControl.Styles>
     <StyleInclude Source="avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml" />
@@ -98,7 +120,6 @@
                     IsHitTestVisible="False" />
 
             <ItemsControl ItemsSource="{Binding AllPorts}"
-                          IsHitTestVisible="False"
                           Focusable="False">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -110,9 +131,9 @@
                   <StackPanel Orientation="Horizontal"
                               Canvas.Left="{Binding MarkerLeft}"
                               Canvas.Top="{Binding MarkerTop}">
-                    <Ellipse Width="12" Height="12"
-                             Fill="{Binding FillBrush}"
-                             Stroke="White" StrokeThickness="1.5" />
+                    <nodifyc:Connector Anchor="{Binding Anchor, Mode=TwoWay}"
+                                       Width="12" Height="12"
+                                       IsHitTestVisible="{Binding #CanvasRoot.GraphDocument.IsDesignMode}" />
                     <TextBlock Text="{Binding Name}"
                                Foreground="#D7E3F0"
                                FontSize="10"

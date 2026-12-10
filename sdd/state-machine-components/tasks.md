@@ -20,7 +20,7 @@
 - [x] **6. `StateMachine.Avalonia` 畫布核心切片（方案 B：`Nodify.Avalonia 2.0.0`）**
   建立 `StateMachine.Avalonia` 並封裝 `Nodify.Avalonia 2.0.0`（透過自有 `GraphDocumentViewModel` 隔離底層依賴）；實作 6 種工控節點樣式模板、正交連線與出口顏色標籤、執行期 30fps 被動快照拉取高亮／超時條／`SubMachine` 子步驟徽章，以及雙擊 `SubMachine` 與 `Step` 的外部事件。
 
-- [ ] **7. `StateMachine.Avalonia` 設計模式編輯與並排多窗格工作區切片**
+- [x] **7. `StateMachine.Avalonia` 設計模式編輯與並排多窗格工作區切片**
   實作 `StateMachineWorkspaceView`：左側階層樹與設計工具箱、中央多窗格分割（Single / 左右並排 / 上下並排 / 左 1 右 2 三窗格）與多 Tab、設計期新增/拖曳節點與拉線、屬性檢查器與即時 `GraphValidator` 錯誤提示、Undo/Redo、儲存 `.sm.json` 與頂部統一控制列（含 E-Stop 與 ScanTime 遙測）。
 
 - [ ] **8. `AvaloniaTStateMachine` 半導體 Die-to-Tape 模擬驗證應用切片**

@@ -12,11 +12,26 @@ public sealed partial class NodeViewModel : ObservableObject
 
     public required string Id { get; init; }
     public required NodeKind Kind { get; init; }
-    public string? Title { get; init; }
-    public int? TimeoutMs { get; init; }
-    public string? StopOutcome { get; init; }
-    public string? SubMachineRef { get; init; }
-    public string? LinkTarget { get; init; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    private string? _title;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTimeoutEnabled), nameof(TimeoutProgress))]
+    private int? _timeoutMs;
+
+    [ObservableProperty]
+    private string? _stopOutcome;
+
+    [ObservableProperty]
+    private string? _subMachineRef;
+
+    [ObservableProperty]
+    private string? _linkTarget;
+
+    partial void OnTimeoutMsChanged(int? value) =>
+        TimeoutProgress = value is > 0 ? Math.Clamp(StepElapsedMs / value.Value, 0, 1) : 0;
 
     public string DisplayName => Title ?? Id;
 

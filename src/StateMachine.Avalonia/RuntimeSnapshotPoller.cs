@@ -18,6 +18,8 @@ public sealed class RuntimeSnapshotPoller : IDisposable
     private readonly List<GraphDocumentViewModel> _documents = [];
     private DispatcherTimer? _timer;
 
+    public event Action<SystemRuntimeSnapshot>? SystemSnapshotAvailable;
+
     public RuntimeSnapshotPoller(ScanCoordinator coordinator, IEnumerable<GraphDocumentViewModel> documents)
     {
         ArgumentNullException.ThrowIfNull(coordinator);
@@ -42,6 +44,13 @@ public sealed class RuntimeSnapshotPoller : IDisposable
     }
 
     public static TimeSpan DefaultInterval { get; } = TimeSpan.FromMilliseconds(1000.0 / 30.0);
+
+    public void AddDocument(GraphDocumentViewModel document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (!_documents.Contains(document))
+            _documents.Add(document);
+    }
 
     public void Start()
     {
@@ -77,7 +86,7 @@ public sealed class RuntimeSnapshotPoller : IDisposable
         }
     }
 
-    private static void CollectSnapshots(
+    internal static void CollectSnapshots(
         SystemRuntimeSnapshot system,
         Dictionary<string, MachineRuntimeSnapshot> byName)
     {
@@ -96,8 +105,10 @@ public sealed class RuntimeSnapshotPoller : IDisposable
     private void OnTick(object? sender, EventArgs e)
     {
         var system = _coordinator.CurrentSnapshot;
-        if (system is not null)
-            ApplySystemSnapshot(system);
+        if (system is null)
+            return;
+        ApplySystemSnapshot(system);
+        SystemSnapshotAvailable?.Invoke(system);
     }
 
     public void Dispose() => Stop();
