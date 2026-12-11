@@ -1,8 +1,11 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Machine only has the .NET 11 runtime installed; roll forward so the app can run. -->
+    <RollForward>Major</RollForward>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
@@ -21,5 +24,18 @@
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../src/StateMachine.Core/StateMachine.Core.csproj" />
+    <ProjectReference Include="../src/StateMachine.Avalonia/StateMachine.Avalonia.csproj" />
+    <ProjectReference Include="../src/StateMachine.Generators/StateMachine.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="Machines/*.sm.json" />
+    <None Update="Machines/*.sm.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,111 @@
+using System.Windows.Input;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using StateMachine.Avalonia.ViewModels;
+using StateMachine.Core;
+
+namespace StateMachine.Avalonia.Controls;
+
+public sealed record OpenSubMachineRequestedEventArgs(string? SubMachineRef, string NodeId);
+
+public sealed record OpenCodeRequestedEventArgs(string MachineName, string NodeId);
+
+public partial class StateMachineCanvas : UserControl
+{
+    public static readonly StyledProperty<GraphDocumentViewModel?> GraphDocumentProperty =
+        AvaloniaProperty.Register<StateMachineCanvas, GraphDocumentViewModel?>(nameof(GraphDocument));
+
+    public GraphDocumentViewModel? GraphDocument
+    {
+        get => GetValue(GraphDocumentProperty);
+        set => SetValue(GraphDocumentProperty, value);
+    }
+
+    public event EventHandler<OpenSubMachineRequestedEventArgs>? OpenSubMachineRequested;
+    public event EventHandler<OpenCodeRequestedEventArgs>? OpenCodeRequested;
+
+    public StateMachineCanvas()
+    {
+        InitializeComponent();
+        Editor.ConnectionCompletedCommand = new DelegateCommand(OnConnectionCompleted);
+        AddHandler(PointerPressedEvent, OnCanvasPointerPressed, RoutingStrategies.Tunnel, true);
+        AddHandler(KeyDownEvent, OnCanvasKeyDown, RoutingStrategies.Tunnel, true);
+    }
+
+    private void OnConnectionCompleted(object? parameter)
+    {
+        if (GraphDocument is not { EditorMode: EditorMode.Design } document || parameter is not Tuple<object?, object?> pair)
+            return;
+
+        var sourceId = GetNodeId(pair.Item1, out var portName);
+        var targetId = GetNodeId(pair.Item2, out _);
+        if (sourceId is not null && targetId is not null)
+            document.AddTransitionById(sourceId, targetId, portName);
+    }
+
+    private static string? GetNodeId(object? endpoint, out string? portName)
+    {
+        portName = null;
+        switch (endpoint)
+        {
+            case PortViewModel port:
+                portName = port.Name;
+                return port.NodeId;
+            case NodeViewModel node:
+                return node.Id;
+            default:
+                return null;
+        }
+    }
+
+    private sealed class DelegateCommand(Action<object?> execute) : ICommand
+    {
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => execute(parameter);
+        public event EventHandler? CanExecuteChanged
+        {
+            add { }
+            remove { }
+        }
+    }
+
+    private void OnCanvasKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (GraphDocument is not { } document || document.EditorMode != EditorMode.Design)
+            return;
+        if (e.Key is not (Key.Delete or Key.Back))
+            return;
+
+        if (document.DeleteSelected())
+            e.Handled = true;
+    }
+
+    private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.ClickCount != 2)
+            return;
+
+        var point = Editor.GetLocationInsideEditor(e);
+        var container = Editor.ItemContainers.FirstOrDefault(c =>
+            c.ActualSize.Width > 0 && c.ActualSize.Height > 0
+            && new Rect(c.Location, c.ActualSize).Contains(point));
+
+        if (container?.DataContext is not NodeViewModel node)
+            return;
+
+        switch (node.Kind)
+        {
+            case NodeKind.SubMachine:
+                OpenSubMachineRequested?.Invoke(this, new OpenSubMachineRequestedEventArgs(node.SubMachineRef, node.Id));
+                e.Handled = true;
+                break;
+            case NodeKind.Step:
+            case NodeKind.Decision:
+                OpenCodeRequested?.Invoke(this, new OpenCodeRequestedEventArgs(GraphDocument?.Name ?? string.Empty, node.Id));
+                e.Handled = true;
+                break;
+        }
+    }
+}

@@ -1,0 +1,267 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:StateMachine.Avalonia.Controls"
+             xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels"
+             xmlns:conv="clr-namespace:StateMachine.Avalonia.Converters"
+             xmlns:core="clr-namespace:StateMachine.Core;assembly=StateMachine.Core"
+             x:Class="StateMachine.Avalonia.Controls.StateMachineWorkspaceView"
+             x:Name="WorkspaceRoot"
+             x:DataType="vm:StateMachineWorkspaceViewModel"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d"
+             d:DesignWidth="1400" d:DesignHeight="800">
+
+  <UserControl.Resources>
+    <conv:EnumToBoolConverter x:Key="EnumToBool" />
+    <conv:NullableIntConverter x:Key="NullableInt" />
+
+    <DataTemplate x:Key="PaneTemplate" DataType="{x:Type vm:WorkspacePaneViewModel}">
+      <Border Margin="2" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="4">
+        <Grid RowDefinitions="Auto,*">
+          <ListBox ItemsSource="{Binding Tabs}"
+                   SelectedItem="{Binding ActiveTab, Mode=TwoWay}"
+                   Background="#10151C"
+                   Padding="4"
+                   MinHeight="34">
+            <ListBox.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="{x:Type vm:GraphDocumentViewModel}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{Binding Name}"
+                             Foreground="#D7E3F0"
+                             VerticalAlignment="Center" />
+                  <Button Content="×"
+                          Padding="6,0"
+                          Click="OnCloseTabClick"
+                          Tag="{Binding}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <controls:StateMachineCanvas Grid.Row="1"
+                                       GraphDocument="{Binding ActiveTab}"
+                                       OpenSubMachineRequested="OnSubMachineRequested"
+                                       OpenCodeRequested="OnOpenCodeRequested" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="TreeNodeTemplate" DataType="{x:Type vm:MachineTreeItemViewModel}">
+      <StackPanel Orientation="Horizontal" Spacing="6" Margin="{Binding Indent}">
+        <Ellipse Width="10" Height="10"
+                 Fill="{Binding StateBrush}"
+                 VerticalAlignment="Center" />
+        <TextBlock Text="{Binding Name}"
+                   Foreground="#D7E3F0"
+                   VerticalAlignment="Center" />
+        <Button Content="開啟"
+                Padding="6,0"
+                Command="{Binding #WorkspaceRoot.DataContext.OpenTreeItemCommand}"
+                CommandParameter="{Binding}" />
+        <Button Content="並排"
+                Padding="6,0"
+                Command="{Binding #WorkspaceRoot.DataContext.OpenTreeItemToSideCommand}"
+                CommandParameter="{Binding}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="NodeOptionTemplate" DataType="{x:Type vm:NodeViewModel}">
+      <TextBlock Text="{Binding DisplayName}" />
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <StyleInclude Source="avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml" />
+    <Style Selector="Button.estop">
+      <Setter Property="Background" Value="#C0392B" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Padding" Value="14,4" />
+    </Style>
+    <Style Selector="TextBlock.telemetry">
+      <Setter Property="Foreground" Value="#8FA3B8" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid RowDefinitions="48,*">
+
+    <!-- ============================ Toolbar ============================ -->
+    <Border Grid.Row="0" Background="#161B22" Padding="10,6">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <RadioButton Content="Monitor" GroupName="Mode"
+                     IsChecked="{Binding EditorMode, Converter={StaticResource EnumToBool}, ConverterParameter=Monitor, Mode=TwoWay}"
+                     VerticalAlignment="Center" />
+        <RadioButton Content="Design" GroupName="Mode"
+                     IsChecked="{Binding EditorMode, Converter={StaticResource EnumToBool}, ConverterParameter=Design, Mode=TwoWay}"
+                     VerticalAlignment="Center" />
+        <Rectangle Width="1" Height="22" Fill="#2A3442" />
+        <RadioButton Content="單窗格" GroupName="Layout"
+                     IsChecked="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=Single, Mode=TwoWay}"
+                     VerticalAlignment="Center" />
+        <RadioButton Content="左右並排" GroupName="Layout"
+                     IsChecked="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=SplitHorizontal, Mode=TwoWay}"
+                     VerticalAlignment="Center" />
+        <RadioButton Content="上下並排" GroupName="Layout"
+                     IsChecked="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=SplitVertical, Mode=TwoWay}"
+                     VerticalAlignment="Center" />
+        <RadioButton Content="三窗格" GroupName="Layout"
+                     IsChecked="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=ThreePane, Mode=TwoWay}"
+                     VerticalAlignment="Center" />
+        <Rectangle Width="1" Height="22" Fill="#2A3442" />
+        <Button Content="Start" Command="{Binding StartCommand}" />
+        <Button Content="Pause" Command="{Binding PauseCommand}" />
+        <Button Content="Resume" Command="{Binding ResumeCommand}" />
+        <Button Content="Step" Command="{Binding SingleStepCommand}" />
+        <Button Content="Reset" Command="{Binding ResetCommand}" />
+        <Button Content="E-STOP" Classes="estop" Command="{Binding TriggerEStopCommand}" />
+        <Rectangle Width="1" Height="22" Fill="#2A3442" />
+        <TextBlock Classes="telemetry" Text="{Binding LastScanTimeText}" />
+        <TextBlock Classes="telemetry" Text="{Binding AvgScanTimeText}" />
+        <TextBlock Classes="telemetry" Text="{Binding MaxScanTimeText}" />
+        <TextBlock Classes="telemetry" Text="{Binding TickCountText}" />
+        <TextBlock Classes="telemetry" Text="{Binding ActiveInterruptText}" />
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.Row="1" ColumnDefinitions="230,*,330">
+
+      <!-- ============================ Sidebar ============================ -->
+      <Border Grid.Column="0" Background="#10151C" Padding="6">
+        <DockPanel LastChildFill="True">
+          <ItemsControl DockPanel.Dock="Top"
+                        ItemsSource="{Binding TreeItems}"
+                        ItemTemplate="{StaticResource TreeNodeTemplate}"
+                        MaxHeight="360" />
+          <StackPanel IsVisible="{Binding IsDesignMode}" Spacing="4" Margin="0,8,0,0">
+            <TextBlock Text="節點工具箱" Foreground="#8FA3B8" FontWeight="Bold" />
+            <Button Content="＋ Start" Tag="Start" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
+            <Button Content="＋ Step" Tag="Step" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
+            <Button Content="＋ Decision" Tag="Decision" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
+            <Button Content="＋ SubMachine" Tag="SubMachine" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
+            <Button Content="＋ Link" Tag="Link" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
+            <Button Content="＋ Stop" Tag="Stop" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
+          </StackPanel>
+        </DockPanel>
+      </Border>
+
+      <!-- ============================ Panes ============================ -->
+      <Grid Grid.Column="1">
+        <ContentControl x:Name="SinglePaneHost"
+                        Content="{Binding Pane0}"
+                        ContentTemplate="{StaticResource PaneTemplate}"
+                        IsVisible="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=Single}" />
+
+        <Grid x:Name="SplitHorizontalHost"
+              ColumnDefinitions="*,*"
+              IsVisible="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=SplitHorizontal}">
+          <ContentControl Grid.Column="0" Content="{Binding Pane0}" ContentTemplate="{StaticResource PaneTemplate}" />
+          <ContentControl Grid.Column="1" Content="{Binding Pane1}" ContentTemplate="{StaticResource PaneTemplate}" />
+        </Grid>
+
+        <Grid x:Name="SplitVerticalHost"
+              RowDefinitions="*,*"
+              IsVisible="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=SplitVertical}">
+          <ContentControl Grid.Row="0" Content="{Binding Pane0}" ContentTemplate="{StaticResource PaneTemplate}" />
+          <ContentControl Grid.Row="1" Content="{Binding Pane1}" ContentTemplate="{StaticResource PaneTemplate}" />
+        </Grid>
+
+        <Grid x:Name="ThreePaneHost"
+              ColumnDefinitions="*,*"
+              IsVisible="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=ThreePane}">
+          <ContentControl Grid.Column="0" Content="{Binding Pane0}" ContentTemplate="{StaticResource PaneTemplate}" />
+          <Grid Grid.Column="1" RowDefinitions="*,*">
+            <ContentControl Grid.Row="0" Content="{Binding Pane1}" ContentTemplate="{StaticResource PaneTemplate}" />
+            <ContentControl Grid.Row="1" Content="{Binding Pane2}" ContentTemplate="{StaticResource PaneTemplate}" />
+          </Grid>
+        </Grid>
+      </Grid>
+
+      <!-- ============================ Inspector ============================ -->
+      <Border Grid.Column="2" Background="#10151C" Padding="10">
+        <ScrollViewer>
+          <Grid>
+            <!-- Design mode panel -->
+            <StackPanel IsVisible="{Binding IsDesignMode}" Spacing="8">
+              <TextBlock Text="屬性檢查器" Foreground="#8FA3B8" FontWeight="Bold" />
+              <TextBlock Foreground="#D7E3F0"
+                         Text="{Binding ActiveDocument.SelectedNode.DisplayName, StringFormat='節點：{0}'}" />
+              <TextBlock Foreground="#8FA3B8"
+                         Text="{Binding ActiveDocument.SelectedNode.Id}" />
+
+              <TextBlock Text="Title" Foreground="#8FA3B8" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNode.Title, Mode=TwoWay}" PlaceholderText="Title" />
+              <TextBlock Text="Timeout (ms)" Foreground="#8FA3B8" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNode.TimeoutMs, Converter={StaticResource NullableInt}, Mode=TwoWay}" PlaceholderText="Timeout" />
+              <TextBlock Text="Stop Outcome" Foreground="#8FA3B8" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNode.StopOutcome, Mode=TwoWay}" PlaceholderText="StopOutcome" />
+              <TextBlock Text="SubMachine Ref" Foreground="#8FA3B8" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNode.SubMachineRef, Mode=TwoWay}" PlaceholderText="SubMachineRef" />
+              <TextBlock Text="Link Target" Foreground="#8FA3B8" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNode.LinkTarget, Mode=TwoWay}" PlaceholderText="LinkTarget" />
+
+              <Rectangle Height="1" Fill="#2A3442" />
+              <TextBlock Text="新增連線" Foreground="#8FA3B8" FontWeight="Bold" />
+              <ComboBox ItemsSource="{Binding ActiveDocument.Nodes}"
+                        ItemTemplate="{StaticResource NodeOptionTemplate}"
+                        SelectedItem="{Binding ConnectionSource}" />
+              <ComboBox ItemsSource="{Binding ActiveDocument.Nodes}"
+                        ItemTemplate="{StaticResource NodeOptionTemplate}"
+                        SelectedItem="{Binding ConnectionTarget}" />
+              <TextBox Text="{Binding ConnectionPort, Mode=TwoWay}" PlaceholderText="Port（可留空＝Next）" />
+              <Button Content="建立連線" Command="{Binding AddConnectionCommand}" HorizontalAlignment="Stretch" />
+
+              <Rectangle Height="1" Fill="#2A3442" />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Content="刪除選取" Command="{Binding ActiveDocument.DeleteSelectedCommand}" />
+                <Button Content="Undo" Command="{Binding ActiveDocument.UndoCommand}" />
+                <Button Content="Redo" Command="{Binding ActiveDocument.RedoCommand}" />
+              </StackPanel>
+              <Button Content="儲存 .sm.json" Click="OnSaveJsonClick" HorizontalAlignment="Stretch" />
+
+              <Rectangle Height="1" Fill="#2A3442" />
+              <TextBlock Text="即時診斷" Foreground="#8FA3B8" FontWeight="Bold" />
+              <ItemsControl ItemsSource="{Binding ActiveDocument.Diagnostics}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type core:GraphDiagnostic}">
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,1">
+                      <TextBlock Text="{Binding Issue}" Foreground="#E8B84B" FontSize="11" />
+                      <TextBlock Text="{Binding Message}" Foreground="#D7E3F0" FontSize="11" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+
+            <!-- Monitor mode panel -->
+            <StackPanel IsVisible="{Binding IsMonitorMode}" Spacing="8">
+              <TextBlock Text="狀態摘要" Foreground="#8FA3B8" FontWeight="Bold" />
+              <TextBlock Foreground="#D7E3F0" Text="{Binding ActiveDocument.Name}" />
+              <TextBlock Foreground="#D7E3F0" Text="{Binding ActiveDocumentState}" />
+              <Rectangle Height="1" Fill="#2A3442" />
+              <TextBlock Text="最近轉換歷程" Foreground="#8FA3B8" FontWeight="Bold" />
+              <ItemsControl ItemsSource="{Binding RecentTransitions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="{x:Type core:TransitionRecord}">
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,1">
+                      <TextBlock Text="{Binding FromNodeId}" Foreground="#D7E3F0" FontSize="11" />
+                      <TextBlock Text="{Binding Port, FallbackValue=Next}" Foreground="#8FA3B8" FontSize="11" />
+                      <TextBlock Text="{Binding ToNodeId}" Foreground="#35D07F" FontSize="11" />
+                      <TextBlock Text="{Binding Timestamp, StringFormat='{}{0:HH:mm:ss.fff}'}" Foreground="#5C6B7A" FontSize="11" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Grid>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -1,0 +1,30 @@
+{
+  "name": "AddressVerification",
+  "namespace": "AvaloniaTStateMachine.Machines",
+  "version": 1,
+  "nodes": [
+    { "id": "Start", "kind": "Start", "title": "Start", "x": 120, "y": 20 },
+    { "id": "GetStreet", "kind": "Step", "title": "Get Street", "x": 94, "y": 100 },
+    { "id": "StreetValid", "kind": "Decision", "title": "Street Valid?", "x": 96, "y": 220 },
+    { "id": "RejectStreet", "kind": "Step", "title": "Reject Street", "x": 354, "y": 234 },
+    { "id": "GetNumber", "kind": "Step", "title": "Get Number", "x": 94, "y": 370 },
+    { "id": "NumberValid", "kind": "Decision", "title": "Number Valid?", "x": 96, "y": 490 },
+    { "id": "RejectNumber", "kind": "Step", "title": "Reject Number", "x": 354, "y": 504 },
+    { "id": "RetryCheck", "kind": "Decision", "title": "Retry < 2?", "x": 356, "y": 630 },
+    { "id": "StopDone", "kind": "Stop", "title": "Done", "stopOutcome": "Done", "x": 114, "y": 640 },
+    { "id": "StopInvalid", "kind": "Stop", "title": "Invalid Address", "stopOutcome": "InvalidAddress", "x": 374, "y": 780 }
+  ],
+  "transitions": [
+    { "source": "Start", "target": "GetStreet" },
+    { "source": "GetStreet", "target": "StreetValid" },
+    { "source": "StreetValid", "port": "True", "target": "GetNumber" },
+    { "source": "StreetValid", "port": "False", "target": "RejectStreet" },
+    { "source": "GetNumber", "target": "NumberValid" },
+    { "source": "NumberValid", "port": "True", "target": "StopDone" },
+    { "source": "NumberValid", "port": "False", "target": "RejectNumber" },
+    { "source": "RejectStreet", "target": "RetryCheck" },
+    { "source": "RejectNumber", "target": "RetryCheck" },
+    { "source": "RetryCheck", "port": "Retry", "target": "GetStreet" },
+    { "source": "RetryCheck", "port": "Fail", "target": "StopInvalid" }
+  ]
+}
