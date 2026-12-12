@@ -1,0 +1,22 @@
+# 统一换行：仓库内一律存 LF，避免跨机器复制时被改成 CRLF
+* text=auto eol=lf
+
+*.cs   text eol=lf
+*.axaml text eol=lf
+*.xaml text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+*.props text eol=lf
+*.targets text eol=lf
+
+# 二进制档不做换行转换
+*.png binary
+*.ico binary
+*.jpg binary
+*.gif binary
+*.dll binary
+*.exe binary
+
+# Windows 专用档
+*.bat  text eol=crlf
+*.sln  text eol=crlf

@@ -22,7 +22,7 @@
 ```mermaid
 flowchart TB
     subgraph Supervisory["上層 Supervisory Plane（低頻 / 弱耦合）"]
-        Bus["Event Bus / Actor (Proto.Actor / Akka.NET)"]
+        Bus["Event Bus / Actor<br/>(Proto.Actor / Akka.NET)"]
         Alarm["Alarm / Log / MES / Recipe"]
         Bus --> Alarm
     end
@@ -30,32 +30,39 @@ flowchart TB
     subgraph Control["底層 Deterministic Control Plane（單一 Scan Thread）"]
         A["Station A"]
         B["Station B"]
-        Interlock["Single-Writer Interlock\n(唯讀介面 vs 寫入權)"]
-        Handshake["StationHandshake&lt;TReq, TRes&gt;\n(Idle → Requested → Busy → Completed)"]
-        Slot["AsyncResultSlot&lt;T&gt;\n(無鎖 + SequenceId 防呆)"]
+        InterlockA["ConveyorInterlock<br/>(A 寫入 / B 唯讀)"]
+        InterlockB["RobotInterlock<br/>(B 寫入 / A 唯讀)"]
+        Handshake["StationHandshake&lt;TReq, TRes&gt;<br/>(Requester / Responder 介面隔離)"]
+        Slot["AsyncResultSlot&lt;T&gt;<br/>(無鎖 CAS + SequenceId 防呆)"]
 
-        A <--> Interlock
-        B <--> Interlock
-        A -- "Request / TryTakeResult" --> Handshake
-        B -- "TryAccept / Complete" --> Handshake
-        A -- "Arm / TryConsume" --> Slot
+        A -- "寫入" --> InterlockA
+        B -. "唯讀" .-> InterlockA
+        B -- "寫入" --> InterlockB
+        A -. "唯讀" .-> InterlockB
+        A -- "TryRequest / TryTakeResult" --> Handshake
+        B -- "TryAccept / Complete / Fail" --> Handshake
+        A -- "Arm(seq) / TryConsume(seq)" --> Slot
     end
 
-    Worker["背景非同步周邊\n(視覺 / 條碼 / 量測 / API)"]
+    Worker["背景非同步周邊<br/>(視覺 / 條碼 / 量測 / API)"]
+    A -- "派發工作(seq)" --> Worker
     Worker -- "Publish(seq, result)" --> Slot
-    Control -- "發送不可變事件" --> Bus
+    Control -- "非阻塞 Bounded Channel<br/>(不可變事件)" --> Bus
+    Supervisory -- "Command Queue (OnBeforeScan)<br/>/ TriggerInterrupt (E-Stop)" --> Control
 ```
 
 ---
 
-### 模式一：Single-Writer Interlock（1ms 即時防撞／到位互鎖）
+### 模式一：Single-Writer Interlock（單一 Scan 週期內即時互鎖）
 
-適用於同一個 `ScanCoordinator`（單一確定性 Scan Thread）內，毫秒級的機構防撞、軸清場、感測器到位等即時狀態檢查。
+適用於同一個 `ScanCoordinator`（單一確定性 Scan Thread）內，週期級（毫秒級）的機構防撞、軸清場、感測器到位等即時狀態檢查。
 
-**設計要點**：每個狀態欄位**只有擁有該機構的站別能寫入**，其他站別僅透過**唯讀介面**讀取。
+> **即時性與安全邊界**：`ScanCoordinator` 採軟體 Scan Loop（預設以 `Thread.Sleep` 控制週期），屬於軟即時確定性排程；硬體級緊急防撞與人員安全仍必須由硬體安全迴路／安全 PLC 兜底。
+
+**設計要點**：每個狀態物件**只屬於單一站別**，由擁有者注入具體可寫型別，其他站別僅注入**唯讀介面**，避免把多站的可寫屬性塞進同一個類別而破壞編譯期防呆。
 
 ```csharp
-// 站別只對外暴露「唯讀」狀態契約
+// 各站只對外暴露「唯讀」狀態契約（採 Fail-Safe 正面許可命名，預設 false = 不安全／禁止動作）
 public interface IConveyorStatus
 {
     bool IsInPosition { get; }
@@ -66,35 +73,155 @@ public interface IRobotStatus
     bool IsArmClear { get; }
 }
 
-// 實例化互鎖物件（非 static），由組裝層建立並分別注入所需介面
-public sealed class CellInterlocks : IConveyorStatus, IRobotStatus
+// 各自獨立的實例化互鎖物件（非 static），確保單一寫入權在編譯期就受型別系統約束
+public sealed class ConveyorInterlock : IConveyorStatus
 {
-    public bool IsInPosition { get; set; } // 僅傳給 ConveyorStation 寫入
-    public bool IsArmClear { get; set; }   // 僅傳給 RobotStation 寫入
+    public bool IsInPosition { get; set; }
 }
+
+public sealed class RobotInterlock : IRobotStatus
+{
+    public bool IsArmClear { get; set; }
+}
+
+// 組裝層依角色分別注入：
+// var conveyorInterlock = new ConveyorInterlock();
+// var robotInterlock = new RobotInterlock();
+// var conveyor = new ConveyorStation(conveyorInterlock, robotInterlock); // (ConveyorInterlock, IRobotStatus)
+// var robot    = new RobotStation(robotInterlock, conveyorInterlock);    // (RobotInterlock, IConveyorStatus)
 ```
 
 - **優點**：
-  - 在單一 Scan Thread 內直接讀屬性，**零效能開銷、無需 `lock`**，寫法與 PLC Global Variable 一樣直覺。
-  - **編譯期防呆**：`RobotStation` 僅拿到 `IConveyorStatus`，誤改輸送帶狀態會在編譯期直接報錯。
-  - **支援多實例與測試**：對稱雙工位可各自建立獨立 `CellInterlocks` 實例，單元測試完全隔離。
+  - 在單一 Scan Thread 內站別互讀直接存取屬性，**零效能開銷、無需 `lock`**，寫法與 PLC Global Variable 一樣直覺。
+  - **真正編譯期防呆**：`RobotStation` 僅拿到 `IConveyorStatus`，誤改輸送帶狀態會在編譯期直接報錯。
+  - **支援多實例與測試**：對稱雙工位可各自建立獨立互鎖實例，單元測試完全隔離。
+- **實務紀律**：
+  - **執行緒邊界**：無 `lock` 直接讀寫僅限**同一 Scan Thread 內的站別**；UI 或監控畫面若要顯示互鎖狀態，應透過不可變快照（如 `ScanCoordinator.CurrentSnapshot`）或 `Volatile.Read` 讀取，避免記憶體可見性問題。
+  - **Fail-Safe 命名**：布林互鎖建議採正面許可語意（如 `IsArmClear`、`IsInPosition`），讓預設值 `false` 天然代表禁止動作，防止未初始化時誤判為安全。
+  - **Scan 順序確定性**：`ScanCoordinator` 依站別註冊順序逐一 `Tick()`，註冊先後會決定下游站於「同一個週期」或「下一個週期」看到上游站的狀態變化。
 
 ---
 
-### 模式二：`StationHandshake<TReq, TRes>`（站對站觸發交接）
+### 模式二：`StationHandshake<TReq, TRes>`（1-to-1 站對站觸發交接）
 
-適用於「站 A 請求站 B 執行一個動作（如步進、送料、烘烤、測試），並等待站 B 回報完成」的交接場景。
+> **實作狀態**：此原語目前為**建議設計模式**（尚未內建於 `StateMachine.Core`），可依下方契約於專案層實作，或視需求抽入核心程式庫。
 
-傳統 PLC 常以兩個布林旗標（`bReq` / `bAck`）手動互改，最常因忘記清零、重複觸發或雙方清旗標時序錯亂而卡機。將握手封裝為單一狀態機原語即可根治：
+適用於「站 A 請求站 B 執行單一動作（如步進、送料、烘烤、測試），並等待站 B 回報完成或失敗」的 **1-to-1** 交接場景。若有多個來源站共用單一資源（**Many-to-1**，例如雙工位共用一支機械手臂），應改用有界佇列或資源仲裁器（Arbiter），而非單一 Handshake。
+
+傳統 PLC 常以兩個布林旗標（`bReq` / `bAck`）手動互改，最常因忘記清零、重複觸發、逾時重試吃到舊完成訊號，或雙方清旗標時序錯亂而卡機。將握手封裝為帶序號（`RequestId`）與角色介面隔離的單一原語即可根治：
 
 ```text
-Idle ──(A: Request)──▶ Requested ──(B: TryAccept)──▶ Busy ──(B: Complete)──▶ Completed ──(A: TryTakeResult)──▶ Idle
+Idle ──(A: TryRequest → reqId)──▶ Requested ──(B: TryAccept → reqId, cmd)──▶ Busy
+  ▲                                                                            │
+  │                                                         (B: Complete/Fail with reqId)
+  │                                                                            ▼
+  └────────────(A: TryTakeResult(reqId) 自動歸回 Idle)────────────── Completed / Faulted
 ```
 
-- **站 A（請求方）**：呼叫 `handshake.Request(cmd)` 發起請求；於等待步驟輪詢 `if (handshake.TryTakeResult(out var res))`（取出結果時自動歸回 `Idle`）。
-- **站 B（執行方）**：於待機步驟輪詢 `if (handshake.TryAccept(out var cmd))` 進入工作；完成後呼叫 `handshake.Complete(res)`。
-- **重置與安全紀律**：在整機 `Reset` 或 `E-Stop` 復機時，由協調層統一呼叫所有 Handshake 的 `Reset()`，杜絕殘留請求導致復機後誤動作。
-- **可觀測性**：UI 監控面板可直接列出所有 Handshake 當前狀態（`Idle` / `Requested` / `Busy` / `Completed`），現場卡機時一眼看出「哪一站正在等哪一站」。
+> **逾時與取消防呆**：若站 A 等待逾時或單站中止，可呼叫 `Cancel(reqId)`（或交由整機 `Reset()`）結束本次請求；由於 `Complete(reqId, res)` / `Fail(reqId, err)` 皆須比對 `reqId`，站 B 遲到的舊完成結果會被自動忽略，不會污染站 A 的下一次請求。
+
+```csharp
+public enum HandshakeState { Idle, Requested, Busy, Completed, Faulted }
+
+public readonly record struct HandshakeOutcome<TRes>(bool IsSuccess, TRes? Result, string? Error);
+
+// 請求方介面（只注入給站 A）
+public interface IHandshakeRequester<in TReq, TRes>
+{
+    HandshakeState State { get; }
+    bool TryRequest(TReq command, out long requestId);
+    bool TryTakeResult(long expectedRequestId, out HandshakeOutcome<TRes> outcome);
+    bool Cancel(long expectedRequestId);
+}
+
+// 執行方介面（只注入給站 B）
+public interface IHandshakeResponder<TReq, in TRes>
+{
+    HandshakeState State { get; }
+    bool TryAccept(out long requestId, out TReq command);
+    bool Complete(long requestId, TRes result);
+    bool Fail(long requestId, string error);
+}
+
+// 單一 Scan Thread 內使用；協調層保留具體實例以供 Reset() 與監控快照讀取
+public sealed class StationHandshake<TReq, TRes> :
+    IHandshakeRequester<TReq, TRes>, IHandshakeResponder<TReq, TRes>
+{
+    private long _nextRequestId;
+    private long _activeRequestId;
+    private TReq? _command;
+    private HandshakeOutcome<TRes> _outcome;
+
+    public HandshakeState State { get; private set; } = HandshakeState.Idle;
+
+    public bool TryRequest(TReq command, out long requestId)
+    {
+        if (State != HandshakeState.Idle) { requestId = 0; return false; }
+        requestId = ++_nextRequestId;
+        _activeRequestId = requestId;
+        _command = command;
+        _outcome = default;
+        State = HandshakeState.Requested;
+        return true;
+    }
+
+    public bool TryAccept(out long requestId, out TReq command)
+    {
+        if (State != HandshakeState.Requested) { requestId = 0; command = default!; return false; }
+        requestId = _activeRequestId;
+        command = _command!;
+        State = HandshakeState.Busy;
+        return true;
+    }
+
+    public bool Complete(long requestId, TRes result)
+    {
+        if (State != HandshakeState.Busy || requestId != _activeRequestId) return false;
+        _outcome = new(true, result, null);
+        State = HandshakeState.Completed;
+        return true;
+    }
+
+    public bool Fail(long requestId, string error)
+    {
+        if (State != HandshakeState.Busy || requestId != _activeRequestId) return false;
+        _outcome = new(false, default, error);
+        State = HandshakeState.Faulted;
+        return true;
+    }
+
+    public bool TryTakeResult(long expectedRequestId, out HandshakeOutcome<TRes> outcome)
+    {
+        if (State is not (HandshakeState.Completed or HandshakeState.Faulted) || expectedRequestId != _activeRequestId)
+        {
+            outcome = default;
+            return false;
+        }
+        outcome = _outcome;
+        Reset();
+        return true;
+    }
+
+    public bool Cancel(long expectedRequestId)
+    {
+        if (State == HandshakeState.Idle || expectedRequestId != _activeRequestId) return false;
+        Reset();
+        return true;
+    }
+
+    public void Reset()
+    {
+        _activeRequestId = 0;
+        _command = default;
+        _outcome = default;
+        State = HandshakeState.Idle;
+    }
+}
+```
+
+- **角色隔離**：站 A 僅注入 `IHandshakeRequester<TReq, TRes>`、站 B 僅注入 `IHandshakeResponder<TReq, TRes>`，杜絕站 A 誤呼叫 `Complete` 或站 B 誤呼叫 `TryRequest`。
+- **重置與安全紀律**：在整機 `Reset` 或 `E-Stop` 復機時，應在**停機狀態或與 Scan Loop 互斥的區間內**，由組裝／協調層統一呼叫所有 Handshake 的 `Reset()`，杜絕殘留請求導致復機後誤動作。（註：目前 `ScanCoordinator.ResetAll()` 尚未提供 `OnReset` callback，外層組裝類別在呼叫 `ResetAll()` 前後重置共享狀態時，應確保迴圈已停止或已處於安全停機狀態，避免與進行中的 Tick 競態。）
+- **可觀測性**：UI 監控面板可透過協調層快照列出所有 Handshake 當前狀態（`Idle` / `Requested` / `Busy` / `Completed` / `Faulted`），現場卡機時一眼看出「哪一站正在等哪一站」。
 
 ---
 
@@ -102,10 +229,18 @@ Idle ──(A: Request)──▶ Requested ──(B: TryAccept)──▶ Busy �
 
 1. **背景非同步周邊 → `AsyncResultSlot<T>`（已內建於 `StateMachine.Core`）**
    - 適用於任何跑在獨立背景執行緒的周邊作業（影像辨識、條碼掃描、雷射測高、秤重、扭力曲線、外部 API）。
-   - 透過 `Arm(seq)` → 背景 `Publish(seq, value)` → 主迴圈 `TryConsume(seq, out value)`，以無鎖 CAS 與 `SequenceId` 防呆確保不阻塞 Scan Loop，且遲到的舊序號結果會被自動丟棄。
-2. **低頻弱耦合系統整合 → Event Bus / Actor Supervisory Plane**
+   - 透過 `Arm(seq)` → 派發背景工作（顯式傳入 `seq`）→ 背景 `Publish(seq, value)` → 主迴圈 `TryConsume(seq, out value)`，以無鎖 CAS 與 `SequenceId` 防呆確保不阻塞 Scan Loop，且遲到的舊序號結果會被自動丟棄。
+   - **兩條關鍵紀律**：
+     - **先 `Arm(seq)` 再派發，且必須把 `seq` 當參數傳入背景任務**：背景執行緒絕不可回頭讀取 `slot.ArmedSequenceId` 來 `Publish`，否則主迴圈一旦進入下一個序號，舊任務會誤寫成新序號而破壞防呆。
+     - **以結果型別包裝失敗／例外**：建議讓 `T` 為不可變結果型別（例如 `Result<TData, TError>`），確保背景作業發生例外或通訊錯誤時也能主動 `Publish` 失敗結果，讓主迴圈立即轉入異常處理，不必乾等 Step Timeout。
+
+2. **上行：低頻弱耦合系統整合 → 非阻塞 Bounded Channel ＋ Event Bus / Actor Supervisory Plane**
    - 適用於警報彙整、產能統計、歷史 Log、MES / SECS-GEM 上報、三色燈與整機模式協調（例如 ISA-88 / PackML）。
-   - 底層狀態機僅發送不可變事件，由上層 Event Bus 或 Actor（如 Proto.Actor / Akka.NET）非同步處理與隔離故障，避免周邊通訊異常拖慢控制迴圈。
+   - **非阻塞邊界**：底層 Scan Thread **嚴禁使用同步 C# `event` 直接呼叫訂閱者，或執行阻塞／`await` 寫入**。應將不可變事件寫入有界非阻塞 `Channel<T>`（例如設定 `BoundedChannelFullMode.DropOldest` 或 `DropWrite` 搭配遺失計數器），再由上層背景 Consumer 轉送至 Event Bus 或 Actor（如 Proto.Actor / Akka.NET），確保周邊通訊異常或資料庫延遲絕不會反壓拖慢控制迴圈。
+
+3. **下行：UI / Supervisory → Control Plane 控制指令**
+   - **一般操作指令**（Start / Pause / 切換配方 / 手動觸發）：由 UI 或上層寫入無鎖 Command Queue（如 `ConcurrentQueue<TCommand>`），並於 `ScanCoordinator.OnBeforeScan` 統一由 Scan Thread 批次消費套用，維持控制層單一寫入執行緒的確定性。
+   - **緊急安全中斷**（E-Stop / 安全光柵／門鎖）：走無鎖中斷入口（如 `ScanCoordinator.TriggerInterrupt`），確保不需等待指令佇列即可於下一個週期最開頭攔截並觸發全站 Abort。
 
 ---
 
@@ -113,7 +248,9 @@ Idle ──(A: Request)──▶ Requested ──(B: TryAccept)──▶ Busy �
 
 | 需求場景 | 避免寫法 | 建議原語 |
 | :--- | :--- | :--- |
-| 防撞、軸清場、感測器到位互鎖 | `static bool Safe` | **DI 實例化 Interlock + Single-Writer 唯讀介面** |
-| 站 A 觸發站 B 執行並等待完成 | 兩支 `static bool Req / Done` | **`StationHandshake<TReq, TRes>`** |
-| 背景非同步周邊結果交接（相機/條碼/儀器） | 共享欄位 + `lock` | **`AsyncResultSlot<T>`**（`StateMachine.Core` 已內建） |
-| 警報、Log、產能報表、MES、多機群控 | `ShareMemory` / `SendMessage` | **Event Bus 或上層 Actor（Proto.Actor / Akka.NET）** |
+| 防撞、軸清場、感測器到位互鎖 | `static bool Safe` | **DI 各自實例化 Interlock + Single-Writer 唯讀介面（Fail-Safe 命名）** |
+| 1-to-1 站 A 觸發站 B 執行並等待完成 | 兩支 `static bool Req / Done` | **`StationHandshake<TReq, TRes>`**（Requester / Responder 介面隔離 + `RequestId`；建議設計模式） |
+| 多站共用單一資源（Many-to-1 派工） | 共享旗標輪詢搶資源 | **有界佇列 / 資源仲裁器（Arbiter）** |
+| 背景非同步周邊結果交接（相機／條碼／儀器） | 共享欄位 + `lock` | **`AsyncResultSlot<T>`**（`StateMachine.Core` 已內建，建議搭配 `Result<TData, TError>`） |
+| 上行：警報、Log、產能報表、MES、多機群控 | 同步 `event` / `ShareMemory` / `SendMessage` | **非阻塞 Bounded `Channel<T>` → Event Bus 或 Actor（Proto.Actor / Akka.NET）** |
+| 下行：UI 操作指令與緊急停止 | UI 執行緒直接改站別狀態 | **Command Queue（`OnBeforeScan` 消費）＋ 無鎖 `TriggerInterrupt`** |
