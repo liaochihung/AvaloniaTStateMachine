@@ -7,7 +7,7 @@
   - 在 `StateMachineTheme.axaml` 引入 `DockFluentTheme`。
   - 擴充 `NodifyLeakScanner` 與 `PublicApi_DoesNotLeakNodifyTypes`（或新增對應檢查），確保 `StateMachine.Avalonia` 對外 API 同時零外洩 `Nodify.*` 與 `Dock.*`。
 
-- [ ] **2. 以內部 `WorkspaceDockFactory` 驅動工作區分頁、Preset 與焦點同步**
+- [x] **2. 以內部 `WorkspaceDockFactory` 驅動工作區分頁、Preset 與焦點同步**
   - 新增 `internal` `GraphDockDocument` 與 `WorkspaceDockFactory`，建立 4 種 Preset（`Single` / `SplitHorizontal` / `SplitVertical` / `ThreePane`）的 `ProportionalDock` + `ProportionalDockSplitter` 拓樸。
   - 更新 `StateMachineWorkspaceViewModel` 與 `WorkspacePaneViewModel`：新增 `ApplyLayoutPresetCommand`（保留既有分頁並收回浮動視窗）、單一實例防重複開啟、`OpenDocumentToSide` 自動分割、空窗格保護、`ActiveDocument` 同步與 `Dispose()` 關閉浮動視窗。
   - 確認既有 `WorkspaceViewModelTests` 全數通過。

@@ -1,7 +1,10 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Dock.Model.Controls;
+using Dock.Model.Core;
 using StateMachine.Avalonia.Controls;
+using StateMachine.Avalonia.Docking;
 using StateMachine.Core;
 
 namespace StateMachine.Avalonia.ViewModels;
@@ -11,6 +14,26 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     private ScanCoordinator? _coordinator;
     private RuntimeSnapshotPoller? _poller;
     private SystemRuntimeSnapshot? _lastSystem;
+    private IRootDock _dockLayout;
+    private readonly Dictionary<IDocumentDock, WorkspacePaneViewModel> _paneCache = new();
+    private bool _suppressLayoutModeChange;
+    private bool _isSyncingFromDock;
+    private bool _disposed;
+
+    internal WorkspaceDockFactory DockFactory { get; }
+
+    internal IRootDock DockLayout
+    {
+        get => _dockLayout;
+        private set
+        {
+            if (!ReferenceEquals(_dockLayout, value))
+            {
+                _dockLayout = value;
+                OnPropertyChanged(nameof(DockLayout));
+            }
+        }
+    }
 
     public ObservableCollection<GraphDocumentViewModel> Documents { get; } = [];
     public ObservableCollection<MachineTreeItemViewModel> Tree { get; } = [];
@@ -83,22 +106,15 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
     public StateMachineWorkspaceViewModel()
     {
-        Panes.Add(new WorkspacePaneViewModel());
-        ActivePane = Panes[0];
+        DockFactory = new WorkspaceDockFactory(SyncFromDockTree, WorkspaceDockFactory.CreateDocumentTemplate);
+        _dockLayout = DockFactory.BuildPresetLayout(WorkspaceLayoutMode.Single, out _);
+        SyncFromDockTree();
     }
 
     partial void OnLayoutModeChanged(WorkspaceLayoutMode value)
     {
-        var count = PaneCountFor(value);
-        while (Panes.Count < count)
-            Panes.Add(new WorkspacePaneViewModel());
-        while (Panes.Count > count)
-            Panes.RemoveAt(Panes.Count - 1);
-        if (ActivePane is null || !Panes.Contains(ActivePane))
-            ActivePane = Panes[0];
-        OnPropertyChanged(nameof(Pane0));
-        OnPropertyChanged(nameof(Pane1));
-        OnPropertyChanged(nameof(Pane2));
+        if (!_suppressLayoutModeChange)
+            ApplyLayoutPreset(value);
     }
 
     partial void OnEditorModeChanged(EditorMode value)
@@ -113,6 +129,81 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     {
         ConnectionSource = value?.SelectedNode;
         UpdateRecentTransitions();
+
+        if (!_isSyncingFromDock && value is not null && FindDockDocument(value) is var (dock, dockDoc))
+        {
+            DockFactory.SuppressSync = true;
+            try
+            {
+                DockFactory.SetActiveDockable(dockDoc);
+                DockFactory.SetFocusedDockable(dock, dockDoc);
+            }
+            finally
+            {
+                DockFactory.SuppressSync = false;
+            }
+            SyncFromDockTree();
+        }
+    }
+
+    [RelayCommand]
+    public void ApplyLayoutPreset(WorkspaceLayoutMode mode)
+    {
+        var openDocuments = CollectOpenDocuments();
+        var previousActive = ActiveDocument;
+
+        _suppressLayoutModeChange = true;
+        DockFactory.SuppressSync = true;
+        try
+        {
+            CloseFloatingWindows();
+
+            var newRoot = DockFactory.BuildPresetLayout(mode, out var presetDocks);
+            DockLayout = newRoot;
+            LayoutMode = mode;
+
+            GraphDockDocument? restoredActive = null;
+            IDocumentDock? restoredDock = null;
+
+            for (var i = 0; i < openDocuments.Count; i++)
+            {
+                var doc = openDocuments[i];
+                var targetDock = presetDocks[i % presetDocks.Count];
+                var dockDoc = CreateGraphDockDocument(doc);
+                DockFactory.AddDockable(targetDock, dockDoc);
+
+                if (ReferenceEquals(doc, previousActive))
+                {
+                    restoredActive = dockDoc;
+                    restoredDock = targetDock;
+                }
+            }
+
+            if (restoredActive is not null && restoredDock is not null)
+            {
+                DockFactory.SetActiveDockable(restoredActive);
+                DockFactory.SetFocusedDockable(restoredDock, restoredActive);
+            }
+            else if (presetDocks.FirstOrDefault(d => d.VisibleDockables is { Count: > 0 }) is { } firstNonEmpty
+                     && firstNonEmpty.ActiveDockable is GraphDockDocument firstDoc)
+            {
+                DockFactory.SetActiveDockable(firstDoc);
+                DockFactory.SetFocusedDockable(firstNonEmpty, firstDoc);
+            }
+            else
+            {
+                DockFactory.ClearLastActivatedDockable();
+            }
+
+            DockFactory.EnforceMainHostNonEmpty(newRoot);
+        }
+        finally
+        {
+            DockFactory.SuppressSync = false;
+            _suppressLayoutModeChange = false;
+        }
+
+        SyncFromDockTree();
     }
 
     // ------------------------------------------------------------
@@ -137,16 +228,14 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         if (FindDocument(name) is not { } document)
             return false;
 
-        var pane = ActivePane;
-        if (pane is null)
+        if (FindDockDocument(document) is var (existingDock, existingDockDoc))
         {
-            pane = new WorkspacePaneViewModel();
-            Panes.Add(pane);
+            FocusDockDocument(existingDock, existingDockDoc);
+            return true;
         }
 
-        pane.OpenTab(document);
-        ActivePane = pane;
-        ActiveDocument = document;
+        var pane = ActivePane ?? Panes[0];
+        OpenDocumentInPane(pane, document);
         return true;
     }
 
@@ -155,20 +244,18 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         if (FindDocument(name) is not { } document)
             return false;
 
-        if (LayoutMode == WorkspaceLayoutMode.Single)
-            LayoutMode = WorkspaceLayoutMode.SplitHorizontal;
+        if (DockFactory.GetMainDocumentDocks(DockLayout).Count <= 1)
+            ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
 
         var active = ActivePane ?? Panes[0];
         var side = Panes.FirstOrDefault(p => !ReferenceEquals(p, active));
         if (side is null)
         {
-            side = new WorkspacePaneViewModel();
-            Panes.Add(side);
+            ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
+            side = Panes.FirstOrDefault(p => !ReferenceEquals(p, ActivePane)) ?? Panes[^1];
         }
 
-        side.OpenTab(document);
-        ActivePane = side;
-        ActiveDocument = document;
+        OpenDocumentInPane(side, document);
         return true;
     }
 
@@ -181,19 +268,254 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     public void NotifyOpenCodeRequested(string machineName, string nodeId) =>
         OpenCodeRequested?.Invoke(this, new OpenCodeRequestedEventArgs(machineName, nodeId));
 
+    internal void OpenDocumentInPane(WorkspacePaneViewModel targetPane, GraphDocumentViewModel document)
+    {
+        if (targetPane.Dock is not { } targetDock)
+            return;
+
+        if (FindDockDocument(document) is var (oldDock, existingDockDoc))
+        {
+            if (ReferenceEquals(oldDock, targetDock))
+            {
+                FocusDockDocument(targetDock, existingDockDoc);
+                return;
+            }
+
+            DockFactory.SuppressSync = true;
+            try
+            {
+                DockFactory.RemoveDockable(existingDockDoc, collapse: false);
+                DockFactory.AddDockable(targetDock, existingDockDoc);
+                DockFactory.SetActiveDockable(existingDockDoc);
+                DockFactory.SetFocusedDockable(targetDock, existingDockDoc);
+                DockFactory.EnforceMainHostNonEmpty(DockLayout);
+            }
+            finally
+            {
+                DockFactory.SuppressSync = false;
+            }
+
+            SyncFromDockTree();
+            return;
+        }
+
+        var dockDoc = CreateGraphDockDocument(document);
+        DockFactory.SuppressSync = true;
+        try
+        {
+            DockFactory.AddDockable(targetDock, dockDoc);
+            DockFactory.SetActiveDockable(dockDoc);
+            DockFactory.SetFocusedDockable(targetDock, dockDoc);
+            DockFactory.EnforceMainHostNonEmpty(DockLayout);
+        }
+        finally
+        {
+            DockFactory.SuppressSync = false;
+        }
+
+        SyncFromDockTree();
+    }
+
+    internal void CloseDocumentInPane(WorkspacePaneViewModel pane, GraphDocumentViewModel document)
+    {
+        if (pane.Dock?.VisibleDockables is null)
+            return;
+
+        var dockDoc = pane.Dock.VisibleDockables
+            .OfType<GraphDockDocument>()
+            .FirstOrDefault(d => ReferenceEquals(d.Document, document));
+        if (dockDoc is null)
+            return;
+
+        DockFactory.CloseDockable(dockDoc);
+        SyncFromDockTree();
+    }
+
+    internal void SelectDocumentInPane(WorkspacePaneViewModel pane, GraphDocumentViewModel document)
+    {
+        if (pane.Dock?.VisibleDockables is null)
+            return;
+
+        var dockDoc = pane.Dock.VisibleDockables
+            .OfType<GraphDockDocument>()
+            .FirstOrDefault(d => ReferenceEquals(d.Document, document));
+        if (dockDoc is null)
+            return;
+
+        FocusDockDocument(pane.Dock, dockDoc);
+    }
+
+    private void FocusDockDocument(IDocumentDock dock, GraphDockDocument dockDoc)
+    {
+        DockFactory.SuppressSync = true;
+        try
+        {
+            DockFactory.SetActiveDockable(dockDoc);
+            DockFactory.SetFocusedDockable(dock, dockDoc);
+        }
+        finally
+        {
+            DockFactory.SuppressSync = false;
+        }
+
+        SyncFromDockTree();
+    }
+
+    private void SyncFromDockTree()
+    {
+        if (_isSyncingFromDock)
+            return;
+
+        _isSyncingFromDock = true;
+        try
+        {
+            var liveDocks = DockFactory.GetAllDocumentDocks(DockLayout);
+            var liveSet = new HashSet<IDocumentDock>(liveDocks);
+
+            foreach (var stale in _paneCache.Keys.Where(k => !liveSet.Contains(k)).ToList())
+                _paneCache.Remove(stale);
+
+            var nextPanes = new List<WorkspacePaneViewModel>(liveDocks.Count);
+            foreach (var dock in liveDocks)
+            {
+                if (!_paneCache.TryGetValue(dock, out var paneVm))
+                {
+                    paneVm = new WorkspacePaneViewModel(this, dock);
+                    _paneCache[dock] = paneVm;
+                }
+
+                var docs = dock.VisibleDockables?
+                    .OfType<GraphDockDocument>()
+                    .Select(d => d.Document)
+                    .ToList() ?? [];
+
+                var activeTab = (dock.ActiveDockable as GraphDockDocument)?.Document
+                                ?? (docs.Count > 0 ? docs[0] : null);
+                paneVm.SyncFromDock(docs, activeTab);
+                nextPanes.Add(paneVm);
+            }
+
+            if (!Panes.SequenceEqual(nextPanes))
+            {
+                Panes.Clear();
+                foreach (var pane in nextPanes)
+                    Panes.Add(pane);
+            }
+
+            var (resolvedPane, resolvedDoc) = ResolveActiveSelection();
+            ActivePane = resolvedPane;
+            ActiveDocument = resolvedDoc;
+
+            OnPropertyChanged(nameof(Pane0));
+            OnPropertyChanged(nameof(Pane1));
+            OnPropertyChanged(nameof(Pane2));
+        }
+        finally
+        {
+            _isSyncingFromDock = false;
+        }
+    }
+
+    private (WorkspacePaneViewModel? Pane, GraphDocumentViewModel? Document) ResolveActiveSelection()
+    {
+        if (TryResolveDockable(DockFactory.LastActivatedDockable, out var pane, out var doc))
+            return (pane, doc);
+
+        if (TryResolveDockable(DockLayout?.FocusedDockable, out pane, out doc))
+            return (pane, doc);
+
+        if (ActivePane is { } prev && Panes.Contains(prev) && prev.ActiveTab is not null)
+            return (prev, prev.ActiveTab);
+
+        var firstNonEmpty = Panes.FirstOrDefault(p => p.ActiveTab is not null);
+        if (firstNonEmpty is not null)
+            return (firstNonEmpty, firstNonEmpty.ActiveTab);
+
+        var fallbackPane = ActivePane is { } current && Panes.Contains(current)
+            ? current
+            : Panes.FirstOrDefault();
+        return (fallbackPane, null);
+    }
+
+    private bool TryResolveDockable(
+        IDockable? candidate,
+        out WorkspacePaneViewModel? pane,
+        out GraphDocumentViewModel? document)
+    {
+        switch (candidate)
+        {
+            case GraphDockDocument gDoc:
+                foreach (var p in Panes)
+                {
+                    if (p.Tabs.Contains(gDoc.Document))
+                    {
+                        pane = p;
+                        document = gDoc.Document;
+                        return true;
+                    }
+                }
+                break;
+
+            case IDocumentDock dDock when _paneCache.TryGetValue(dDock, out var mapped) && Panes.Contains(mapped):
+                pane = mapped;
+                document = mapped.ActiveTab;
+                return true;
+        }
+
+        pane = null;
+        document = null;
+        return false;
+    }
+
+    private (IDocumentDock Dock, GraphDockDocument DockDoc)? FindDockDocument(GraphDocumentViewModel document)
+    {
+        foreach (var dock in DockFactory.GetAllDocumentDocks(DockLayout))
+        {
+            if (dock.VisibleDockables is null)
+                continue;
+            foreach (var dockDoc in dock.VisibleDockables.OfType<GraphDockDocument>())
+            {
+                if (ReferenceEquals(dockDoc.Document, document))
+                    return (dock, dockDoc);
+            }
+        }
+        return null;
+    }
+
+    private List<GraphDocumentViewModel> CollectOpenDocuments()
+    {
+        var collected = new List<GraphDocumentViewModel>();
+        var seen = new HashSet<GraphDocumentViewModel>();
+        foreach (var dock in DockFactory.GetAllDocumentDocks(DockLayout))
+        {
+            if (dock.VisibleDockables is null)
+                continue;
+            foreach (var dockDoc in dock.VisibleDockables.OfType<GraphDockDocument>())
+            {
+                if (seen.Add(dockDoc.Document))
+                    collected.Add(dockDoc.Document);
+            }
+        }
+        return collected;
+    }
+
+    private GraphDockDocument CreateGraphDockDocument(GraphDocumentViewModel document) =>
+        new(document, OpenSubMachineSide, NotifyOpenCodeRequested);
+
+    private void CloseFloatingWindows()
+    {
+        if (DockLayout.Windows is not { Count: > 0 } windows)
+            return;
+
+        foreach (var window in windows.ToList())
+            DockFactory.CloseWindow(window);
+        windows.Clear();
+    }
+
     private GraphDocumentViewModel? FindDocument(string? name) =>
         string.IsNullOrWhiteSpace(name)
             ? null
             : Documents.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
-
-    private static int PaneCountFor(WorkspaceLayoutMode mode) => mode switch
-    {
-        WorkspaceLayoutMode.Single => 1,
-        WorkspaceLayoutMode.SplitHorizontal => 2,
-        WorkspaceLayoutMode.SplitVertical => 2,
-        WorkspaceLayoutMode.ThreePane => 3,
-        _ => 1,
-    };
 
     private void BuildTree()
     {
@@ -447,5 +769,22 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     [RelayCommand]
     private void OpenTreeItemToSide(MachineTreeItemViewModel? item) => OpenDocumentToSide(item?.Name);
 
-    public void Dispose() => AttachCoordinator(null);
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+
+        AttachCoordinator(null);
+
+        DockFactory.SuppressSync = true;
+        try
+        {
+            CloseFloatingWindows();
+        }
+        finally
+        {
+            DockFactory.SuppressSync = false;
+        }
+    }
 }

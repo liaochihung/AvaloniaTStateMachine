@@ -23,4 +23,8 @@
     <ProjectReference Include="../StateMachine.Core/StateMachine.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="StateMachine.Avalonia.Tests" />
+  </ItemGroup>
+
 </Project>
