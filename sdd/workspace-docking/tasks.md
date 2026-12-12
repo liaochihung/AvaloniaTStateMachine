@@ -18,7 +18,7 @@
   - 在「左側樹狀欄｜畫布」與「畫布｜右側檢查器」間加入 `GridSplitter` 與 `MinWidth`。
   - 更新 `WorkspaceViewSmokeTests`，在 Headless 環境驗證 4 種 Preset 切換與 `StateMachineCanvas` 正常掛載。
 
-- [ ] **4. 補齊停靠互動行為測試與 Pizza Order 範例驗證**
+- [x] **4. 補齊停靠互動行為測試與 Pizza Order 範例驗證**
   - 新增 `WorkspaceDockingTests`，以行為測試驗證：分頁跨窗格拖曳合併、拖曳分割新窗格、浮動成獨立視窗、關閉浮動視窗同步狀態、清空最後分頁仍保留可停靠窗格、套用 Preset 收回浮動視窗且零遺失分頁、以及 `Dispose()` 清理浮動視窗。
   - 確認 `MainViewModel` 啟動預設三窗格與 `PizzaShopEndToEndTests` 皆正常運作無回歸。
 

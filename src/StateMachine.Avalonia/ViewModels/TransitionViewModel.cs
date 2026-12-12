@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace StateMachine.Avalonia.ViewModels;
@@ -35,5 +36,5 @@ public sealed partial class TransitionViewModel : ObservableObject
     private static readonly IBrush PositiveStroke = Frozen("#2ECC71");
     private static readonly IBrush NegativeStroke = Frozen("#E74C3C");
 
-    private static IBrush Frozen(string hex) => new SolidColorBrush(Color.Parse(hex));
+    private static IBrush Frozen(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 }

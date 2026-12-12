@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace StateMachine.Avalonia.ViewModels;
@@ -36,5 +37,5 @@ public sealed partial class PortViewModel : ObservableObject
     private static readonly IBrush InputFill = Frozen("#8899AA");
     private static readonly IBrush OutputFill = Frozen("#4FA3E3");
 
-    private static IBrush Frozen(string hex) => new SolidColorBrush(Color.Parse(hex));
+    private static IBrush Frozen(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 }

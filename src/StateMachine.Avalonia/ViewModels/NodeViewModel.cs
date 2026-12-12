@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using StateMachine.Core;
 
@@ -167,9 +168,6 @@ public sealed partial class NodeViewModel : ObservableObject
 
     public bool HasSubActiveStep => !string.IsNullOrEmpty(SubMachineActiveNodeTitle);
 
-    // Brushes are AvaloniaObjects with thread affinity, so they must be per-instance:
-    // a process-wide static would throw VerifyAccess when tests touch documents from
-    // different worker threads.
     private readonly IBrush TransparentBrush = Frozen("#00000000");
     private readonly IBrush StartBackground = Frozen("#1B7A43");
     private readonly IBrush StopBackground = Frozen("#7A1B25");
@@ -193,5 +191,5 @@ public sealed partial class NodeViewModel : ObservableObject
     private static readonly Thickness HighlightThick = new(3);
     private static readonly Thickness ThicknessZero = new(0);
 
-    private static IBrush Frozen(string hex) => new SolidColorBrush(Color.Parse(hex));
+    private static IBrush Frozen(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 }

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using StateMachine.Core;
 
@@ -41,5 +42,5 @@ public sealed partial class MachineTreeItemViewModel : ObservableObject
     private static readonly IBrush CompletedBrush = Frozen("#35D07F");
     private static readonly IBrush IdleBrush = Frozen("#8899AA");
 
-    private static IBrush Frozen(string hex) => new SolidColorBrush(Color.Parse(hex));
+    private static IBrush Frozen(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 }
