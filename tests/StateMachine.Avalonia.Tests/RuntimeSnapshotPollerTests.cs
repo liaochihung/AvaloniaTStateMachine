@@ -96,7 +96,7 @@ public class RuntimeHighlightTests
         Assert.False(step.IsActive);
         Assert.False(step.IsPaused);
         Assert.False(step.IsFaulted);
-        Assert.Equal(Color.Parse("#FF2D55"), Assert.IsType<SolidColorBrush>(step.HighlightBrush).Color);
+        Assert.Equal(Color.Parse("#FF2D55"), Assert.IsAssignableFrom<ISolidColorBrush>(step.HighlightBrush).Color);
     }
 
     [Fact]
@@ -107,15 +107,15 @@ public class RuntimeHighlightTests
 
         document.ApplySnapshot(new MachineRuntimeSnapshot(
             "FlowA", MachineRunState.Faulted, "ReadInput", null, null, "STEP_TIMEOUT", null, null, []));
-        Assert.Equal(Color.Parse("#E74C3C"), Assert.IsType<SolidColorBrush>(step.HighlightBrush).Color);
+        Assert.Equal(Color.Parse("#E74C3C"), Assert.IsAssignableFrom<ISolidColorBrush>(step.HighlightBrush).Color);
 
         document.ApplySnapshot(new MachineRuntimeSnapshot(
             "FlowA", MachineRunState.Paused, "ReadInput", null, null, null, null, null, []));
-        Assert.Equal(Color.Parse("#F5A623"), Assert.IsType<SolidColorBrush>(step.HighlightBrush).Color);
+        Assert.Equal(Color.Parse("#F5A623"), Assert.IsAssignableFrom<ISolidColorBrush>(step.HighlightBrush).Color);
 
         document.ApplySnapshot(new MachineRuntimeSnapshot(
             "FlowA", MachineRunState.Running, "ReadInput", null, null, null, null, null, []));
-        Assert.Equal(Color.Parse("#35D07F"), Assert.IsType<SolidColorBrush>(step.HighlightBrush).Color);
+        Assert.Equal(Color.Parse("#35D07F"), Assert.IsAssignableFrom<ISolidColorBrush>(step.HighlightBrush).Color);
 
         document.ApplySnapshot(new MachineRuntimeSnapshot(
             "FlowA", MachineRunState.Idle, null, null, null, null, null, null, []));

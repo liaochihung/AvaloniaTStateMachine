@@ -265,10 +265,15 @@ public class WorkspaceViewModelTests
     }
 
     [Fact]
-    public void PublicApi_DoesNotLeakNodifyTypes()
+    public void PublicApi_DoesNotLeakThirdPartyUiTypes()
     {
         var assembly = typeof(StateMachineWorkspaceViewModel).Assembly;
+
+        // Deep-module guardrail: no Nodify.* or Dock.* type may appear in the
+        // public API surface (types, bases, interfaces, members, events).
+        Assert.Empty(NodifyLeakScanner.ScanForLeaks(assembly));
         Assert.Empty(NodifyLeakScanner.ScanForNodifyLeaks(assembly));
+        Assert.Empty(NodifyLeakScanner.ScanForDockLeaks(assembly));
 
         Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.StateMachineWorkspaceViewModel"));
         Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.WorkspacePaneViewModel"));
@@ -307,6 +312,75 @@ public class WorkspaceViewModelTests
         Assert.Equal(2, root.Children.Count);
         Assert.Contains(root.Children, c => c.Name == "SubA");
         Assert.Contains(root.Children, c => c.Name == "SubB");
+    }
+
+    [Fact]
+    public void ApplyLayoutPreset_PreservesAllOpenDocumentsAndRestoresActiveDocument()
+    {
+        var docA = MakeDocument("MachineA");
+        var docB = MakeDocument("MachineB");
+        var docC = MakeDocument("MachineC");
+        using var workspace = CreateWorkspace(docA, docB, docC);
+
+        workspace.ApplyLayoutPreset(WorkspaceLayoutMode.ThreePane);
+        workspace.Panes[0].OpenTab(docA);
+        workspace.Panes[1].OpenTab(docB);
+        workspace.Panes[2].OpenTab(docC);
+        workspace.Panes[1].SelectTab(docB);
+        Assert.Same(docB, workspace.ActiveDocument);
+
+        workspace.ApplyLayoutPreset(WorkspaceLayoutMode.Single);
+        Assert.Equal(WorkspaceLayoutMode.Single, workspace.LayoutMode);
+        Assert.Single(workspace.Panes);
+        Assert.Equal(3, workspace.Panes[0].Tabs.Count);
+        Assert.Contains(docA, workspace.Panes[0].Tabs);
+        Assert.Contains(docB, workspace.Panes[0].Tabs);
+        Assert.Contains(docC, workspace.Panes[0].Tabs);
+        Assert.Same(docB, workspace.ActiveDocument);
+
+        workspace.ApplyLayoutPreset(WorkspaceLayoutMode.ThreePane);
+        Assert.Equal(3, workspace.Panes.Count);
+        var allOpen = workspace.Panes.SelectMany(p => p.Tabs).ToList();
+        Assert.Equal(3, allOpen.Count);
+        Assert.Same(docB, workspace.ActiveDocument);
+    }
+
+    [Fact]
+    public void OpenDocument_WhenAlreadyOpenInAnotherPane_FocusesWithoutDuplicate()
+    {
+        var docA = MakeDocument("MachineA");
+        var docB = MakeDocument("MachineB");
+        using var workspace = CreateWorkspace(docA, docB);
+
+        workspace.ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
+        workspace.Panes[0].OpenTab(docA);
+        workspace.Panes[1].OpenTab(docB);
+        Assert.Same(docB, workspace.ActiveDocument);
+
+        Assert.True(workspace.OpenDocument("MachineA"));
+        Assert.Same(docA, workspace.ActiveDocument);
+        Assert.Same(workspace.Panes[0], workspace.ActivePane);
+        Assert.Single(workspace.Panes[0].Tabs);
+        Assert.Single(workspace.Panes[1].Tabs);
+    }
+
+    [Fact]
+    public void CloseLastTab_RetainsAtLeastOneEmptyPaneAndClearsActiveDocument()
+    {
+        var docA = MakeDocument("MachineA");
+        using var workspace = CreateWorkspace(docA);
+        workspace.OpenDocument("MachineA");
+
+        workspace.Panes[0].CloseTab(docA);
+
+        Assert.Single(workspace.Panes);
+        Assert.Empty(workspace.Panes[0].Tabs);
+        Assert.Null(workspace.Panes[0].ActiveTab);
+        Assert.Null(workspace.ActiveDocument);
+
+        Assert.True(workspace.OpenDocument("MachineA"));
+        Assert.Single(workspace.Panes[0].Tabs);
+        Assert.Same(docA, workspace.ActiveDocument);
     }
 
     private static MachineTreeItemViewModel TreeItem(StateMachineWorkspaceViewModel workspace, string name) =>

@@ -1,8 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using StateMachine.Avalonia.Controls;
+using StateMachine.Avalonia.Docking;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
 using Xunit;
@@ -13,6 +16,11 @@ namespace StateMachine.Avalonia.Tests;
 
 public sealed class HeadlessTestApp : Application
 {
+    public override void Initialize()
+    {
+        Styles.Add(new FluentTheme());
+    }
+
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<HeadlessTestApp>()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions());
@@ -72,16 +80,13 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             var view = new StateMachineWorkspaceView { DataContext = workspace };
             var window = new Window { Width = 1400, Height = 800, Content = view };
             window.Show();
+            Dispatcher.UIThread.RunJobs();
 
-            var singleHost = view.FindControl<Control>("SinglePaneHost");
-            var splitHHost = view.FindControl<Control>("SplitHorizontalHost");
-            var splitVHost = view.FindControl<Control>("SplitVerticalHost");
-            var threeHost = view.FindControl<Control>("ThreePaneHost");
+            var dockHost = view.FindControl<Control>("DockHost");
+            Assert.NotNull(dockHost);
 
-            Assert.NotNull(singleHost);
-            Assert.NotNull(splitHHost);
-            Assert.NotNull(splitVHost);
-            Assert.NotNull(threeHost);
+            var splitters = view.GetVisualDescendants().OfType<GridSplitter>().ToList();
+            Assert.True(splitters.Count >= 2);
 
             foreach (var mode in new[]
                      {
@@ -91,17 +96,48 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
                          WorkspaceLayoutMode.ThreePane,
                      })
             {
-                workspace.LayoutMode = mode;
+                workspace.ApplyLayoutPresetCommand.Execute(mode);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
 
-                Assert.Equal(mode == WorkspaceLayoutMode.Single, singleHost.IsVisible);
-                Assert.Equal(mode == WorkspaceLayoutMode.SplitHorizontal, splitHHost.IsVisible);
-                Assert.Equal(mode == WorkspaceLayoutMode.SplitVertical, splitVHost.IsVisible);
-                Assert.Equal(mode == WorkspaceLayoutMode.ThreePane, threeHost.IsVisible);
-
+                Assert.Equal(mode, workspace.LayoutMode);
                 var canvases = view.GetVisualDescendants().OfType<StateMachineCanvas>().ToList();
-                Assert.NotEmpty(canvases);
+                Assert.Contains(canvases, c => c.GraphDocument?.Name == "SmokeFlow");
             }
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_ForwardsOpenCodeRequestedFromDockDocument()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateDocument());
+            workspace.OpenDocument("SmokeFlow");
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+
+            OpenCodeRequestedEventArgs? received = null;
+            view.OpenCodeRequested += (_, e) => received = e;
+
+            var dockDoc = workspace.DockFactory
+                .GetAllDocumentDocks(workspace.DockLayout)
+                .SelectMany(d => d.VisibleDockables ?? [])
+                .OfType<GraphDockDocument>()
+                .Single();
+
+            dockDoc.RequestOpenCode("Work");
+
+            Assert.NotNull(received);
+            Assert.Equal("SmokeFlow", received.MachineName);
+            Assert.Equal("Work", received.NodeId);
 
             window.Close();
         }, CancellationToken.None);

@@ -2,7 +2,14 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:nodify="clr-namespace:Nodify.Avalonia;assembly=Nodify.Avalonia"
         xmlns:connections="clr-namespace:Nodify.Avalonia.Connections;assembly=Nodify.Avalonia"
+        xmlns:dock="clr-namespace:Dock.Avalonia.Themes.Fluent;assembly=Dock.Avalonia.Themes.Fluent"
         xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels">
+
+  <!-- Dock.Avalonia control theme (dock control templates, drag targets, floating windows).
+       DockFluentTheme is a Styles-derived theme class (same pattern as FluentTheme), so it is
+       instantiated directly here. It relies on FluentTheme resources being present, which the
+       host App guarantees by loading FluentTheme before including this file. -->
+  <dock:DockFluentTheme />
 
   <!-- Nodify base control themes (editor template, connectors, selection rectangle). -->
   <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
