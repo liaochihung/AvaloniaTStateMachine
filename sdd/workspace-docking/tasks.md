@@ -12,7 +12,7 @@
   - 更新 `StateMachineWorkspaceViewModel` 與 `WorkspacePaneViewModel`：新增 `ApplyLayoutPresetCommand`（保留既有分頁並收回浮動視窗）、單一實例防重複開啟、`OpenDocumentToSide` 自動分割、空窗格保護、`ActiveDocument` 同步與 `Dispose()` 關閉浮動視窗。
   - 確認既有 `WorkspaceViewModelTests` 全數通過。
 
-- [ ] **3. 升級 `StateMachineWorkspaceView` 為 `DockControl`、Preset 工具列與可調寬側欄**
+- [x] **3. 升級 `StateMachineWorkspaceView` 為 `DockControl`、Preset 工具列與可調寬側欄**
   - 以 `DockControl` 取代固定 4 組 `Grid`，透過 `DataTemplate` 渲染 `StateMachineCanvas` 並經由 `GraphDockDocument` 轉發 `OpenSubMachineRequested` / `OpenCodeRequested`（確保浮動視窗也生效）。
   - 工具列 4 個排版選項從 `RadioButton` 改為 `Button` 並繫結 `ApplyLayoutPresetCommand`。
   - 在「左側樹狀欄｜畫布」與「畫布｜右側檢查器」間加入 `GridSplitter` 與 `MinWidth`。

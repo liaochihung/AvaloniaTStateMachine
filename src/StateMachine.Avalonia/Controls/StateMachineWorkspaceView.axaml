@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:StateMachine.Avalonia.Controls"
+             xmlns:dock="clr-namespace:Dock.Avalonia.Controls;assembly=Dock.Avalonia"
              xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels"
              xmlns:conv="clr-namespace:StateMachine.Avalonia.Converters"
              xmlns:core="clr-namespace:StateMachine.Core;assembly=StateMachine.Core"
@@ -15,41 +16,6 @@
   <UserControl.Resources>
     <conv:EnumToBoolConverter x:Key="EnumToBool" />
     <conv:NullableIntConverter x:Key="NullableInt" />
-
-    <DataTemplate x:Key="PaneTemplate" DataType="{x:Type vm:WorkspacePaneViewModel}">
-      <Border Margin="2" BorderBrush="#2A3442" BorderThickness="1" CornerRadius="4">
-        <Grid RowDefinitions="Auto,*">
-          <ListBox ItemsSource="{Binding Tabs}"
-                   SelectedItem="{Binding ActiveTab, Mode=TwoWay}"
-                   Background="#10151C"
-                   Padding="4"
-                   MinHeight="34">
-            <ListBox.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" />
-              </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
-            <ListBox.ItemTemplate>
-              <DataTemplate DataType="{x:Type vm:GraphDocumentViewModel}">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <TextBlock Text="{Binding Name}"
-                             Foreground="#D7E3F0"
-                             VerticalAlignment="Center" />
-                  <Button Content="×"
-                          Padding="6,0"
-                          Click="OnCloseTabClick"
-                          Tag="{Binding}" />
-                </StackPanel>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <controls:StateMachineCanvas Grid.Row="1"
-                                       GraphDocument="{Binding ActiveTab}"
-                                       OpenSubMachineRequested="OnSubMachineRequested"
-                                       OpenCodeRequested="OnOpenCodeRequested" />
-        </Grid>
-      </Border>
-    </DataTemplate>
 
     <DataTemplate x:Key="TreeNodeTemplate" DataType="{x:Type vm:MachineTreeItemViewModel}">
       <StackPanel Orientation="Horizontal" Spacing="6" Margin="{Binding Indent}">
@@ -102,18 +68,22 @@
                      IsChecked="{Binding EditorMode, Converter={StaticResource EnumToBool}, ConverterParameter=Design, Mode=TwoWay}"
                      VerticalAlignment="Center" />
         <Rectangle Width="1" Height="22" Fill="#2A3442" />
-        <RadioButton Content="單窗格" GroupName="Layout"
-                     IsChecked="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=Single, Mode=TwoWay}"
-                     VerticalAlignment="Center" />
-        <RadioButton Content="左右並排" GroupName="Layout"
-                     IsChecked="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=SplitHorizontal, Mode=TwoWay}"
-                     VerticalAlignment="Center" />
-        <RadioButton Content="上下並排" GroupName="Layout"
-                     IsChecked="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=SplitVertical, Mode=TwoWay}"
-                     VerticalAlignment="Center" />
-        <RadioButton Content="三窗格" GroupName="Layout"
-                     IsChecked="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=ThreePane, Mode=TwoWay}"
-                     VerticalAlignment="Center" />
+        <Button Content="單窗格"
+                Command="{Binding ApplyLayoutPresetCommand}"
+                CommandParameter="{x:Static vm:WorkspaceLayoutMode.Single}"
+                VerticalAlignment="Center" />
+        <Button Content="左右並排"
+                Command="{Binding ApplyLayoutPresetCommand}"
+                CommandParameter="{x:Static vm:WorkspaceLayoutMode.SplitHorizontal}"
+                VerticalAlignment="Center" />
+        <Button Content="上下並排"
+                Command="{Binding ApplyLayoutPresetCommand}"
+                CommandParameter="{x:Static vm:WorkspaceLayoutMode.SplitVertical}"
+                VerticalAlignment="Center" />
+        <Button Content="三窗格"
+                Command="{Binding ApplyLayoutPresetCommand}"
+                CommandParameter="{x:Static vm:WorkspaceLayoutMode.ThreePane}"
+                VerticalAlignment="Center" />
         <Rectangle Width="1" Height="22" Fill="#2A3442" />
         <Button Content="Start" Command="{Binding StartCommand}" />
         <Button Content="Pause" Command="{Binding PauseCommand}" />
@@ -130,7 +100,14 @@
       </StackPanel>
     </Border>
 
-    <Grid Grid.Row="1" ColumnDefinitions="230,*,330">
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="230" MinWidth="160" />
+        <ColumnDefinition Width="4" />
+        <ColumnDefinition Width="*" MinWidth="320" />
+        <ColumnDefinition Width="4" />
+        <ColumnDefinition Width="330" MinWidth="220" />
+      </Grid.ColumnDefinitions>
 
       <!-- ============================ Sidebar ============================ -->
       <Border Grid.Column="0" Background="#10151C" Padding="6">
@@ -151,40 +128,22 @@
         </DockPanel>
       </Border>
 
+      <GridSplitter Grid.Column="1"
+                    ResizeDirection="Columns"
+                    Background="#2A3442" />
+
       <!-- ============================ Panes ============================ -->
-      <Grid Grid.Column="1">
-        <ContentControl x:Name="SinglePaneHost"
-                        Content="{Binding Pane0}"
-                        ContentTemplate="{StaticResource PaneTemplate}"
-                        IsVisible="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=Single}" />
+      <dock:DockControl x:Name="DockHost"
+                        Grid.Column="2"
+                        InitializeFactory="False"
+                        InitializeLayout="False" />
 
-        <Grid x:Name="SplitHorizontalHost"
-              ColumnDefinitions="*,*"
-              IsVisible="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=SplitHorizontal}">
-          <ContentControl Grid.Column="0" Content="{Binding Pane0}" ContentTemplate="{StaticResource PaneTemplate}" />
-          <ContentControl Grid.Column="1" Content="{Binding Pane1}" ContentTemplate="{StaticResource PaneTemplate}" />
-        </Grid>
-
-        <Grid x:Name="SplitVerticalHost"
-              RowDefinitions="*,*"
-              IsVisible="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=SplitVertical}">
-          <ContentControl Grid.Row="0" Content="{Binding Pane0}" ContentTemplate="{StaticResource PaneTemplate}" />
-          <ContentControl Grid.Row="1" Content="{Binding Pane1}" ContentTemplate="{StaticResource PaneTemplate}" />
-        </Grid>
-
-        <Grid x:Name="ThreePaneHost"
-              ColumnDefinitions="*,*"
-              IsVisible="{Binding LayoutMode, Converter={StaticResource EnumToBool}, ConverterParameter=ThreePane}">
-          <ContentControl Grid.Column="0" Content="{Binding Pane0}" ContentTemplate="{StaticResource PaneTemplate}" />
-          <Grid Grid.Column="1" RowDefinitions="*,*">
-            <ContentControl Grid.Row="0" Content="{Binding Pane1}" ContentTemplate="{StaticResource PaneTemplate}" />
-            <ContentControl Grid.Row="1" Content="{Binding Pane2}" ContentTemplate="{StaticResource PaneTemplate}" />
-          </Grid>
-        </Grid>
-      </Grid>
+      <GridSplitter Grid.Column="3"
+                    ResizeDirection="Columns"
+                    Background="#2A3442" />
 
       <!-- ============================ Inspector ============================ -->
-      <Border Grid.Column="2" Background="#10151C" Padding="10">
+      <Border Grid.Column="4" Background="#10151C" Padding="10">
         <ScrollViewer>
           <Grid>
             <!-- Design mode panel -->

@@ -1,7 +1,8 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
-using Avalonia.VisualTree;
+using StateMachine.Avalonia.Docking;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
 
@@ -9,23 +10,56 @@ namespace StateMachine.Avalonia.Controls;
 
 public partial class StateMachineWorkspaceView : UserControl
 {
+    private StateMachineWorkspaceViewModel? _attachedWorkspace;
+
     public event EventHandler<OpenCodeRequestedEventArgs>? OpenCodeRequested;
 
     public StateMachineWorkspaceView()
     {
         InitializeComponent();
+        DockHost.DataTemplates.Add(WorkspaceDockFactory.CreateDocumentTemplate());
+        DataContextChanged += OnDataContextChanged;
     }
 
     private StateMachineWorkspaceViewModel? Workspace => DataContext as StateMachineWorkspaceViewModel;
 
-    private void OnSubMachineRequested(object? sender, OpenSubMachineRequestedEventArgs e) =>
-        Workspace?.OpenSubMachineSide(e.SubMachineRef);
+    private void OnDataContextChanged(object? sender, EventArgs e) => AttachWorkspace(Workspace);
 
-    private void OnOpenCodeRequested(object? sender, OpenCodeRequestedEventArgs e)
+    private void AttachWorkspace(StateMachineWorkspaceViewModel? next)
     {
-        Workspace?.NotifyOpenCodeRequested(e.MachineName, e.NodeId);
-        OpenCodeRequested?.Invoke(this, e);
+        if (ReferenceEquals(_attachedWorkspace, next))
+            return;
+
+        if (_attachedWorkspace is not null)
+        {
+            _attachedWorkspace.PropertyChanged -= OnWorkspacePropertyChanged;
+            _attachedWorkspace.OpenCodeRequested -= OnWorkspaceOpenCodeRequested;
+        }
+
+        _attachedWorkspace = next;
+
+        if (next is not null)
+        {
+            next.PropertyChanged += OnWorkspacePropertyChanged;
+            next.OpenCodeRequested += OnWorkspaceOpenCodeRequested;
+            DockHost.Factory = next.DockFactory;
+            DockHost.Layout = next.DockLayout;
+        }
+        else
+        {
+            DockHost.Layout = null;
+            DockHost.Factory = null;
+        }
     }
+
+    private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(StateMachineWorkspaceViewModel.DockLayout) && _attachedWorkspace is not null)
+            DockHost.Layout = _attachedWorkspace.DockLayout;
+    }
+
+    private void OnWorkspaceOpenCodeRequested(object? sender, OpenCodeRequestedEventArgs e) =>
+        OpenCodeRequested?.Invoke(this, e);
 
     private void OnAddNodeClick(object? sender, RoutedEventArgs e)
     {
@@ -33,15 +67,6 @@ public partial class StateMachineWorkspaceView : UserControl
             return;
         if (Enum.TryParse<NodeKind>(tag, out var kind))
             document.AddNode(kind);
-    }
-
-    private void OnCloseTabClick(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: GraphDocumentViewModel document })
-            return;
-        var pane = ((Control)sender).GetVisualAncestors().OfType<ListBox>().FirstOrDefault()?.DataContext
-            as WorkspacePaneViewModel;
-        pane?.CloseTab(document);
     }
 
     private async void OnSaveJsonClick(object? sender, RoutedEventArgs e)
