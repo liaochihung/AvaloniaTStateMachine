@@ -265,10 +265,15 @@ public class WorkspaceViewModelTests
     }
 
     [Fact]
-    public void PublicApi_DoesNotLeakNodifyTypes()
+    public void PublicApi_DoesNotLeakThirdPartyUiTypes()
     {
         var assembly = typeof(StateMachineWorkspaceViewModel).Assembly;
+
+        // Deep-module guardrail: no Nodify.* or Dock.* type may appear in the
+        // public API surface (types, bases, interfaces, members, events).
+        Assert.Empty(NodifyLeakScanner.ScanForLeaks(assembly));
         Assert.Empty(NodifyLeakScanner.ScanForNodifyLeaks(assembly));
+        Assert.Empty(NodifyLeakScanner.ScanForDockLeaks(assembly));
 
         Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.StateMachineWorkspaceViewModel"));
         Assert.NotNull(assembly.GetType("StateMachine.Avalonia.ViewModels.WorkspacePaneViewModel"));
