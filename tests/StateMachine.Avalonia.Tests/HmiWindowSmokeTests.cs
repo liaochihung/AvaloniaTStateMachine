@@ -198,6 +198,157 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
     }
 
     [Fact]
+    public async Task ModeAndPageButtons_InitiallyActiveClasses_OnAutoModeAndProductionPage()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            var vm = new MainViewModel(new FakeTimeProvider());
+            try
+            {
+                var window = new MainWindow { DataContext = vm };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Button Button(string name) => (Button)FindByName(window, name)!;
+
+                // 初始：Auto Mode 與 Production Page 為 active，其餘模式／分頁按鈕非 active。
+                Assert.Contains("active", Button("Auto Mode").Classes);
+                Assert.Contains("active", Button("Production Page").Classes);
+                Assert.DoesNotContain("active", Button("Manual Mode").Classes);
+                Assert.DoesNotContain("active", Button("Maintenance Mode").Classes);
+                Assert.DoesNotContain("active", Button("Flow Monitor Page").Classes);
+                Assert.DoesNotContain("active", Button("Alarms Page").Classes);
+
+                window.Close();
+            }
+            finally
+            {
+                await vm.ShutdownAsync();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ModeAndPageSwitching_ActiveClassesToggleSynchronously_AndMutuallyExclusive()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            var vm = new MainViewModel(new FakeTimeProvider());
+            try
+            {
+                var window = new MainWindow { DataContext = vm };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Button Button(string name) => (Button)FindByName(window, name)!;
+
+                // 切換模式至 Manual：active 類別同步切換且互斥。
+                vm.SetModeCommand.Execute(SystemMode.Manual);
+                await WaitForAsync(() => vm.IsManualMode);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.Contains("active", Button("Manual Mode").Classes);
+                Assert.DoesNotContain("active", Button("Auto Mode").Classes);
+                Assert.DoesNotContain("active", Button("Maintenance Mode").Classes);
+
+                // 切換分頁至 FlowMonitor：分頁 active 類別同步切換且互斥。
+                vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.Contains("active", Button("Flow Monitor Page").Classes);
+                Assert.DoesNotContain("active", Button("Production Page").Classes);
+                Assert.DoesNotContain("active", Button("Alarms Page").Classes);
+
+                // 切換分頁至 Alarms：僅 Alarms Page 為 active。
+                vm.SelectPageCommand.Execute(HmiPage.Alarms);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.Contains("active", Button("Alarms Page").Classes);
+                Assert.DoesNotContain("active", Button("Flow Monitor Page").Classes);
+                Assert.DoesNotContain("active", Button("Production Page").Classes);
+
+                window.Close();
+            }
+            finally
+            {
+                await vm.ShutdownAsync();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ProductionPage_CardOverview_ExposesKeyControls_AndInjectionShortcuts()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            var vm = new MainViewModel(new FakeTimeProvider());
+            try
+            {
+                var window = new MainWindow { DataContext = vm };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                // 卡片區關鍵控制項可見。
+                foreach (var name in new[] { "Make a Call", "Simulation Speed", "Inject Kitchen Fault", "Open Flow Monitor" })
+                {
+                    var control = FindByName(window, name);
+                    Assert.NotNull(control);
+                    Assert.True(control.IsEffectivelyVisible, $"'{name}' 應於 Production 頁卡片區可見。");
+                }
+
+                // KPI 卡片標題存在。
+                var texts = window.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+                foreach (var label in new[] { "ORDERS SAVED", "PIZZAS BAKED", "KITCHEN HANDSHAKE", "SYSTEM STATE & MODE" })
+                    Assert.Contains(label, texts);
+
+                window.Close();
+            }
+            finally
+            {
+                await vm.ShutdownAsync();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task OpenFlowMonitorButton_SwitchesToFlowMonitorPage_WithActiveClass()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            var vm = new MainViewModel(new FakeTimeProvider());
+            try
+            {
+                var window = new MainWindow { DataContext = vm };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                var openButton = (Button)FindByName(window, "Open Flow Monitor")!;
+                openButton.Command!.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.Equal(HmiPage.FlowMonitor, vm.SelectedPage);
+                Assert.True(FindByName(window, "Flow Monitor Page Content")!.IsEffectivelyVisible);
+                Assert.Contains("active", ((Button)FindByName(window, "Flow Monitor Page")!).Classes);
+                Assert.DoesNotContain("active", ((Button)FindByName(window, "Production Page")!).Classes);
+
+                window.Close();
+            }
+            finally
+            {
+                await vm.ShutdownAsync();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WindowClose_ReleasesResourcesWithoutException()
     {
         await fixture.Session.Dispatch(() =>

@@ -61,6 +61,15 @@ public sealed partial class MainViewModel : ViewModelBase
     private string _stationStateText = "Idle";
 
     [ObservableProperty]
+    private string _pizzaOrderStatusText = "PizzaOrder: Idle";
+
+    [ObservableProperty]
+    private string _kitchenStatusText = "Kitchen: Idle";
+
+    [ObservableProperty]
+    private string _lastBakedReceiptText = "None yet";
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCommandFeedback))]
     private string? _lastCommandFeedback;
 
@@ -78,10 +87,30 @@ public sealed partial class MainViewModel : ViewModelBase
     public bool HasActiveAlarms => ActiveAlarmCount > 0;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSystemRunning), nameof(IsSystemPaused), nameof(IsSystemFaultOrEStop))]
     private SystemState _systemState;
 
+    /// <summary>整機處於 Running。</summary>
+    public bool IsSystemRunning => SystemState == SystemState.Running;
+
+    /// <summary>整機處於 Paused。</summary>
+    public bool IsSystemPaused => SystemState == SystemState.Paused;
+
+    /// <summary>整機處於 Faulted 或 EmergencyStopped。</summary>
+    public bool IsSystemFaultOrEStop => SystemState is SystemState.Faulted or SystemState.EmergencyStopped;
+
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsAutoMode), nameof(IsManualMode), nameof(IsMaintenanceMode))]
     private SystemMode _systemMode;
+
+    /// <summary>目前為 Auto 模式。</summary>
+    public bool IsAutoMode => SystemMode == SystemMode.Auto;
+
+    /// <summary>目前為 Manual 模式。</summary>
+    public bool IsManualMode => SystemMode == SystemMode.Manual;
+
+    /// <summary>目前為 Maintenance 模式。</summary>
+    public bool IsMaintenanceMode => SystemMode == SystemMode.Maintenance;
 
     /// <summary>目前選取的 HMI 分頁；預設生產主頁。僅 FlowMonitor 頁允許背景輪詢。</summary>
     [ObservableProperty]
@@ -173,6 +202,24 @@ public sealed partial class MainViewModel : ViewModelBase
 
     [RelayCommand]
     private void ClearFeedback() => LastCommandFeedback = null;
+
+    /// <summary>
+    /// 示範用故障注入：僅於整機 Running 時將 InjectKitchenFault 命令入隊
+    /// （下個 Scan 週期由 KitchenStation 消費並升起 OVEN_OVERHEAT）；其餘狀態拒絕入隊並寫入回饋。
+    /// </summary>
+    [RelayCommand]
+    private void InjectKitchenFault()
+    {
+        var hostState = SupervisoryHost.CurrentSnapshot.State;
+        if (SystemState == SystemState.Running && hostState == SystemState.Running)
+        {
+            Simulation.InjectKitchenFault();
+            LastCommandFeedback = null;
+            return;
+        }
+
+        LastCommandFeedback = $"Kitchen fault injection is only allowed while Running (current state: {hostState}).";
+    }
 
     // ------------------------------------------------------------
     // 警報中心指令（Ack / AckAll / Clear 與示範警報，全走 SupervisoryHost 授權）
@@ -311,7 +358,24 @@ public sealed partial class MainViewModel : ViewModelBase
         StationStateText = interrupt != InterruptSignal.None
             ? $"E-STOP ({Simulation.PizzaOrder.State})"
             : $"PizzaOrder: {Simulation.PizzaOrder.State} | Kitchen: {Simulation.KitchenStation.State}";
+
+        // 站別摘要：有掃描快照時含狀態與當前節點；快照尚未發布時安全退回機台自身狀態。
+        var controlSnapshot = Simulation.Coordinator.CurrentSnapshot;
+        var pizzaRuntime = controlSnapshot?.Stations.FirstOrDefault(s => s.MachineName == "PizzaOrder");
+        var kitchenRuntime = controlSnapshot?.Stations.FirstOrDefault(s => s.MachineName == "KitchenStation");
+        PizzaOrderStatusText = FormatStationText(
+            "PizzaOrder",
+            pizzaRuntime?.State ?? Simulation.PizzaOrder.State,
+            pizzaRuntime?.CurrentNodeId ?? Simulation.PizzaOrder.CurrentNodeId);
+        KitchenStatusText = FormatStationText(
+            "Kitchen",
+            kitchenRuntime?.State ?? Simulation.KitchenStation.State,
+            kitchenRuntime?.CurrentNodeId ?? Simulation.KitchenStation.CurrentNodeId);
+        LastBakedReceiptText = telemetry.LastBakedReceipt ?? "None yet";
     }
+
+    private static string FormatStationText(string label, MachineRunState state, string? nodeId) =>
+        nodeId is null ? $"{label}: {state}" : $"{label}: {state} @ {nodeId}";
 
     private IReadOnlyList<AlarmRecord>? _activeAlarmsSource;
     private IReadOnlyList<AlarmRecord>? _alarmHistorySource;

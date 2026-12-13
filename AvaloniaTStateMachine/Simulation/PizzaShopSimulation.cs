@@ -94,6 +94,8 @@ public sealed class PizzaShopSimulation : IDisposable
 
     public void RequestShutdown() => _commands.Enqueue(new ShopCommand.RequestShutdown());
 
+    public void InjectKitchenFault() => _commands.Enqueue(new ShopCommand.InjectKitchenFault());
+
     public void EStop() => Coordinator.TriggerInterrupt(InterruptSignal.EStop);
 
     public void Reset() => Coordinator.ResetAll();
@@ -131,6 +133,9 @@ public sealed class PizzaShopSimulation : IDisposable
             case ShopCommand.RequestShutdown:
                 _shopControl.IsShutdownRequested = true;
                 break;
+            case ShopCommand.InjectKitchenFault:
+                _shopControl.KitchenFaultRequested = true;
+                break;
         }
     }
 
@@ -139,10 +144,11 @@ public sealed class PizzaShopSimulation : IDisposable
         KitchenHandshake.Reset();
         _kitchenInterlock.IsOvenReady = false;
         _shopControl.IsShutdownRequested = false;
+        _shopControl.KitchenFaultRequested = false;
 
         while (_commands.TryDequeue(out var command))
         {
-            if (command is not (ShopCommand.MakeCall or ShopCommand.RequestShutdown))
+            if (command is not (ShopCommand.MakeCall or ShopCommand.RequestShutdown or ShopCommand.InjectKitchenFault))
                 ApplyCommand(command);
         }
 
