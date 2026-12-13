@@ -106,7 +106,7 @@ public sealed class RobotInterlock : IRobotStatus
 
 > **實作狀態**：此原語已內建於 `StateMachine.Core`（[StationHandshake.cs](file:///home/jack/projects/AvaloniaTStateMachine/src/StateMachine.Core/StationHandshake.cs)），並於 `AvaloniaTStateMachine` 的 `PizzaShop` 範例中完整示範。
 
-適用於「站 A 請求站 B 執行單一動作（如步進、送料、烘烤、測試），並等待站 B 回報完成或失敗」的 **1-to-1** 交接場景。若有多個來源站共用單一資源（**Many-to-1**，例如雙工位共用一支機械手臂），應改用有界佇列或資源仲裁器（Arbiter），而非單一 Handshake。
+適用於「站 A 請求站 B 執行單一動作（如步進、送料、烘烤、測試），並等待站 B 回報完成或失敗」的 **1-to-1** 交接場景。若有多個來源站共用單一資源（**Many-to-1**，例如雙工位共用一支機械手臂），應改用內建的 `ResourceArbiter<TReq, TRes>`（見模式二之二），而非單一 Handshake。
 
 傳統 PLC 常以兩個布林旗標（`bReq` / `bAck`）手動互改，最常因忘記清零、重複觸發、逾時重試吃到舊完成訊號，或雙方清旗標時序錯亂而卡機。將握手封裝為帶序號（`RequestId`）與角色介面隔離的單一原語即可根治：
 
@@ -229,6 +229,32 @@ public sealed class StationHandshake<TReq, TRes> :
 
 ---
 
+### 模式二之二：`ResourceArbiter<TReq, TRes>`（Many-to-1 多站共用資源仲裁）
+
+> **實作狀態**：此原語已內建於 `StateMachine.Core`（[ResourceArbiter.cs](file:///home/jack/projects/AvaloniaTStateMachine/src/StateMachine.Core/ResourceArbiter.cs)）。
+
+適用於多個獨立站別共用單一受限資源（例如多工位共用一支機械手臂、共用相機量測頭或共用測試站）的 **Many-to-1** 場景：
+
+- **角色與身份隔離**：組裝層透過 `arbiter.CreateRequester("BayA")` 為每個請求站建立專屬 `IResourceRequester<TReq, TRes>`（同名重複註冊即拋例外），資源站僅注入 `IResourceResponder<TReq, TRes>`。各站僅能查詢、領取或取消自己發出的 `requestId`，杜絕跨站誤領或互取消。
+- **排程策略（`ArbitrationPolicy`）**：
+  - `PriorityFifo`（預設）：高優先權（`priority`）優先取得資源，同優先權依嚴格 FIFO。
+  - `FairRoundRobin`：高優先權仍優先，同最高優先權內依 `CreateRequester` 註冊順序輪流服務，防止高頻站別餓死其餘站別。
+- **嚴格有界配額與管線重疊**：單站配額（`MaxPendingPerRequester`）與總容量（`Capacity`）同時計入 `Queued + Busy + UnconsumedResult`，避免忘記取回結果的站別耗盡資源；資源端呼叫 `Complete` / `Fail` 即解除 `IsBusy`，下一週期可立即接收他站請求。
+- **全生命週期取消與可觀測性**：支援於 `Queued` / `Busy` / `Completed` / `Faulted` 任意階段 `Cancel(requestId)` 並免疫資源端遲到回報；UI 可透過 `CurrentSnapshot`（`Volatile.Read`）即時讀取 `ResourceArbiterSnapshot`。
+
+```csharp
+var arbiter = new ResourceArbiter<PickCmd, PickResult>(
+    capacity: 8,
+    maxPendingPerRequester: 1,
+    policy: ArbitrationPolicy.FairRoundRobin);
+
+var bayAReq = arbiter.CreateRequester("BayA");
+var bayBReq = arbiter.CreateRequester("BayB");
+IResourceResponder<PickCmd, PickResult> robotResponder = arbiter;
+```
+
+---
+
 ### 模式三：背景周邊與跨子系統通訊
 
 1. **背景非同步周邊 → `AsyncResultSlot<T>`（已內建於 `StateMachine.Core`）**
@@ -254,7 +280,7 @@ public sealed class StationHandshake<TReq, TRes> :
 | :--- | :--- | :--- |
 | 防撞、軸清場、感測器到位互鎖 | `static bool Safe` | **DI 各自實例化 Interlock + Single-Writer 唯讀介面（Fail-Safe 命名）** |
 | 1-to-1 站 A 觸發站 B 執行並等待完成 | 兩支 `static bool Req / Done` | **`StationHandshake<TReq, TRes>`**（`StateMachine.Core` 已內建，Requester / Responder 介面隔離 + `RequestId`） |
-| 多站共用單一資源（Many-to-1 派工） | 共享旗標輪詢搶資源 | **有界佇列 / 資源仲裁器（Arbiter）** |
+| 多站共用單一資源（Many-to-1 派工） | 共享旗標輪詢搶資源 | **`ResourceArbiter<TReq, TRes>`**（`StateMachine.Core` 已內建，Requester 身份隔離 + `PriorityFifo` / `FairRoundRobin` + 有界配額） |
 | 背景非同步周邊結果交接（相機／條碼／儀器） | 共享欄位 + `lock` | **`AsyncResultSlot<T>`**（`StateMachine.Core` 已內建，建議搭配 `Result<TData, TError>`） |
 | 上行：警報、Log、產能報表、MES、多機群控 | 同步 `event` / `ShareMemory` / `SendMessage` | **非阻塞 Bounded `Channel<T>` → Event Bus 或 Actor（Proto.Actor / Akka.NET）** |
 | 下行：UI 操作指令與緊急停止 | UI 執行緒直接改站別狀態 | **Command Queue（`OnBeforeScan` 消費）＋ 無鎖 `TriggerInterrupt`** |
