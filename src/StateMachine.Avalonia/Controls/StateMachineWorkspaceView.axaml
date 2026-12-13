@@ -281,21 +281,63 @@
                         ItemsSource="{Binding TreeItems}"
                         ItemTemplate="{StaticResource TreeNodeTemplate}"
                         MaxHeight="360" />
-          <StackPanel IsVisible="{Binding IsDesignMode}" Spacing="4" Margin="0,8,0,0">
-            <TextBlock Text="節點工具箱" Foreground="#8FA3B8" FontWeight="Bold" />
-            <Button Content="＋ Start" Tag="Start" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
-            <Button Content="＋ Step" Tag="Step" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
-            <Button Content="＋ Decision" Tag="Decision" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
-            <Button Content="＋ SubMachine" Tag="SubMachine" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
-            <Button Content="＋ Link" Tag="Link" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
-            <Button Content="＋ Stop" Tag="Stop" Click="OnAddNodeClick" HorizontalAlignment="Stretch" />
+          <StackPanel IsVisible="{Binding IsDesignMode}" Spacing="5" Margin="0,12,0,0">
+            <TextBlock Text="節點工具箱" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
+            <Button Tag="Start" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="新增 Start 節點"
+                    HorizontalContentAlignment="Left" Padding="8,5">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Width="12" Height="12" Foreground="{DynamicResource SmStatusRunning}" Data="M8,1 V15 M1,8 H15" />
+                <TextBlock Text="Start" />
+              </StackPanel>
+            </Button>
+            <Button Tag="Step" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="新增 Step 節點"
+                    HorizontalContentAlignment="Left" Padding="8,5">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Width="12" Height="12" Foreground="{DynamicResource SmAccentPrimary}" Data="M8,1 V15 M1,8 H15" />
+                <TextBlock Text="Step" />
+              </StackPanel>
+            </Button>
+            <Button Tag="Decision" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="新增 Decision 節點"
+                    HorizontalContentAlignment="Left" Padding="8,5">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Width="12" Height="12" Foreground="{DynamicResource SmStatusPaused}" Data="M8,1 V15 M1,8 H15" />
+                <TextBlock Text="Decision" />
+              </StackPanel>
+            </Button>
+            <Button Tag="SubMachine" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="新增 SubMachine 節點"
+                    HorizontalContentAlignment="Left" Padding="8,5">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Width="12" Height="12" Foreground="#A79BEC" Data="M8,1 V15 M1,8 H15" />
+                <TextBlock Text="SubMachine" />
+              </StackPanel>
+            </Button>
+            <Button Tag="Link" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="新增 Link 節點"
+                    HorizontalContentAlignment="Left" Padding="8,5">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Width="12" Height="12" Foreground="#2EC4B6" Data="M8,1 V15 M1,8 H15" />
+                <TextBlock Text="Link" />
+              </StackPanel>
+            </Button>
+            <Button Tag="Stop" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="新增 Stop 節點"
+                    HorizontalContentAlignment="Left" Padding="8,5">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Width="12" Height="12" Foreground="{DynamicResource SmStatusError}" Data="M8,1 V15 M1,8 H15" />
+                <TextBlock Text="Stop" />
+              </StackPanel>
+            </Button>
           </StackPanel>
         </DockPanel>
       </Border>
 
       <GridSplitter Grid.Column="1"
                     ResizeDirection="Columns"
-                    Background="#2A3442" />
+                    Background="{DynamicResource SmBorderSubtle}" />
 
       <!-- ============================ Panes ============================ -->
       <dock:DockControl x:Name="DockHost"
@@ -305,52 +347,139 @@
 
       <GridSplitter Grid.Column="3"
                     ResizeDirection="Columns"
-                    Background="#2A3442" />
+                    Background="{DynamicResource SmBorderSubtle}" />
 
       <!-- ============================ Inspector ============================ -->
-      <Border Grid.Column="4" Background="#10151C" Padding="10">
-        <ScrollViewer>
-          <Grid>
-            <!-- Design mode panel -->
-            <StackPanel IsVisible="{Binding IsDesignMode}" Spacing="8">
-              <TextBlock Text="屬性檢查器" Foreground="#8FA3B8" FontWeight="Bold" />
-              <TextBlock Foreground="#D7E3F0"
-                         Text="{Binding ActiveDocument.SelectedNode.DisplayName, StringFormat='節點：{0}'}" />
-              <TextBlock Foreground="#8FA3B8"
-                         Text="{Binding ActiveDocument.SelectedNode.Id}" />
+      <Border Grid.Column="4"
+              Background="{DynamicResource SmSurfacePanel}"
+              BorderBrush="{DynamicResource SmBorderSubtle}"
+              BorderThickness="1,0,0,0"
+              Padding="10">
+        <Grid>
+          <!-- Design mode panel -->
+          <ScrollViewer IsVisible="{Binding IsDesignMode}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="屬性檢查器" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
 
-              <TextBlock Text="Title" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNodeTitle, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="Title" />
-              <TextBlock Text="Timeout (ms)" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNodeTimeoutMs, Converter={StaticResource NullableInt}, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="Timeout" />
-              <TextBlock Text="Stop Outcome" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNodeStopOutcome, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="StopOutcome" />
-              <TextBlock Text="SubMachine Ref" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNodeSubMachineRef, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="SubMachineRef" />
-              <TextBlock Text="Link Target" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNodeLinkTarget, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="LinkTarget" />
+              <!-- Empty State -->
+              <Border IsVisible="{Binding !ActiveDocument.HasSelectedNode, FallbackValue=True}"
+                      Background="{DynamicResource SmSurfaceElevated}"
+                      BorderBrush="{DynamicResource SmBorderSubtle}"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="10">
+                <TextBlock Text="在畫布選取節點以編輯屬性，或於 Design 模式使用方向鍵微調座標。"
+                           Foreground="{DynamicResource SmTextSecondary}"
+                           FontSize="12"
+                           TextWrapping="Wrap" />
+              </Border>
 
-              <Rectangle Height="1" Fill="#2A3442" />
-              <TextBlock Text="新增連線" Foreground="#8FA3B8" FontWeight="Bold" />
+              <!-- Selected Node Context-Sensitive Form -->
+              <StackPanel IsVisible="{Binding ActiveDocument.HasSelectedNode, FallbackValue=False}" Spacing="6">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBlock Grid.Column="0"
+                             Foreground="{DynamicResource SmTextPrimary}"
+                             FontWeight="SemiBold"
+                             Text="{Binding ActiveDocument.SelectedNode.DisplayName}" />
+                  <Border Grid.Column="1"
+                          Background="{DynamicResource SmSurfaceElevated}"
+                          BorderBrush="{DynamicResource SmBorderStrong}"
+                          BorderThickness="1"
+                          CornerRadius="4"
+                          Padding="6,1">
+                    <TextBlock Text="{Binding ActiveDocument.SelectedNode.Kind}"
+                               Foreground="{DynamicResource SmAccentPrimary}"
+                               FontFamily="{StaticResource SmMonoFontFamily}"
+                               FontSize="10"
+                               FontWeight="Bold" />
+                  </Border>
+                </Grid>
+                <TextBlock Foreground="{DynamicResource SmTextSecondary}"
+                           FontFamily="{StaticResource SmMonoFontFamily}"
+                           FontSize="11"
+                           Text="{Binding ActiveDocument.SelectedNode.Id, StringFormat='ID: {0}'}" />
+
+                <TextBlock x:Name="TitleFieldLabel" Text="Title" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                <TextBox Text="{Binding ActiveDocument.SelectedNodeTitle, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                         AutomationProperties.LabeledBy="{Binding #TitleFieldLabel}"
+                         PlaceholderText="Title" />
+
+                <StackPanel IsVisible="{Binding ActiveDocument.SelectedNodeSupportsTimeout, FallbackValue=False}" Spacing="4">
+                  <TextBlock x:Name="TimeoutFieldLabel" Text="Timeout (ms)" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                  <TextBox Text="{Binding ActiveDocument.SelectedNodeTimeoutMs, Converter={StaticResource NullableInt}, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                           AutomationProperties.LabeledBy="{Binding #TimeoutFieldLabel}"
+                           PlaceholderText="Timeout (正整數 ms)" />
+                  <TextBlock IsVisible="{Binding ActiveDocument.HasInvalidSelectedTimeout, FallbackValue=False}"
+                             Text="Timeout 必須為正整數 (ms)。"
+                             Foreground="{DynamicResource SmStatusError}"
+                             FontSize="11" />
+                </StackPanel>
+
+                <StackPanel IsVisible="{Binding ActiveDocument.SelectedNodeIsStop, FallbackValue=False}" Spacing="4">
+                  <TextBlock x:Name="StopOutcomeFieldLabel" Text="Stop Outcome" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                  <TextBox Text="{Binding ActiveDocument.SelectedNodeStopOutcome, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                           AutomationProperties.LabeledBy="{Binding #StopOutcomeFieldLabel}"
+                           PlaceholderText="StopOutcome" />
+                </StackPanel>
+
+                <StackPanel IsVisible="{Binding ActiveDocument.SelectedNodeIsSubMachine, FallbackValue=False}" Spacing="4">
+                  <TextBlock x:Name="SubMachineRefFieldLabel" Text="SubMachine Ref" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                  <TextBox Text="{Binding ActiveDocument.SelectedNodeSubMachineRef, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                           AutomationProperties.LabeledBy="{Binding #SubMachineRefFieldLabel}"
+                           PlaceholderText="SubMachineRef" />
+                </StackPanel>
+
+                <StackPanel IsVisible="{Binding ActiveDocument.SelectedNodeIsLink, FallbackValue=False}" Spacing="4">
+                  <TextBlock x:Name="LinkTargetFieldLabel" Text="Link Target" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                  <TextBox Text="{Binding ActiveDocument.SelectedNodeLinkTarget, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                           AutomationProperties.LabeledBy="{Binding #LinkTargetFieldLabel}"
+                           PlaceholderText="LinkTarget" />
+                </StackPanel>
+              </StackPanel>
+
+              <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" />
+              <TextBlock Text="新增連線" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
               <ComboBox ItemsSource="{Binding ActiveDocument.Nodes}"
                         ItemTemplate="{StaticResource NodeOptionTemplate}"
+                        AutomationProperties.Name="連線來源節點"
+                        PlaceholderText="來源節點"
                         SelectedItem="{Binding ConnectionSource}" />
               <ComboBox ItemsSource="{Binding ActiveDocument.Nodes}"
                         ItemTemplate="{StaticResource NodeOptionTemplate}"
+                        AutomationProperties.Name="連線目標節點"
+                        PlaceholderText="目標節點"
                         SelectedItem="{Binding ConnectionTarget}" />
-              <TextBox Text="{Binding ConnectionPort, Mode=TwoWay}" PlaceholderText="Port（可留空＝Next）" />
-              <Button Content="建立連線" Command="{Binding AddConnectionCommand}" HorizontalAlignment="Stretch" />
-
-              <Rectangle Height="1" Fill="#2A3442" />
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Button Content="刪除選取" Command="{Binding ActiveDocument.DeleteSelectedCommand}" />
-                <Button Content="Undo" Command="{Binding ActiveDocument.UndoCommand}" />
-                <Button Content="Redo" Command="{Binding ActiveDocument.RedoCommand}" />
-              </StackPanel>
-              <Button Content="儲存 .sm.json" Click="OnSaveJsonClick" HorizontalAlignment="Stretch" />
+              <TextBox Text="{Binding ConnectionPort, Mode=TwoWay}"
+                       AutomationProperties.Name="連線出口名稱"
+                       PlaceholderText="Port（可留空＝Next）" />
+              <Button Content="建立連線"
+                      Command="{Binding AddConnectionCommand}"
+                      AutomationProperties.Name="建立連線"
+                      HorizontalAlignment="Stretch" />
 
               <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" />
-              <TextBlock Text="即時診斷" Foreground="{DynamicResource SmTextSecondary}" FontWeight="Bold" />
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Content="刪除選取"
+                        Command="{Binding ActiveDocument.DeleteSelectedCommand}"
+                        ToolTip.Tip="刪除選取節點或連線 (Delete)"
+                        AutomationProperties.Name="刪除選取" />
+                <Button Content="Undo"
+                        Command="{Binding ActiveDocument.UndoCommand}"
+                        ToolTip.Tip="復原 (Ctrl+Z)"
+                        AutomationProperties.Name="Undo" />
+                <Button Content="Redo"
+                        Command="{Binding ActiveDocument.RedoCommand}"
+                        ToolTip.Tip="重做 (Ctrl+Y)"
+                        AutomationProperties.Name="Redo" />
+              </StackPanel>
+              <Button Content="儲存 .sm.json"
+                      Click="OnSaveJsonClick"
+                      ToolTip.Tip="儲存狀態機定義 (Ctrl+S)"
+                      AutomationProperties.Name="儲存 .sm.json"
+                      HorizontalAlignment="Stretch" />
+
+              <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" />
+              <TextBlock Text="即時診斷" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
               <ItemsControl ItemsSource="{Binding ActiveDocument.Diagnostics}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate DataType="{x:Type core:GraphDiagnostic}">
@@ -389,29 +518,67 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </StackPanel>
+          </ScrollViewer>
 
-            <!-- Monitor mode panel -->
-            <StackPanel IsVisible="{Binding IsMonitorMode}" Spacing="8">
-              <TextBlock Text="狀態摘要" Foreground="#8FA3B8" FontWeight="Bold" />
-              <TextBlock Foreground="#D7E3F0" Text="{Binding ActiveDocument.Name}" />
-              <TextBlock Foreground="#D7E3F0" Text="{Binding ActiveDocumentState}" />
-              <Rectangle Height="1" Fill="#2A3442" />
-              <TextBlock Text="最近轉換歷程" Foreground="#8FA3B8" FontWeight="Bold" />
-              <ItemsControl ItemsSource="{Binding RecentTransitions}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="{x:Type core:TransitionRecord}">
-                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,1">
-                      <TextBlock Text="{Binding FromNodeId}" Foreground="#D7E3F0" FontSize="11" />
-                      <TextBlock Text="{Binding Port, FallbackValue=Next}" Foreground="#8FA3B8" FontSize="11" />
-                      <TextBlock Text="{Binding ToNodeId}" Foreground="#35D07F" FontSize="11" />
-                      <TextBlock Text="{Binding Timestamp, StringFormat='{}{0:HH:mm:ss.fff}'}" Foreground="#5C6B7A" FontSize="11" />
-                    </StackPanel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+          <!-- Monitor mode panel with virtualized ListBox -->
+          <DockPanel IsVisible="{Binding IsMonitorMode}" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+              <TextBlock Text="狀態摘要" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
+              <Border Background="{DynamicResource SmSurfaceElevated}"
+                      BorderBrush="{DynamicResource SmBorderSubtle}"
+                      BorderThickness="1"
+                      CornerRadius="6"
+                      Padding="8">
+                <StackPanel Spacing="4">
+                  <TextBlock Foreground="{DynamicResource SmTextPrimary}"
+                             FontWeight="SemiBold"
+                             Text="{Binding ActiveDocument.Name, FallbackValue='尚未開啟狀態機'}" />
+                  <TextBlock Foreground="{DynamicResource SmAccentPrimary}"
+                             FontFamily="{StaticResource SmMonoFontFamily}"
+                             FontSize="12"
+                             Text="{Binding ActiveDocumentState, FallbackValue='Idle'}" />
+                </StackPanel>
+              </Border>
+              <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" Margin="0,4,0,0" />
+              <TextBlock Text="最近轉換歷程" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
             </StackPanel>
-          </Grid>
-        </ScrollViewer>
+
+            <ListBox x:Name="RecentTransitionsList"
+                     ItemsSource="{Binding RecentTransitions}"
+                     Background="Transparent"
+                     BorderThickness="0"
+                     AutomationProperties.Name="最近轉換歷程">
+              <ListBox.ItemTemplate>
+                <DataTemplate DataType="{x:Type core:TransitionRecord}">
+                  <Grid ColumnDefinitions="*,Auto,*,Auto" ColumnSpacing="6" Margin="0,1">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding FromNodeId}"
+                               Foreground="{DynamicResource SmTextPrimary}"
+                               FontFamily="{StaticResource SmMonoFontFamily}"
+                               FontSize="11"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Port, FallbackValue=Next}"
+                               Foreground="{DynamicResource SmTextSecondary}"
+                               FontFamily="{StaticResource SmMonoFontFamily}"
+                               FontSize="11" />
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding ToNodeId}"
+                               Foreground="{DynamicResource SmStatusRunning}"
+                               FontFamily="{StaticResource SmMonoFontFamily}"
+                               FontSize="11"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="3"
+                               Text="{Binding Timestamp, StringFormat='{}{0:HH:mm:ss.fff}'}"
+                               Foreground="{DynamicResource SmTextSecondary}"
+                               FontFamily="{StaticResource SmMonoFontFamily}"
+                               FontSize="11" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Grid>
       </Border>
     </Grid>
   </Grid>

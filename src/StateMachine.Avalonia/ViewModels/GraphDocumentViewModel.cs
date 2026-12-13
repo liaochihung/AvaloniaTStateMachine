@@ -47,6 +47,13 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     public bool CanUndo => _undoStack.Count > 0;
     public bool CanRedo => _redoStack.Count > 0;
 
+    public bool HasSelectedNode => SelectedNode is not null;
+    public bool SelectedNodeSupportsTimeout => SelectedNode?.Kind is NodeKind.Step or NodeKind.SubMachine;
+    public bool SelectedNodeIsStop => SelectedNode?.Kind == NodeKind.Stop;
+    public bool SelectedNodeIsSubMachine => SelectedNode?.Kind == NodeKind.SubMachine;
+    public bool SelectedNodeIsLink => SelectedNode?.Kind == NodeKind.Link;
+    public bool HasInvalidSelectedTimeout => SelectedNodeSupportsTimeout && SelectedNode?.TimeoutMs is <= 0;
+
     public string? SelectedNodeTitle
     {
         get => SelectedNode?.Title;
@@ -315,8 +322,11 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     public void SetNodeTitle(NodeViewModel node, string? title) =>
         ApplyNodePropertyEdit(node, node.Title, title, static (n, v) => n.Title = v, nameof(SelectedNodeTitle));
 
-    public void SetNodeTimeoutMs(NodeViewModel node, int? timeoutMs) =>
-        ApplyNodePropertyEdit(node, node.TimeoutMs, timeoutMs, static (n, v) => n.TimeoutMs = v, nameof(SelectedNodeTimeoutMs));
+    public void SetNodeTimeoutMs(NodeViewModel node, int? timeoutMs)
+    {
+        if (ApplyNodePropertyEdit(node, node.TimeoutMs, timeoutMs, static (n, v) => n.TimeoutMs = v, nameof(SelectedNodeTimeoutMs)))
+            OnPropertyChanged(nameof(HasInvalidSelectedTimeout));
+    }
 
     public void SetNodeStopOutcome(NodeViewModel node, string? stopOutcome) =>
         ApplyNodePropertyEdit(node, node.StopOutcome, stopOutcome, static (n, v) => n.StopOutcome = v, nameof(SelectedNodeStopOutcome));
@@ -346,6 +356,16 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         Trim(_undoStack);
         _redoStack.Clear();
         RaiseHistoryChanged();
+        return true;
+    }
+
+    public bool NudgeSelectedNode(double dx, double dy)
+    {
+        if (EditorMode != EditorMode.Design || SelectedNode is not { } node || (dx == 0 && dy == 0))
+            return false;
+
+        PushUndo();
+        node.Location = new Point(node.X + dx, node.Y + dy);
         return true;
     }
 
@@ -599,6 +619,12 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedNodeStopOutcome));
         OnPropertyChanged(nameof(SelectedNodeSubMachineRef));
         OnPropertyChanged(nameof(SelectedNodeLinkTarget));
+        OnPropertyChanged(nameof(HasSelectedNode));
+        OnPropertyChanged(nameof(SelectedNodeSupportsTimeout));
+        OnPropertyChanged(nameof(SelectedNodeIsStop));
+        OnPropertyChanged(nameof(SelectedNodeIsSubMachine));
+        OnPropertyChanged(nameof(SelectedNodeIsLink));
+        OnPropertyChanged(nameof(HasInvalidSelectedTimeout));
     }
 
     private bool HasNodePositionsChanged(StateMachineDefinition before)

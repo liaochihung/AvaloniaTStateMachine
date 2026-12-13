@@ -15,7 +15,7 @@
   - 於 `NodeViewModel.cs` 與 `StateMachineCanvas.axaml` 補上節點狀態文字徽章；於 `StateMachineWorkspaceView.axaml` 樹狀列顯示狀態膠囊並簡化動作按鈕。
   - 新增診斷嚴重度轉換器（`ERR` / `WARN`）與 `SelectDiagnosticCommand`（點擊診斷直接選取目標節點）；補上對應測試。
 
-- [ ] **4. P2：情境式 Inspector、虛擬化 `RecentTransitions` 與鍵盤微調／快捷鍵**
+- [x] **4. P2：情境式 Inspector、虛擬化 `RecentTransitions` 與鍵盤微調／快捷鍵**
   - 於 `GraphDocumentViewModel.cs` 補上 Empty State 與依 `NodeKind` 條件顯示輔助屬性、內聯 Timeout 驗證，以及鍵盤微調 `NudgeSelectedNode(dx, dy)`（納入 Undo）。
   - 更新 `StateMachineWorkspaceView.axaml`（Design 情境式表單 + `AutomationProperties`、Monitor 虛擬化 `ListBox` 歷程列表）與快捷鍵／畫布方向鍵微調；補上測試。
 
