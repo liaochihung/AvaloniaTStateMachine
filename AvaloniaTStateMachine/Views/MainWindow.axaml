@@ -51,7 +51,7 @@
                            VerticalAlignment="Center" />
                 <TextBlock Text="{Binding PizzasBaked, StringFormat=Pizzas Baked: {0}}"
                            VerticalAlignment="Center" />
-                <TextBlock Text="{Binding KitchenQueueText}"
+                <TextBlock Text="{Binding KitchenHandshakeText}"
                            VerticalAlignment="Center" />
                 <TextBlock Text="{Binding StationStateText}"
                            VerticalAlignment="Center"

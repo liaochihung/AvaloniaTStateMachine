@@ -104,7 +104,7 @@ public sealed class RobotInterlock : IRobotStatus
 
 ### 模式二：`StationHandshake<TReq, TRes>`（1-to-1 站對站觸發交接）
 
-> **實作狀態**：此原語目前為**建議設計模式**（尚未內建於 `StateMachine.Core`），可依下方契約於專案層實作，或視需求抽入核心程式庫。
+> **實作狀態**：此原語已內建於 `StateMachine.Core`（[StationHandshake.cs](file:///home/jack/projects/AvaloniaTStateMachine/src/StateMachine.Core/StationHandshake.cs)），並於 `AvaloniaTStateMachine` 的 `PizzaShop` 範例中完整示範。
 
 適用於「站 A 請求站 B 執行單一動作（如步進、送料、烘烤、測試），並等待站 B 回報完成或失敗」的 **1-to-1** 交接場景。若有多個來源站共用單一資源（**Many-to-1**，例如雙工位共用一支機械手臂），應改用有界佇列或資源仲裁器（Arbiter），而非單一 Handshake。
 
@@ -121,7 +121,7 @@ Idle ──(A: TryRequest → reqId)──▶ Requested ──(B: TryAccept → 
 > **逾時與取消防呆**：若站 A 等待逾時或單站中止，可呼叫 `Cancel(reqId)`（或交由整機 `Reset()`）結束本次請求；由於 `Complete(reqId, res)` / `Fail(reqId, err)` 皆須比對 `reqId`，站 B 遲到的舊完成結果會被自動忽略，不會污染站 A 的下一次請求。
 
 ```csharp
-public enum HandshakeState { Idle, Requested, Busy, Completed, Faulted }
+public enum HandshakeState : byte { Idle = 0, Requested, Busy, Completed, Faulted }
 
 public readonly record struct HandshakeOutcome<TRes>(bool IsSuccess, TRes? Result, string? Error);
 
@@ -138,7 +138,7 @@ public interface IHandshakeRequester<in TReq, TRes>
 public interface IHandshakeResponder<TReq, in TRes>
 {
     HandshakeState State { get; }
-    bool TryAccept(out long requestId, out TReq command);
+    bool TryAccept(out long requestId, [MaybeNullWhen(false)] out TReq command);
     bool Complete(long requestId, TRes result);
     bool Fail(long requestId, string error);
 }
@@ -151,48 +151,52 @@ public sealed class StationHandshake<TReq, TRes> :
     private long _activeRequestId;
     private TReq? _command;
     private HandshakeOutcome<TRes> _outcome;
+    private volatile HandshakeState _state = HandshakeState.Idle;
 
-    public HandshakeState State { get; private set; } = HandshakeState.Idle;
+    public HandshakeState State => _state;
+
+    public long ActiveRequestId => Volatile.Read(ref _activeRequestId);
 
     public bool TryRequest(TReq command, out long requestId)
     {
-        if (State != HandshakeState.Idle) { requestId = 0; return false; }
+        if (_state != HandshakeState.Idle) { requestId = 0; return false; }
         requestId = ++_nextRequestId;
-        _activeRequestId = requestId;
+        Volatile.Write(ref _activeRequestId, requestId);
         _command = command;
         _outcome = default;
-        State = HandshakeState.Requested;
+        _state = HandshakeState.Requested;
         return true;
     }
 
-    public bool TryAccept(out long requestId, out TReq command)
+    public bool TryAccept(out long requestId, [MaybeNullWhen(false)] out TReq command)
     {
-        if (State != HandshakeState.Requested) { requestId = 0; command = default!; return false; }
+        if (_state != HandshakeState.Requested) { requestId = 0; command = default; return false; }
         requestId = _activeRequestId;
         command = _command!;
-        State = HandshakeState.Busy;
+        _command = default;
+        _state = HandshakeState.Busy;
         return true;
     }
 
     public bool Complete(long requestId, TRes result)
     {
-        if (State != HandshakeState.Busy || requestId != _activeRequestId) return false;
+        if (_state != HandshakeState.Busy || requestId != _activeRequestId) return false;
         _outcome = new(true, result, null);
-        State = HandshakeState.Completed;
+        _state = HandshakeState.Completed;
         return true;
     }
 
     public bool Fail(long requestId, string error)
     {
-        if (State != HandshakeState.Busy || requestId != _activeRequestId) return false;
+        if (_state != HandshakeState.Busy || requestId != _activeRequestId) return false;
         _outcome = new(false, default, error);
-        State = HandshakeState.Faulted;
+        _state = HandshakeState.Faulted;
         return true;
     }
 
     public bool TryTakeResult(long expectedRequestId, out HandshakeOutcome<TRes> outcome)
     {
-        if (State is not (HandshakeState.Completed or HandshakeState.Faulted) || expectedRequestId != _activeRequestId)
+        if (_state is not (HandshakeState.Completed or HandshakeState.Faulted) || expectedRequestId != _activeRequestId)
         {
             outcome = default;
             return false;
@@ -204,23 +208,23 @@ public sealed class StationHandshake<TReq, TRes> :
 
     public bool Cancel(long expectedRequestId)
     {
-        if (State == HandshakeState.Idle || expectedRequestId != _activeRequestId) return false;
+        if (_state == HandshakeState.Idle || expectedRequestId != _activeRequestId) return false;
         Reset();
         return true;
     }
 
     public void Reset()
     {
-        _activeRequestId = 0;
+        Volatile.Write(ref _activeRequestId, 0);
         _command = default;
         _outcome = default;
-        State = HandshakeState.Idle;
+        _state = HandshakeState.Idle;
     }
 }
 ```
 
 - **角色隔離**：站 A 僅注入 `IHandshakeRequester<TReq, TRes>`、站 B 僅注入 `IHandshakeResponder<TReq, TRes>`，杜絕站 A 誤呼叫 `Complete` 或站 B 誤呼叫 `TryRequest`。
-- **重置與安全紀律**：在整機 `Reset` 或 `E-Stop` 復機時，應在**停機狀態或與 Scan Loop 互斥的區間內**，由組裝／協調層統一呼叫所有 Handshake 的 `Reset()`，杜絕殘留請求導致復機後誤動作。（註：目前 `ScanCoordinator.ResetAll()` 尚未提供 `OnReset` callback，外層組裝類別在呼叫 `ResetAll()` 前後重置共享狀態時，應確保迴圈已停止或已處於安全停機狀態，避免與進行中的 Tick 競態。）
+- **重置與安全紀律**：在整機 `Reset` 或 `E-Stop` 復機時，可透過 `ScanCoordinator.OnReset` 掛勾在 `ResetAll()` 的 `_cycleGate` 鎖定區間內（所有站別已重設為 `Idle`、尚未清除中斷與發布快照前）統一呼叫所有 Handshake 與 Interlock 的清理邏輯，避免與進行中的 Tick 競態並杜絕殘留請求導致復機後誤動作。
 - **可觀測性**：UI 監控面板可透過協調層快照列出所有 Handshake 當前狀態（`Idle` / `Requested` / `Busy` / `Completed` / `Faulted`），現場卡機時一眼看出「哪一站正在等哪一站」。
 
 ---
@@ -249,7 +253,7 @@ public sealed class StationHandshake<TReq, TRes> :
 | 需求場景 | 避免寫法 | 建議原語 |
 | :--- | :--- | :--- |
 | 防撞、軸清場、感測器到位互鎖 | `static bool Safe` | **DI 各自實例化 Interlock + Single-Writer 唯讀介面（Fail-Safe 命名）** |
-| 1-to-1 站 A 觸發站 B 執行並等待完成 | 兩支 `static bool Req / Done` | **`StationHandshake<TReq, TRes>`**（Requester / Responder 介面隔離 + `RequestId`；建議設計模式） |
+| 1-to-1 站 A 觸發站 B 執行並等待完成 | 兩支 `static bool Req / Done` | **`StationHandshake<TReq, TRes>`**（`StateMachine.Core` 已內建，Requester / Responder 介面隔離 + `RequestId`） |
 | 多站共用單一資源（Many-to-1 派工） | 共享旗標輪詢搶資源 | **有界佇列 / 資源仲裁器（Arbiter）** |
 | 背景非同步周邊結果交接（相機／條碼／儀器） | 共享欄位 + `lock` | **`AsyncResultSlot<T>`**（`StateMachine.Core` 已內建，建議搭配 `Result<TData, TError>`） |
 | 上行：警報、Log、產能報表、MES、多機群控 | 同步 `event` / `ShareMemory` / `SendMessage` | **非阻塞 Bounded `Channel<T>` → Event Bus 或 Actor（Proto.Actor / Akka.NET）** |
