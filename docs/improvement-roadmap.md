@@ -1,7 +1,7 @@
 # 改善與新功能建議路線圖（Improvement Roadmap）
 
 > 更新日期：2026-12-13
-> 狀態：CI（`.github/workflows/ci.yml`）、`README.md` 與第一階段基底整備已完成；後續依架構價值與實戰需求推進 SDD 流程。
+> 狀態：CI（`.github/workflows/ci.yml`）、`README.md`、第一步基底整備與第二步 HMI + `StateMachine.Supervisory` 參考樣板已完成；後續依架構價值與實戰需求推進 SDD 流程。
 
 ---
 
@@ -25,10 +25,10 @@
 
 ---
 
-## 第二步 — 核心重頭戲（下一步，走 `simple-sdd`）
+## 第二步 — 核心重頭戲（✅ 已完成）
 
 ### 示範 App 升級為「HMI + `StateMachine.Supervisory` 參考樣板」
-目前 `AvaloniaTStateMachine` 尚未接入 `StateMachine.Supervisory`。下一步透過 `simple-sdd` 將示範 App 完整接通 `SupervisoryHost`：
+`AvaloniaTStateMachine` 已透過 `sdd/hmi-supervisory-shell/` 完整接通 `SupervisoryHost`：
 
 - **頂部整機主控列**：顯示整機狀態（`Standby` / `Running` / `Paused` / `Completed` / `Faulted` / `EmergencyStopped`）、模式切換（`Auto` / `Manual` / `Maintenance`）與全機 E-Stop。
 - **分頁式 HMI 骨架**：

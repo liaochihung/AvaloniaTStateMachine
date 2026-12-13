@@ -95,8 +95,19 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     [NotifyPropertyChangedFor(nameof(OverrunCountText), nameof(HasOverruns))]
     private long _overrunCount;
 
+    /// <summary>唯讀監控模式：鎖定 EditorMode.Monitor 並隱藏模式切換與直連 ScanCoordinator 的执行控制。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowModeAndExecutionToolbar))]
+    private bool _isReadOnlyMonitor;
+
+    /// <summary>暫停內部的 RuntimeSnapshotPoller（隱藏分頁不空燒背景刷新）。</summary>
+    [ObservableProperty]
+    private bool _isPollingPaused;
+
     public bool IsDesignMode => EditorMode == EditorMode.Design;
     public bool IsMonitorMode => EditorMode == EditorMode.Monitor;
+    public bool ShowModeAndExecutionToolbar => !IsReadOnlyMonitor;
+    public bool IsPollingActive => _poller?.IsRunning == true;
     public WorkspacePaneViewModel? Pane0 => Panes.Count > 0 ? Panes[0] : null;
     public WorkspacePaneViewModel? Pane1 => Panes.Count > 1 ? Panes[1] : null;
     public WorkspacePaneViewModel? Pane2 => Panes.Count > 2 ? Panes[2] : null;
@@ -135,10 +146,38 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
     partial void OnEditorModeChanged(EditorMode value)
     {
+        if (IsReadOnlyMonitor && value != EditorMode.Monitor)
+        {
+            // 唯讀監控模式鎖定 Monitor，忽略外部或 UI 切換至 Design。
+            EditorMode = EditorMode.Monitor;
+            return;
+        }
+
         foreach (var document in Documents)
             document.EditorMode = value;
         OnPropertyChanged(nameof(IsDesignMode));
         OnPropertyChanged(nameof(IsMonitorMode));
+    }
+
+    partial void OnIsReadOnlyMonitorChanged(bool value)
+    {
+        if (value && EditorMode != EditorMode.Monitor)
+            EditorMode = EditorMode.Monitor;
+    }
+
+    partial void OnIsPollingPausedChanged(bool value)
+    {
+        if (value)
+        {
+            _poller?.Stop();
+        }
+        else if (_poller is not null)
+        {
+            _poller.Start();
+            ApplyCurrentSnapshot();
+        }
+
+        OnPropertyChanged(nameof(IsPollingActive));
     }
 
     partial void OnActiveDocumentChanged(GraphDocumentViewModel? value)
@@ -637,14 +676,17 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         {
             ActiveInterrupt = InterruptSignal.None;
             NotifyControlCommandsCanExecuteChanged();
+            OnPropertyChanged(nameof(IsPollingActive));
             return;
         }
 
         _poller = new RuntimeSnapshotPoller(coordinator, Documents);
         _poller.SystemSnapshotIndexed += OnSystemSnapshotIndexed;
-        _poller.Start();
+        if (!IsPollingPaused)
+            _poller.Start();
         ActiveInterrupt = coordinator.ActiveInterrupt;
         NotifyControlCommandsCanExecuteChanged();
+        OnPropertyChanged(nameof(IsPollingActive));
     }
 
     public void ApplySystemSnapshot(SystemRuntimeSnapshot system)
