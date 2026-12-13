@@ -27,7 +27,7 @@
   - 實作 `TriggerEmergencyStopAsync` 立即無鎖呼叫 `ScanCoordinator.TriggerInterrupt(InterruptSignal.EStop)`，以及外部硬體直接觸發中斷時經由 `OnSafetyAbort` 非阻塞上報，升起 `Critical` 警報並轉為 `EmergencyStopped`。
   - 實作兩段式復機互鎖：存在未確認（`ActiveUnacknowledged`）阻擋警報時拒絕 `ResetAsync`；確認並清除後，`ResetAsync` 同步呼叫 `ScanCoordinator.ResetAll()` 重置全站與中斷回到 `Standby`。
 
-- [ ] **6. 實作非阻塞事件訂閱匯流排（`EventBusActor`）與多站端對端整合驗證**
+- [x] **6. 實作非阻塞事件訂閱匯流排（`EventBusActor`）與多站端對端整合驗證**
   - 實作 `EventBusActor` 與 `SupervisoryHost.Subscribe(Action<SupervisoryEvent>)`：支援即時取消訂閱、重複取消冪等，且單一訂閱者拋例外時不影響其他訂閱者、Actor 監督樹與 Scan Thread。
   - 為 `SupervisorRootActor` 配置 `OneForOneStrategy` 監督重啟策略，並驗證異常復原行為。
   - 撰寫搭配 `ScanCoordinator.StartLoop` 的多站端對端行為測試，涵蓋啟動、暫停／恢復、單步、故障聯動、急停復機與完整資源釋放。

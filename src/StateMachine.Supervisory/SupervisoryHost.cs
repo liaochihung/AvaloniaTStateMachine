@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Proto;
 using StateMachine.Core;
 using StateMachine.Supervisory.Internal;
@@ -14,6 +15,7 @@ public sealed class SupervisoryHost : IAsyncDisposable
     private readonly ScanCoordinator _coordinator;
     private readonly SupervisoryOptions _options;
     private readonly TimeProvider _timeProvider;
+    private readonly ConcurrentDictionary<Guid, Action<SupervisoryEvent>> _subscribers = new();
     private readonly ActorSystem _actorSystem;
     private readonly PID _rootPid;
     private readonly ControlPlaneBridge _bridge;
@@ -42,6 +44,7 @@ public sealed class SupervisoryHost : IAsyncDisposable
                     _coordinator,
                     _options,
                     _timeProvider,
+                    _subscribers,
                     () => _bridge?.DroppedEventCount ?? 0,
                     PublishSnapshot))
             .WithChildSupervisorStrategy(SupervisorRootActor.DefaultStrategy);
@@ -130,7 +133,10 @@ public sealed class SupervisoryHost : IAsyncDisposable
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(handler);
-        throw new NotImplementedException();
+
+        var id = Guid.NewGuid();
+        _subscribers[id] = handler;
+        return new Subscription(_subscribers, id);
     }
 
     public bool TryPublishEvent(SupervisoryEvent evt)
@@ -155,6 +161,7 @@ public sealed class SupervisoryHost : IAsyncDisposable
         await _bridge.DisposeAsync().ConfigureAwait(false);
         await _actorSystem.Root.StopAsync(_rootPid).ConfigureAwait(false);
         await _actorSystem.ShutdownAsync().ConfigureAwait(false);
+        _subscribers.Clear();
     }
 
     private void SendToRoot(object message)
@@ -176,4 +183,17 @@ public sealed class SupervisoryHost : IAsyncDisposable
     private void PublishSnapshot(SupervisorySnapshot snapshot) => Volatile.Write(ref _currentSnapshot, snapshot);
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
+    private sealed class Subscription(
+        ConcurrentDictionary<Guid, Action<SupervisoryEvent>> subscribers,
+        Guid id) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                subscribers.TryRemove(id, out _);
+        }
+    }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Proto;
 using StateMachine.Core;
 
@@ -13,9 +14,11 @@ internal sealed class SupervisorRootActor : IActor
     private readonly ScanCoordinator _coordinator;
     private readonly SupervisoryOptions _options;
     private readonly TimeProvider _timeProvider;
+    private readonly ConcurrentDictionary<Guid, Action<SupervisoryEvent>> _subscribers;
     private readonly Func<long> _getDroppedEventCount;
     private readonly Action<SupervisorySnapshot> _publishSnapshot;
 
+    private PID? _eventBusPid;
     private PID? _alarmManagerPid;
     private PID? _systemControlPid;
 
@@ -23,12 +26,14 @@ internal sealed class SupervisorRootActor : IActor
         ScanCoordinator coordinator,
         SupervisoryOptions options,
         TimeProvider timeProvider,
+        ConcurrentDictionary<Guid, Action<SupervisoryEvent>> subscribers,
         Func<long> getDroppedEventCount,
         Action<SupervisorySnapshot> publishSnapshot)
     {
         _coordinator = coordinator;
         _options = options;
         _timeProvider = timeProvider;
+        _subscribers = subscribers;
         _getDroppedEventCount = getDroppedEventCount;
         _publishSnapshot = publishSnapshot;
     }
@@ -38,14 +43,18 @@ internal sealed class SupervisorRootActor : IActor
         switch (context.Message)
         {
             case Started:
+                var eventBusProps = Props.FromProducer(() => new EventBusActor(_subscribers));
+                _eventBusPid = context.Spawn(eventBusProps);
+
                 var alarmProps = Props.FromProducer(() =>
-                    new AlarmManagerActor(_options.MaxAlarmHistory, _timeProvider));
+                    new AlarmManagerActor(_options.MaxAlarmHistory, _eventBusPid, _timeProvider));
                 _alarmManagerPid = context.Spawn(alarmProps);
 
                 var controlProps = Props.FromProducer(() =>
                     new SystemControlActor(
                         _coordinator,
                         _alarmManagerPid,
+                        _eventBusPid,
                         _options.FaultPolicy,
                         _timeProvider,
                         _getDroppedEventCount,

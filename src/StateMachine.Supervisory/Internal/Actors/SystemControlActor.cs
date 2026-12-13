@@ -9,6 +9,7 @@ internal sealed class SystemControlActor : IActor
 
     private readonly ScanCoordinator _coordinator;
     private readonly PID _alarmManagerPid;
+    private readonly PID _eventBusPid;
     private readonly FaultPolicy _faultPolicy;
     private readonly TimeProvider _timeProvider;
     private readonly Func<long> _getDroppedEventCount;
@@ -22,6 +23,7 @@ internal sealed class SystemControlActor : IActor
     public SystemControlActor(
         ScanCoordinator coordinator,
         PID alarmManagerPid,
+        PID eventBusPid,
         FaultPolicy faultPolicy,
         TimeProvider timeProvider,
         Func<long> getDroppedEventCount,
@@ -29,6 +31,7 @@ internal sealed class SystemControlActor : IActor
     {
         _coordinator = coordinator;
         _alarmManagerPid = alarmManagerPid;
+        _eventBusPid = eventBusPid;
         _faultPolicy = faultPolicy;
         _timeProvider = timeProvider;
         _getDroppedEventCount = getDroppedEventCount;
@@ -40,25 +43,25 @@ internal sealed class SystemControlActor : IActor
         switch (context.Message)
         {
             case StartCommandMsg:
-                context.Respond(HandleStart());
+                context.Respond(HandleStart(context));
                 break;
             case PauseCommandMsg:
-                context.Respond(HandlePause());
+                context.Respond(HandlePause(context));
                 break;
             case ResumeCommandMsg:
-                context.Respond(HandleResume());
+                context.Respond(HandleResume(context));
                 break;
             case StepOnceCommandMsg:
                 context.Respond(await HandleStepOnceAsync(context).ConfigureAwait(false));
                 break;
             case StopCommandMsg:
-                context.Respond(HandleStop());
+                context.Respond(HandleStop(context));
                 break;
             case ResetCommandMsg:
                 context.Respond(await HandleResetAsync(context).ConfigureAwait(false));
                 break;
             case SetModeCommandMsg msg:
-                context.Respond(HandleSetMode(msg.Mode));
+                context.Respond(HandleSetMode(context, msg.Mode));
                 break;
             case EmergencyStopCommandMsg msg:
                 context.Respond(await HandleEmergencyStopAsync(context, msg.Reason).ConfigureAwait(false));
@@ -88,14 +91,17 @@ internal sealed class SystemControlActor : IActor
             case SafetyAbortedObservedMsg aborted:
                 await HandleSafetyAbortedAsync(context, aborted).ConfigureAwait(false);
                 break;
+            case PublishSupervisoryEventMsg evtMsg:
+                context.Send(_eventBusPid, evtMsg);
+                break;
             case FlushBarrierMsg barrier:
                 PublishCurrentSnapshot();
-                barrier.Completion.TrySetResult();
+                context.Send(_eventBusPid, barrier);
                 break;
         }
     }
 
-    private CommandResult HandleStart()
+    private CommandResult HandleStart(IContext context)
     {
         var stations = _coordinator.Stations;
         var check = SupervisoryStateMachine.EvaluateStart(_state, stations.Count, _alarms.HasActiveBlockingAlarms);
@@ -104,29 +110,29 @@ internal sealed class SystemControlActor : IActor
 
         _softwareEStopLatchPending = false;
         _coordinator.StartAll();
-        TransitionState(SystemState.Running);
+        TransitionState(context, SystemState.Running, "Start");
         return CommandResult.Accepted;
     }
 
-    private CommandResult HandlePause()
+    private CommandResult HandlePause(IContext context)
     {
         var check = SupervisoryStateMachine.EvaluatePause(_state);
         if (!check.IsAccepted)
             return check;
 
         _coordinator.PauseAll();
-        TransitionState(SystemState.Paused);
+        TransitionState(context, SystemState.Paused, "Pause");
         return CommandResult.Accepted;
     }
 
-    private CommandResult HandleResume()
+    private CommandResult HandleResume(IContext context)
     {
         var check = SupervisoryStateMachine.EvaluateResume(_state);
         if (!check.IsAccepted)
             return check;
 
         _coordinator.ResumeAll();
-        TransitionState(SystemState.Running);
+        TransitionState(context, SystemState.Running, "Resume");
         return CommandResult.Accepted;
     }
 
@@ -150,7 +156,7 @@ internal sealed class SystemControlActor : IActor
                 AlarmSeverity.Error).ConfigureAwait(false);
 
             if (_state != SystemState.EmergencyStopped)
-                TransitionState(SystemState.Faulted);
+                TransitionState(context, SystemState.Faulted, $"StationFault:{faulted.Name}");
             else
                 PublishCurrentSnapshot();
 
@@ -158,14 +164,14 @@ internal sealed class SystemControlActor : IActor
         }
 
         if (SupervisoryStateMachine.AreAllStationsCompleted(stations))
-            TransitionState(SystemState.Completed);
+            TransitionState(context, SystemState.Completed, "AllStationsCompleted");
         else
             PublishCurrentSnapshot();
 
         return CommandResult.Accepted;
     }
 
-    private CommandResult HandleStop()
+    private CommandResult HandleStop(IContext context)
     {
         var check = SupervisoryStateMachine.EvaluateStop(_state);
         if (!check.IsAccepted)
@@ -173,7 +179,7 @@ internal sealed class SystemControlActor : IActor
 
         _softwareEStopLatchPending = false;
         _coordinator.ResetAll();
-        TransitionState(SystemState.Standby);
+        TransitionState(context, SystemState.Standby, "Stop");
         return CommandResult.Accepted;
     }
 
@@ -195,11 +201,11 @@ internal sealed class SystemControlActor : IActor
             new ClearAcknowledgedAlarmsForSourcesMsg(clearSources)).ConfigureAwait(false);
         _alarms = op.Snapshot;
 
-        TransitionState(SystemState.Standby);
+        TransitionState(context, SystemState.Standby, "Reset");
         return CommandResult.Accepted;
     }
 
-    private CommandResult HandleSetMode(SystemMode mode)
+    private CommandResult HandleSetMode(IContext context, SystemMode mode)
     {
         var check = SupervisoryStateMachine.EvaluateSetMode(_state);
         if (!check.IsAccepted)
@@ -207,8 +213,11 @@ internal sealed class SystemControlActor : IActor
 
         if (_mode != mode)
         {
+            var previous = _mode;
             _mode = mode;
             PublishCurrentSnapshot();
+            context.Send(_eventBusPid, new PublishSupervisoryEventMsg(
+                new SupervisoryEvent.SystemModeChanged(previous, mode, _timeProvider.GetUtcNow())));
         }
 
         return CommandResult.Accepted;
@@ -225,7 +234,7 @@ internal sealed class SystemControlActor : IActor
             AlarmSeverity.Critical).ConfigureAwait(false);
 
         if (_state != SystemState.EmergencyStopped)
-            TransitionState(SystemState.EmergencyStopped);
+            TransitionState(context, SystemState.EmergencyStopped, reason);
         else
             PublishCurrentSnapshot();
 
@@ -235,11 +244,23 @@ internal sealed class SystemControlActor : IActor
     private async Task HandleControlCycleObservedAsync(IContext context, ControlCycleObservedMsg observed)
     {
         var anyFaulted = false;
+        string? firstFaultStation = null;
+
         foreach (var transition in observed.Transitions)
         {
+            context.Send(_eventBusPid, new PublishSupervisoryEventMsg(
+                new SupervisoryEvent.StationStateChanged(
+                    transition.StationName,
+                    transition.PreviousState,
+                    transition.CurrentState,
+                    transition.FaultCode,
+                    transition.FaultMessage,
+                    transition.Timestamp)));
+
             if (transition.CurrentState == MachineRunState.Faulted)
             {
                 anyFaulted = true;
+                firstFaultStation ??= transition.StationName;
                 await RaiseAlarmInternalAsync(
                     context,
                     transition.StationName,
@@ -250,9 +271,9 @@ internal sealed class SystemControlActor : IActor
         }
 
         if (anyFaulted && _state != SystemState.EmergencyStopped)
-            TransitionState(SystemState.Faulted);
+            TransitionState(context, SystemState.Faulted, $"StationFault:{firstFaultStation}");
         else if (observed.AllCompleted && _state == SystemState.Running)
-            TransitionState(SystemState.Completed);
+            TransitionState(context, SystemState.Completed, "AllStationsCompleted");
         else if (observed.Transitions.Count > 0 || anyFaulted)
             PublishCurrentSnapshot();
     }
@@ -267,15 +288,16 @@ internal sealed class SystemControlActor : IActor
         }
 
         var code = aborted.Signal == InterruptSignal.EStop ? "ESTOP" : "SAFETY_GUARD";
+        var reason = $"Hardware safety interrupt: {aborted.Signal}";
         await RaiseAlarmInternalAsync(
             context,
             SafetyAlarmSource,
             code,
-            $"Hardware safety interrupt: {aborted.Signal}",
+            reason,
             AlarmSeverity.Critical).ConfigureAwait(false);
 
         if (_state != SystemState.EmergencyStopped)
-            TransitionState(SystemState.EmergencyStopped);
+            TransitionState(context, SystemState.EmergencyStopped, reason);
         else
             PublishCurrentSnapshot();
     }
@@ -293,10 +315,16 @@ internal sealed class SystemControlActor : IActor
         _alarms = op.Snapshot;
     }
 
-    private void TransitionState(SystemState next)
+    private void TransitionState(IContext context, SystemState next, string? reason)
     {
+        var previous = _state;
         _state = next;
         PublishCurrentSnapshot();
+        if (previous != next)
+        {
+            context.Send(_eventBusPid, new PublishSupervisoryEventMsg(
+                new SupervisoryEvent.SystemStateChanged(previous, next, reason, _timeProvider.GetUtcNow())));
+        }
     }
 
     private SupervisorySnapshot PublishCurrentSnapshot()
