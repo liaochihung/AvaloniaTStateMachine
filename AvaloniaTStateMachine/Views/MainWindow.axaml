@@ -21,42 +21,62 @@
 
         <Border Grid.Row="1"
                 Padding="16,10"
-                Background="#FF171D26"
-                BorderBrush="#FF2A3442"
+                Background="{DynamicResource SmSurfaceToolbar}"
+                BorderBrush="{DynamicResource SmBorderSubtle}"
                 BorderThickness="0,1,0,0">
-            <StackPanel Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Content="Make a Call"
                         Command="{Binding MakeCallCommand}"
+                        AutomationProperties.Name="Make a Call"
                         FontWeight="Bold"
-                        Padding="16,8" />
+                        Padding="14,7"
+                        Margin="0,2,16,2" />
                 <CheckBox Content="More Pizza"
                           IsChecked="{Binding MorePizza}"
+                          Margin="0,2,14,2"
                           VerticalAlignment="Center" />
                 <CheckBox Content="Address Valid"
                           IsChecked="{Binding AddressValid}"
+                          Margin="0,2,14,2"
                           VerticalAlignment="Center" />
                 <CheckBox Content="Confirm Order"
                           IsChecked="{Binding ConfirmOrder}"
+                          Margin="0,2,14,2"
                           VerticalAlignment="Center" />
                 <CheckBox Content="Simulate Timeout"
                           IsChecked="{Binding SimulateTimeout}"
+                          Margin="0,2,14,2"
                           VerticalAlignment="Center" />
-                <TextBlock Text="Speed" VerticalAlignment="Center" />
-                <ComboBox Width="150"
-                          ItemsSource="{Binding SpeedLabels}"
-                          SelectedIndex="{Binding SelectedSpeedIndex}"
-                          VerticalAlignment="Center" />
-                <Border Width="1" Height="24" Background="#FF2A3442" />
-                <TextBlock Text="{Binding OrdersSaved, StringFormat=Orders Saved: {0}}"
-                           VerticalAlignment="Center" />
-                <TextBlock Text="{Binding PizzasBaked, StringFormat=Pizzas Baked: {0}}"
-                           VerticalAlignment="Center" />
-                <TextBlock Text="{Binding KitchenHandshakeText}"
-                           VerticalAlignment="Center" />
-                <TextBlock Text="{Binding StationStateText}"
-                           VerticalAlignment="Center"
-                           Opacity="0.75" />
-            </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,14,2" VerticalAlignment="Center">
+                    <TextBlock Text="Speed" VerticalAlignment="Center" Foreground="{DynamicResource SmTextSecondary}" />
+                    <ComboBox Width="150"
+                              AutomationProperties.Name="Simulation Speed"
+                              ItemsSource="{Binding SpeedLabels}"
+                              SelectedIndex="{Binding SelectedSpeedIndex}"
+                              VerticalAlignment="Center" />
+                </StackPanel>
+                <Border Width="1" Height="22" Background="{DynamicResource SmBorderStrong}" Margin="0,2,14,2" />
+                <Border Classes="metricPill" Margin="0,2,8,2">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <TextBlock Classes="metricLabel" Text="ORDERS" />
+                        <TextBlock Classes="metricValue" Text="{Binding OrdersSaved}" />
+                    </StackPanel>
+                </Border>
+                <Border Classes="metricPill" Margin="0,2,8,2">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <TextBlock Classes="metricLabel" Text="BAKED" />
+                        <TextBlock Classes="metricValue" Text="{Binding PizzasBaked}" />
+                    </StackPanel>
+                </Border>
+                <Border Classes="metricPill" Margin="0,2,8,2">
+                    <TextBlock Classes="metricValue" Text="{Binding KitchenHandshakeText}" />
+                </Border>
+                <Border Classes="metricPill" Margin="0,2">
+                    <TextBlock Classes="metricValue"
+                               Foreground="{DynamicResource SmTextSecondary}"
+                               Text="{Binding StationStateText}" />
+                </Border>
+            </WrapPanel>
         </Border>
     </Grid>
 

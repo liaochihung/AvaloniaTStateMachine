@@ -88,8 +88,12 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     private double _avgScanTimeMs;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ActiveInterruptText))]
+    [NotifyPropertyChangedFor(nameof(ActiveInterruptText), nameof(IsInterruptActive), nameof(InterruptBannerMessage))]
     private InterruptSignal _activeInterrupt;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OverrunCountText), nameof(HasOverruns))]
+    private long _overrunCount;
 
     public bool IsDesignMode => EditorMode == EditorMode.Design;
     public bool IsMonitorMode => EditorMode == EditorMode.Monitor;
@@ -100,6 +104,15 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     public string MaxScanTimeText => $"{MaxScanTimeMs:F2} ms";
     public string AvgScanTimeText => $"{AvgScanTimeMs:F2} ms";
     public string TickCountText => TickCount.ToString("N0");
+    public string OverrunCountText => OverrunCount.ToString("N0");
+    public bool HasOverruns => OverrunCount > 0;
+    public bool IsInterruptActive => ActiveInterrupt != InterruptSignal.None;
+    public string InterruptBannerMessage => ActiveInterrupt switch
+    {
+        InterruptSignal.EStop => "E-STOP 中斷已鎖存 — 所有站別已安全停止，排除異常後請執行 Reset 復歸。",
+        InterruptSignal.SafetyGuard => "SafetyGuard 安全護蓋中斷已鎖存 — 排除異常後請執行 Reset 復歸。",
+        _ => string.Empty,
+    };
     public string ActiveInterruptText => ActiveInterrupt switch
     {
         InterruptSignal.EStop => "E-STOP",
@@ -621,11 +634,17 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
         _coordinator = coordinator;
         if (coordinator is null)
+        {
+            ActiveInterrupt = InterruptSignal.None;
+            NotifyControlCommandsCanExecuteChanged();
             return;
+        }
 
         _poller = new RuntimeSnapshotPoller(coordinator, Documents);
         _poller.SystemSnapshotIndexed += OnSystemSnapshotIndexed;
         _poller.Start();
+        ActiveInterrupt = coordinator.ActiveInterrupt;
+        NotifyControlCommandsCanExecuteChanged();
     }
 
     public void ApplySystemSnapshot(SystemRuntimeSnapshot system)
@@ -656,30 +675,59 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         UpdateTelemetry(system);
         UpdateTreeStates(byName);
         UpdateRecentTransitions(byName);
+        NotifyControlCommandsCanExecuteChanged();
     }
 
-    [RelayCommand]
+    private bool CanStart() =>
+        _coordinator is not null
+        && _coordinator.ActiveInterrupt == InterruptSignal.None
+        && _coordinator.Stations.Any(s => s.State == MachineRunState.Idle);
+
+    private bool CanPause() =>
+        _coordinator is not null
+        && _coordinator.Stations.Any(s => s.State == MachineRunState.Running);
+
+    private bool CanResume() =>
+        _coordinator is not null
+        && _coordinator.Stations.Any(s => s.State == MachineRunState.Paused);
+
+    private bool CanSingleStep() =>
+        _coordinator is not null
+        && _coordinator.Stations.Any(s => s.State == MachineRunState.Paused);
+
+    private bool CanReset() =>
+        _coordinator is not null
+        && (_coordinator.ActiveInterrupt != InterruptSignal.None
+            || _coordinator.Stations.Any(s => s.State != MachineRunState.Idle));
+
+    private bool CanTriggerEStop() =>
+        _coordinator is not null
+        && _coordinator.ActiveInterrupt == InterruptSignal.None;
+
+    [RelayCommand(CanExecute = nameof(CanStart))]
     private void Start() => RunStationCommand(c => c.StartAll());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanPause))]
     private void Pause() => RunStationCommand(c => c.PauseAll());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanResume))]
     private void Resume() => RunStationCommand(c => c.ResumeAll());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSingleStep))]
     private void SingleStep() => RunStationCommand(c => c.StepAllOnce());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanReset))]
     private void Reset() => RunStationCommand(c => c.ResetAll());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanTriggerEStop))]
     private void TriggerEStop()
     {
         if (_coordinator is null)
             return;
         _coordinator.TriggerInterrupt(InterruptSignal.EStop);
         ApplyCurrentSnapshot();
+        ActiveInterrupt = _coordinator.ActiveInterrupt;
+        NotifyControlCommandsCanExecuteChanged();
     }
 
     private void RunStationCommand(Action<ScanCoordinator> action)
@@ -687,7 +735,19 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         if (_coordinator is null)
             return;
         action(_coordinator);
+        ActiveInterrupt = _coordinator.ActiveInterrupt;
         ApplyCurrentSnapshot();
+        NotifyControlCommandsCanExecuteChanged();
+    }
+
+    private void NotifyControlCommandsCanExecuteChanged()
+    {
+        StartCommand.NotifyCanExecuteChanged();
+        PauseCommand.NotifyCanExecuteChanged();
+        ResumeCommand.NotifyCanExecuteChanged();
+        SingleStepCommand.NotifyCanExecuteChanged();
+        ResetCommand.NotifyCanExecuteChanged();
+        TriggerEStopCommand.NotifyCanExecuteChanged();
     }
 
     private void ApplyCurrentSnapshot()
@@ -705,6 +765,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         UpdateTelemetry(system);
         UpdateTreeStates(byName);
         UpdateRecentTransitions(byName);
+        NotifyControlCommandsCanExecuteChanged();
     }
 
     private void UpdateTelemetry(SystemRuntimeSnapshot system)
@@ -713,7 +774,10 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         LastScanTimeMs = system.LastScanTimeMs;
         MaxScanTimeMs = system.MaxScanTimeMs;
         AvgScanTimeMs = system.AvgScanTimeMs;
-        ActiveInterrupt = system.ActiveInterrupt;
+        ActiveInterrupt = _coordinator is { ActiveInterrupt: var liveInterrupt } && liveInterrupt != InterruptSignal.None
+            ? liveInterrupt
+            : system.ActiveInterrupt;
+        OverrunCount = system.OverrunCount;
     }
 
     private void UpdateTreeStates(IReadOnlyDictionary<string, MachineRuntimeSnapshot> byName)

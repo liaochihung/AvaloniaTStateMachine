@@ -43,74 +43,211 @@
 
   <UserControl.Styles>
     <StyleInclude Source="avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml" />
-    <Style Selector="Button.estop">
-      <Setter Property="Background" Value="#C0392B" />
-      <Setter Property="Foreground" Value="White" />
-      <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="Padding" Value="14,4" />
-    </Style>
-    <Style Selector="TextBlock.telemetry">
-      <Setter Property="Foreground" Value="#8FA3B8" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="12" />
-    </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="48,*">
+  <Grid RowDefinitions="Auto,Auto,*" Background="{DynamicResource SmSurfaceCanvas}">
 
     <!-- ============================ Toolbar ============================ -->
-    <Border Grid.Row="0" Background="#161B22" Padding="10,6">
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <RadioButton Content="Monitor" GroupName="Mode"
-                     IsChecked="{Binding EditorMode, Converter={StaticResource EnumToBool}, ConverterParameter=Monitor, Mode=TwoWay}"
-                     VerticalAlignment="Center" />
-        <RadioButton Content="Design" GroupName="Mode"
-                     IsChecked="{Binding EditorMode, Converter={StaticResource EnumToBool}, ConverterParameter=Design, Mode=TwoWay}"
-                     VerticalAlignment="Center" />
-        <Rectangle Width="1" Height="22" Fill="#2A3442" />
-        <Button Content="單窗格"
-                Command="{Binding ApplyLayoutPresetCommand}"
-                CommandParameter="{x:Static vm:WorkspaceLayoutMode.Single}"
-                VerticalAlignment="Center" />
-        <Button Content="左右並排"
-                Command="{Binding ApplyLayoutPresetCommand}"
-                CommandParameter="{x:Static vm:WorkspaceLayoutMode.SplitHorizontal}"
-                VerticalAlignment="Center" />
-        <Button Content="上下並排"
-                Command="{Binding ApplyLayoutPresetCommand}"
-                CommandParameter="{x:Static vm:WorkspaceLayoutMode.SplitVertical}"
-                VerticalAlignment="Center" />
-        <Button Content="三窗格"
-                Command="{Binding ApplyLayoutPresetCommand}"
-                CommandParameter="{x:Static vm:WorkspaceLayoutMode.ThreePane}"
-                VerticalAlignment="Center" />
-        <Rectangle Width="1" Height="22" Fill="#2A3442" />
-        <Button Content="Start" Command="{Binding StartCommand}" />
-        <Button Content="Pause" Command="{Binding PauseCommand}" />
-        <Button Content="Resume" Command="{Binding ResumeCommand}" />
-        <Button Content="Step" Command="{Binding SingleStepCommand}" />
-        <Button Content="Reset" Command="{Binding ResetCommand}" />
-        <Button Content="E-STOP" Classes="estop" Command="{Binding TriggerEStopCommand}" />
-        <Rectangle Width="1" Height="22" Fill="#2A3442" />
-        <TextBlock Classes="telemetry" Text="{Binding LastScanTimeText}" />
-        <TextBlock Classes="telemetry" Text="{Binding AvgScanTimeText}" />
-        <TextBlock Classes="telemetry" Text="{Binding MaxScanTimeText}" />
-        <TextBlock Classes="telemetry" Text="{Binding TickCountText}" />
-        <TextBlock Classes="telemetry" Text="{Binding ActiveInterruptText}" />
-      </StackPanel>
+    <Border Grid.Row="0"
+            Background="{DynamicResource SmSurfaceToolbar}"
+            BorderBrush="{DynamicResource SmBorderSubtle}"
+            BorderThickness="0,0,0,1"
+            Padding="10,6">
+      <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <!-- Mode Switch -->
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,10,2" VerticalAlignment="Center">
+          <RadioButton Content="Monitor" GroupName="Mode"
+                       Foreground="{DynamicResource SmTextPrimary}"
+                       AutomationProperties.Name="Monitor Mode"
+                       IsChecked="{Binding EditorMode, Converter={StaticResource EnumToBool}, ConverterParameter=Monitor, Mode=TwoWay}"
+                       VerticalAlignment="Center" />
+          <RadioButton Content="Design" GroupName="Mode"
+                       Foreground="{DynamicResource SmTextPrimary}"
+                       AutomationProperties.Name="Design Mode"
+                       IsChecked="{Binding EditorMode, Converter={StaticResource EnumToBool}, ConverterParameter=Design, Mode=TwoWay}"
+                       VerticalAlignment="Center" />
+        </StackPanel>
+
+        <Rectangle Width="1" Height="22" Fill="{DynamicResource SmBorderStrong}" Margin="0,2,10,2" />
+
+        <!-- Layout Presets -->
+        <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,2,10,2" VerticalAlignment="Center">
+          <Button Classes="toolbarIcon"
+                  ToolTip.Tip="單窗格版面"
+                  AutomationProperties.Name="單窗格版面"
+                  Command="{Binding ApplyLayoutPresetCommand}"
+                  CommandParameter="{x:Static vm:WorkspaceLayoutMode.Single}">
+            <PathIcon Width="13" Height="13" Data="M2,2 H14 V14 H2 Z" />
+          </Button>
+          <Button Classes="toolbarIcon"
+                  ToolTip.Tip="左右並排版面"
+                  AutomationProperties.Name="左右並排版面"
+                  Command="{Binding ApplyLayoutPresetCommand}"
+                  CommandParameter="{x:Static vm:WorkspaceLayoutMode.SplitHorizontal}">
+            <PathIcon Width="13" Height="13" Data="M1.5,2.5 H7.2 V13.5 H1.5 Z M8.8,2.5 H14.5 V13.5 H8.8 Z" />
+          </Button>
+          <Button Classes="toolbarIcon"
+                  ToolTip.Tip="上下並排版面"
+                  AutomationProperties.Name="上下並排版面"
+                  Command="{Binding ApplyLayoutPresetCommand}"
+                  CommandParameter="{x:Static vm:WorkspaceLayoutMode.SplitVertical}">
+            <PathIcon Width="13" Height="13" Data="M1.5,2.5 H14.5 V7.2 H1.5 Z M1.5,8.8 H14.5 V13.5 H1.5 Z" />
+          </Button>
+          <Button Classes="toolbarIcon"
+                  ToolTip.Tip="三窗格版面"
+                  AutomationProperties.Name="三窗格版面"
+                  Command="{Binding ApplyLayoutPresetCommand}"
+                  CommandParameter="{x:Static vm:WorkspaceLayoutMode.ThreePane}">
+            <PathIcon Width="13" Height="13" Data="M1.5,2.5 H7.2 V13.5 H1.5 Z M8.8,2.5 H14.5 V7.2 H8.8 Z M8.8,8.8 H14.5 V13.5 H8.8 Z" />
+          </Button>
+        </StackPanel>
+
+        <Rectangle Width="1" Height="22" Fill="{DynamicResource SmBorderStrong}" Margin="0,2,10,2" />
+
+        <!-- Execution Controls -->
+        <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,10,2" VerticalAlignment="Center">
+          <Button Classes="toolbar"
+                  ToolTip.Tip="啟動全站"
+                  AutomationProperties.Name="Start"
+                  Command="{Binding StartCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Width="11" Height="11" Foreground="{DynamicResource SmStatusRunning}" Data="M4,2 L13,8 L4,14 Z" />
+              <TextBlock Text="Start" />
+            </StackPanel>
+          </Button>
+          <Button Classes="toolbar"
+                  ToolTip.Tip="暫停執行"
+                  AutomationProperties.Name="Pause"
+                  Command="{Binding PauseCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Width="11" Height="11" Foreground="{DynamicResource SmStatusPaused}" Data="M3,2 H6 V14 H3 Z M10,2 H13 V14 H10 Z" />
+              <TextBlock Text="Pause" />
+            </StackPanel>
+          </Button>
+          <Button Classes="toolbar"
+                  ToolTip.Tip="恢復執行"
+                  AutomationProperties.Name="Resume"
+                  Command="{Binding ResumeCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Width="11" Height="11" Foreground="{DynamicResource SmStatusCompleted}" Data="M4,2 L13,8 L4,14 Z" />
+              <TextBlock Text="Resume" />
+            </StackPanel>
+          </Button>
+          <Button Classes="toolbar"
+                  ToolTip.Tip="單步執行 (F10)"
+                  AutomationProperties.Name="Step Once"
+                  Command="{Binding SingleStepCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Width="11" Height="11" Data="M3,2 L10,8 L3,14 Z M11,2 H13.5 V14 H11 Z" />
+              <TextBlock Text="Step" />
+            </StackPanel>
+          </Button>
+          <Button Classes="toolbar"
+                  ToolTip.Tip="重置全站與清除中斷"
+                  AutomationProperties.Name="Reset"
+                  Command="{Binding ResetCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Width="11" Height="11" Data="M12.5,5.5 A5.5,5.5 0 1,0 13,10 H11.2 A3.8,3.8 0 1,1 10.8,6.5 L9,8 H13.5 V3.5 Z" />
+              <TextBlock Text="Reset" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+
+        <!-- Isolated Safety Action -->
+        <Button Classes="estop"
+                Margin="4,2,12,2"
+                ToolTip.Tip="緊急停止所有站別"
+                AutomationProperties.Name="Emergency Stop"
+                Command="{Binding TriggerEStopCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Width="12" Height="12" Foreground="{DynamicResource SmTextOnDanger}" Data="M7.2,1.5 L8.8,1.5 L14.5,12.5 L13.5,14 L2.5,14 L1.5,12.5 Z M7.3,5.5 V9.5 H8.7 V5.5 Z M7.3,10.8 V12.3 H8.7 V10.8 Z" />
+            <TextBlock Text="E-STOP" />
+          </StackPanel>
+        </Button>
+
+        <!-- Telemetry Metric Pills -->
+        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2" VerticalAlignment="Center">
+          <Border Classes="metricPill" ToolTip.Tip="最近一次掃描耗時">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Classes="metricLabel" Text="LAST" />
+              <TextBlock Classes="metricValue" Text="{Binding LastScanTimeText}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="metricPill" ToolTip.Tip="滑動平均掃描耗時">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Classes="metricLabel" Text="AVG" />
+              <TextBlock Classes="metricValue" Text="{Binding AvgScanTimeText}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="metricPill" ToolTip.Tip="歷史最大掃描耗時">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Classes="metricLabel" Text="MAX" />
+              <TextBlock Classes="metricValue" Text="{Binding MaxScanTimeText}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="metricPill" ToolTip.Tip="累計掃描週期數">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Classes="metricLabel" Text="TICKS" />
+              <TextBlock Classes="metricValue" Text="{Binding TickCountText}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="metricPill"
+                  IsVisible="{Binding HasOverruns}"
+                  BorderBrush="{DynamicResource SmStatusPaused}"
+                  ToolTip.Tip="掃描週期超時次數">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Classes="metricLabel" Foreground="{DynamicResource SmStatusPaused}" Text="OVR" />
+              <TextBlock Classes="metricValue" Foreground="{DynamicResource SmStatusPaused}" Text="{Binding OverrunCountText}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="metricPill" ToolTip.Tip="安全中斷鎖存狀態">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Classes="metricLabel" Text="INT" />
+              <TextBlock Classes="metricValue" Text="{Binding ActiveInterruptText}" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </WrapPanel>
     </Border>
 
-    <Grid Grid.Row="1">
+    <!-- ============================ E-Stop Alert Banner ============================ -->
+    <Border Grid.Row="1"
+            Classes="estopBanner"
+            IsVisible="{Binding IsInterruptActive}">
+      <DockPanel LastChildFill="True">
+        <Button DockPanel.Dock="Right"
+                Content="Reset 復歸"
+                Classes="toolbar"
+                Command="{Binding ResetCommand}"
+                AutomationProperties.Name="Reset Interrupt" />
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <PathIcon Width="15" Height="15"
+                    Foreground="{DynamicResource SmBorderDanger}"
+                    Data="M7.2,1.5 L8.8,1.5 L14.5,12.5 L13.5,14 L2.5,14 L1.5,12.5 Z M7.3,5.5 V9.5 H8.7 V5.5 Z M7.3,10.8 V12.3 H8.7 V10.8 Z" />
+          <TextBlock Text="{Binding InterruptBannerMessage}"
+                     Foreground="{DynamicResource SmTextOnDanger}"
+                     FontWeight="SemiBold"
+                     TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Grid Grid.Row="2">
       <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="230" MinWidth="160" />
+        <ColumnDefinition Width="240" MinWidth="170" />
         <ColumnDefinition Width="4" />
         <ColumnDefinition Width="*" MinWidth="320" />
         <ColumnDefinition Width="4" />
-        <ColumnDefinition Width="330" MinWidth="220" />
+        <ColumnDefinition Width="340" MinWidth="240" />
       </Grid.ColumnDefinitions>
 
       <!-- ============================ Sidebar ============================ -->
-      <Border Grid.Column="0" Background="#10151C" Padding="6">
+      <Border Grid.Column="0"
+              Background="{DynamicResource SmSurfacePanel}"
+              BorderBrush="{DynamicResource SmBorderSubtle}"
+              BorderThickness="0,0,1,0"
+              Padding="8">
         <DockPanel LastChildFill="True">
           <ItemsControl DockPanel.Dock="Top"
                         ItemsSource="{Binding TreeItems}"

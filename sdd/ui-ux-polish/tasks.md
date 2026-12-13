@@ -7,7 +7,7 @@
   - 於 `StateMachineTheme.axaml` 建立完整 `ThemeDictionaries`（Dark/Light 語意色彩、等寬字體與常用控制項樣式）。
   - 於 `MachineTreeItemViewModel.cs` 區分 `Running`（綠）與 `Completed`（青藍）並新增 `StateBadgeText`；補上測試。
 
-- [ ] **2. P0 + P1：響應式工具列、帶標籤等寬遙測膠囊、急停警示橫幅與控制命令 `CanExecute`**
+- [x] **2. P0 + P1：響應式工具列、帶標籤等寬遙測膠囊、急停警示橫幅與控制命令 `CanExecute`**
   - 於 `StateMachineWorkspaceViewModel.cs` 補齊 `OverrunCount`、`IsInterruptActive`、`InterruptBannerMessage` 與 6 個控制命令的 `CanExecute`。
   - 翻新 `StateMachineWorkspaceView.axaml` 工具列（`WrapPanel` + 向量 `PathIcon` + `ToolTip` + 等寬膠囊）與全寬急停橫幅，並將 `MainWindow.axaml` 底部列改為 `WrapPanel` 與語意 Token；補上 `WorkspaceViewModelTests` 行為測試。
 
