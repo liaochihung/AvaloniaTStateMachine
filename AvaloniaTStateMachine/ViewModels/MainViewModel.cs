@@ -4,15 +4,22 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
+using StateMachine.Supervisory;
 
 namespace AvaloniaTStateMachine.ViewModels;
 
 public sealed partial class MainViewModel : ViewModelBase
 {
     private static readonly int[] SpeedDwellMs = [700, 350, 80];
+    private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
+
+    private int _shutdownStarted;
 
     public StateMachineWorkspaceViewModel Workspace { get; }
     public PizzaShopSimulation Simulation { get; }
+
+    /// <summary>整機控制權威：所有生命週期指令與模式切換皆經此授權，HMI 不繞過重寫控制規則。</summary>
+    public SupervisoryHost SupervisoryHost { get; }
 
     public IReadOnlyList<string> SpeedLabels { get; } = ["Slow (700ms)", "Normal (350ms)", "Fast (80ms)"];
 
@@ -43,10 +50,35 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private string _stationStateText = "Idle";
 
-    public MainViewModel()
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCommandFeedback))]
+    private string? _lastCommandFeedback;
+
+    [ObservableProperty]
+    private SystemState _systemState;
+
+    [ObservableProperty]
+    private SystemMode _systemMode;
+
+    public bool HasCommandFeedback => LastCommandFeedback is not null;
+
+    /// <summary>供 XAML Design.DataContext 使用；運行時由 App 注入 TimeProvider 的過載。</summary>
+    public MainViewModel() : this(null)
     {
-        Simulation = new PizzaShopSimulation();
+    }
+
+    public MainViewModel(TimeProvider? timeProvider)
+    {
+        Simulation = new PizzaShopSimulation(timeProvider);
+        SupervisoryHost = new SupervisoryHost(
+            Simulation.Coordinator,
+            new SupervisoryOptions
+            {
+                TimeProvider = timeProvider,
+                FaultPolicy = FaultPolicy.AbortOtherStations,
+            });
         Workspace = BuildWorkspace();
+        RefreshTelemetry();
     }
 
     partial void OnMorePizzaChanged(bool value) => Simulation.SetMorePizza(value);
@@ -60,11 +92,100 @@ public sealed partial class MainViewModel : ViewModelBase
             Simulation.SetStepDwellMs(SpeedDwellMs[value]);
     }
 
+    // ------------------------------------------------------------
+    // Supervisory 整機生命週期指令（全走 SupervisoryHost 授權）
+    // ------------------------------------------------------------
+
     [RelayCommand]
-    private void MakeCall()
+    private Task StartAsync() => RunSupervisoryCommandAsync(static host => host.StartAsync());
+
+    [RelayCommand]
+    private Task PauseAsync() => RunSupervisoryCommandAsync(static host => host.PauseAsync());
+
+    [RelayCommand]
+    private Task ResumeAsync() => RunSupervisoryCommandAsync(static host => host.ResumeAsync());
+
+    [RelayCommand]
+    private Task StepOnceAsync() => RunSupervisoryCommandAsync(static host => host.StepOnceAsync());
+
+    [RelayCommand]
+    private Task StopAsync() => RunSupervisoryCommandAsync(static host => host.StopAsync());
+
+    [RelayCommand]
+    private Task ResetAsync() => RunSupervisoryCommandAsync(static host => host.ResetAsync());
+
+    [RelayCommand]
+    private Task TriggerEmergencyStopAsync() =>
+        RunSupervisoryCommandAsync(static host => host.TriggerEmergencyStopAsync("Operator E-STOP"));
+
+    [RelayCommand]
+    private Task SetModeAsync(SystemMode mode) =>
+        RunSupervisoryCommandAsync(host => host.SetModeAsync(mode));
+
+    [RelayCommand]
+    private void ClearFeedback() => LastCommandFeedback = null;
+
+    private async Task RunSupervisoryCommandAsync(Func<SupervisoryHost, Task<CommandResult>> send)
     {
-        Simulation.MakeCall();
-        RefreshTelemetry();
+        CommandResult result;
+        try
+        {
+            result = await send(SupervisoryHost);
+        }
+        catch (Exception ex)
+        {
+            LastCommandFeedback = ex.Message;
+            return;
+        }
+
+        ApplyCommandResult(result);
+    }
+
+    private void ApplyCommandResult(CommandResult result)
+    {
+        if (result.IsAccepted)
+        {
+            LastCommandFeedback = null;
+            RefreshTelemetry();
+        }
+        else
+        {
+            LastCommandFeedback = result.Message ?? result.RejectionCode ?? "Command was rejected.";
+        }
+    }
+
+    /// <summary>
+    /// 來電互鎖：Standby 時先經 SupervisoryHost 核准啟動（被拒則寫入回饋且不入隊），
+    /// 僅於 Running 時將 MakeCall 命令入隊；不直接呼叫 Coordinator.StartAll()。
+    /// </summary>
+    [RelayCommand]
+    private async Task MakeCallAsync()
+    {
+        try
+        {
+            if (SystemState == SystemState.Standby)
+            {
+                var start = await SupervisoryHost.StartAsync();
+                if (!start.IsAccepted)
+                {
+                    LastCommandFeedback = start.Message ?? start.RejectionCode ?? "Start was rejected.";
+                    return;
+                }
+
+                RefreshTelemetry();
+            }
+
+            if (SystemState == SystemState.Running)
+            {
+                Simulation.EnqueueCall();
+                LastCommandFeedback = null;
+                RefreshTelemetry();
+            }
+        }
+        catch (Exception ex)
+        {
+            LastCommandFeedback = ex.Message;
+        }
     }
 
     public void StartScanLoop()
@@ -75,6 +196,10 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void RefreshTelemetry()
     {
+        var supervisory = SupervisoryHost.CurrentSnapshot;
+        SystemState = supervisory.State;
+        SystemMode = supervisory.Mode;
+
         var telemetry = Simulation.CurrentTelemetry;
         OrdersSaved = telemetry.OrdersSaved;
         PizzasBaked = telemetry.PizzasBaked;
@@ -87,13 +212,38 @@ public sealed partial class MainViewModel : ViewModelBase
             : $"PizzaOrder: {Simulation.PizzaOrder.State} | Kitchen: {Simulation.KitchenStation.State}";
     }
 
-    public void Shutdown()
+    /// <summary>
+    /// 冪等安全關閉：先停用 Scan 迴圈，再以有限逾時釋放 SupervisoryHost（非 UI 同步等待），
+    /// 最後釋放 Simulation 與 Workspace。重複呼叫為 no-op。
+    /// </summary>
+    public async ValueTask ShutdownAsync()
     {
+        if (Interlocked.Exchange(ref _shutdownStarted, 1) != 0)
+            return;
+
         Simulation.RequestShutdown();
         Simulation.Coordinator.StopLoop();
+
+        try
+        {
+            await SupervisoryHost.DisposeAsync().AsTask()
+                .WaitAsync(ShutdownTimeout)
+                .ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // 有限逾時：Actor 系統未在期限內關閉時不無限阻塞，繼續釋放剩餘資源。
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
         Simulation.Dispose();
         Workspace.Dispose();
     }
+
+    /// <summary>供 MainWindow.Closed 呼叫的同步包裝；內部已於非 UI 同步內容等待，不死鎖 UI 執行緒。</summary>
+    public void Shutdown() => ShutdownAsync().AsTask().GetAwaiter().GetResult();
 
     private StateMachineWorkspaceViewModel BuildWorkspace()
     {
@@ -115,6 +265,7 @@ public sealed partial class MainViewModel : ViewModelBase
         workspace.Panes[1].OpenTab(addressDoc);
         workspace.Panes[2].OpenTab(kitchenDoc);
         workspace.ActiveDocument = pizzaDoc;
+        workspace.IsReadOnlyMonitor = true;
         workspace.EditorMode = EditorMode.Monitor;
         workspace.AttachCoordinator(Simulation.Coordinator);
         return workspace;

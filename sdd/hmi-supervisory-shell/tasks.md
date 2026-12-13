@@ -5,7 +5,7 @@
   - 於 `StateMachineWorkspaceView.axaml` 在 `IsReadOnlyMonitor == true` 時隱藏 Monitor/Design 切換列與直連 `ScanCoordinator` 的執行/E-Stop 按鈕（保留版面預設、Scan 遙測與中斷橫幅）。
   - 補齊 `WorkspaceViewModelTests` 與 `WorkspaceViewSmokeTests` 行為測試。
 
-- [ ] **2. `AvaloniaTStateMachine` 接入 `SupervisoryHost` 與整機生命週期控制**
+- [x] **2. `AvaloniaTStateMachine` 接入 `SupervisoryHost` 與整機生命週期控制**
   - 於 `AvaloniaTStateMachine.csproj` 加入 `StateMachine.Supervisory` 專案參考（維持 `StateMachine.Avalonia` 零依賴 `StateMachine.Supervisory`）。
   - 新增 `PizzaShopSimulation.EnqueueCall()`，並於 `MainViewModel` 封裝 `SupervisoryHost` 管理 `Start` / `Pause` / `Resume` / `StepOnce` / `Stop` / `Reset` / `TriggerEmergencyStop` / `SetMode`、`MakeCall` 互鎖與 `ShutdownAsync()` / `Shutdown()` 安全關閉。
   - 補齊整機模式切換、生命週期指令、拒絕回饋與 `MakeCall` 互鎖的行為測試。

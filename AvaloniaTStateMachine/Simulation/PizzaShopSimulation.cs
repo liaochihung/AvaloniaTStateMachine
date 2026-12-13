@@ -72,6 +72,16 @@ public sealed class PizzaShopSimulation : IDisposable
         PublishTelemetry();
     }
 
+    /// <summary>
+    /// 僅將 MakeCall 命令入隊，不呼叫 Coordinator.StartAll()。
+    /// 整機啟動權責屬於 SupervisoryHost；本方法供已授權啟動後的 HMI 路徑使用。
+    /// </summary>
+    public void EnqueueCall()
+    {
+        _commands.Enqueue(new ShopCommand.MakeCall());
+        PublishTelemetry();
+    }
+
     public void SetMorePizza(bool value) => _commands.Enqueue(new ShopCommand.SetMorePizza(value));
 
     public void SetAddressValid(bool value) => _commands.Enqueue(new ShopCommand.SetAddressValid(value));
