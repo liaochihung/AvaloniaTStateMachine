@@ -28,7 +28,7 @@
   - 將 `StateMachineWorkspaceView` 的 Inspector 屬性編輯改走 `GraphDocumentViewModel` 受控編輯路徑（含同值不入棧、即時 `RefreshDiagnostics()`、修改 `SubMachineRef` 時連動更新 `StateMachineWorkspaceViewModel` 左側 Tree）。
   - 為畫布節點拖曳補上起始／結束合併單筆 Undo 紀錄（確保無多餘 Undo 項目並可 Undo/Redo 還原位置）。
 
-- [ ] **7. `StateMachine.Avalonia`：靜態筆刷與 30fps 快照查表共用／`RecentTransitions` 增量更新**
+- [x] **7. `StateMachine.Avalonia`：靜態筆刷與 30fps 快照查表共用／`RecentTransitions` 增量更新**
   - 將 `NodeViewModel` 的 13 個 `ImmutableSolidColorBrush` 欄位改為 `static readonly` 共享實例。
   - 在 `RuntimeSnapshotPoller` 與 `StateMachineWorkspaceViewModel` 之間共用單次建立的快照字典，並讓 `UpdateRecentTransitions` 偵測變化才增量更新，避免 30fps 全量重建集合；確保 `NodifyLeakScanner` 通過。
 

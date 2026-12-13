@@ -14,6 +14,9 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     private ScanCoordinator? _coordinator;
     private RuntimeSnapshotPoller? _poller;
     private SystemRuntimeSnapshot? _lastSystem;
+    private readonly Dictionary<string, MachineRuntimeSnapshot> _fallbackSnapshotIndex = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, MachineRuntimeSnapshot>? _lastSnapshotIndex;
+    private string? _lastTransitionDocumentName;
     private IRootDock _dockLayout;
     private readonly Dictionary<IDocumentDock, WorkspacePaneViewModel> _paneCache = new();
     private bool _suppressLayoutModeChange;
@@ -555,8 +558,14 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         foreach (var root in Tree)
             FlattenWithDepth(root, 0);
 
-        if (_lastSystem is { } system)
-            UpdateTreeStates(system);
+        if (_lastSnapshotIndex is { } index)
+            UpdateTreeStates(index);
+        else if (_lastSystem is { } system)
+        {
+            _fallbackSnapshotIndex.Clear();
+            RuntimeSnapshotPoller.CollectSnapshots(system, _fallbackSnapshotIndex);
+            UpdateTreeStates(_fallbackSnapshotIndex);
+        }
     }
 
     private static bool CreatesCycle(
@@ -605,7 +614,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     {
         if (_poller is not null)
         {
-            _poller.SystemSnapshotAvailable -= OnSystemSnapshotAvailable;
+            _poller.SystemSnapshotIndexed -= OnSystemSnapshotIndexed;
             _poller.Dispose();
             _poller = null;
         }
@@ -615,7 +624,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
             return;
 
         _poller = new RuntimeSnapshotPoller(coordinator, Documents);
-        _poller.SystemSnapshotAvailable += OnSystemSnapshotAvailable;
+        _poller.SystemSnapshotIndexed += OnSystemSnapshotIndexed;
         _poller.Start();
     }
 
@@ -624,26 +633,29 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         ArgumentNullException.ThrowIfNull(system);
         _lastSystem = system;
 
+        IReadOnlyDictionary<string, MachineRuntimeSnapshot> byName;
         if (_poller is not null)
         {
-            _poller.ApplySystemSnapshot(system);
+            byName = _poller.ApplySystemSnapshotAndIndex(system);
         }
         else
         {
-            var byName = new Dictionary<string, MachineRuntimeSnapshot>(StringComparer.Ordinal);
-            RuntimeSnapshotPoller.CollectSnapshots(system, byName);
+            _fallbackSnapshotIndex.Clear();
+            RuntimeSnapshotPoller.CollectSnapshots(system, _fallbackSnapshotIndex);
             foreach (var document in Documents)
             {
-                if (byName.TryGetValue(document.Name, out var snapshot))
+                if (_fallbackSnapshotIndex.TryGetValue(document.Name, out var snapshot))
                     document.ApplySnapshot(snapshot);
                 else
                     document.ClearRuntimeHighlight();
             }
+            byName = _fallbackSnapshotIndex;
         }
 
+        _lastSnapshotIndex = byName;
         UpdateTelemetry(system);
-        UpdateTreeStates(system);
-        UpdateRecentTransitions();
+        UpdateTreeStates(byName);
+        UpdateRecentTransitions(byName);
     }
 
     [RelayCommand]
@@ -684,12 +696,15 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
             ApplySystemSnapshot(system);
     }
 
-    private void OnSystemSnapshotAvailable(SystemRuntimeSnapshot system)
+    private void OnSystemSnapshotIndexed(
+        SystemRuntimeSnapshot system,
+        IReadOnlyDictionary<string, MachineRuntimeSnapshot> byName)
     {
         _lastSystem = system;
+        _lastSnapshotIndex = byName;
         UpdateTelemetry(system);
-        UpdateTreeStates(system);
-        UpdateRecentTransitions();
+        UpdateTreeStates(byName);
+        UpdateRecentTransitions(byName);
     }
 
     private void UpdateTelemetry(SystemRuntimeSnapshot system)
@@ -701,11 +716,8 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         ActiveInterrupt = system.ActiveInterrupt;
     }
 
-    private void UpdateTreeStates(SystemRuntimeSnapshot system)
+    private void UpdateTreeStates(IReadOnlyDictionary<string, MachineRuntimeSnapshot> byName)
     {
-        var byName = new Dictionary<string, MachineRuntimeSnapshot>(StringComparer.Ordinal);
-        RuntimeSnapshotPoller.CollectSnapshots(system, byName);
-
         foreach (var item in FlattenTree(Tree))
         {
             if (item.Document is null)
@@ -734,18 +746,54 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
     private void UpdateRecentTransitions()
     {
-        RecentTransitions.Clear();
-        var name = ActiveDocument?.Name;
-        if (name is null || _lastSystem is null)
-            return;
-
-        var byName = new Dictionary<string, MachineRuntimeSnapshot>(StringComparer.Ordinal);
-        RuntimeSnapshotPoller.CollectSnapshots(_lastSystem, byName);
-        if (byName.TryGetValue(name, out var snapshot))
+        if (_lastSnapshotIndex is { } index)
         {
-            foreach (var record in snapshot.History)
-                RecentTransitions.Add(record);
+            UpdateRecentTransitions(index);
+            return;
         }
+
+        _lastTransitionDocumentName = ActiveDocument?.Name;
+        if (RecentTransitions.Count > 0)
+            RecentTransitions.Clear();
+    }
+
+    private void UpdateRecentTransitions(IReadOnlyDictionary<string, MachineRuntimeSnapshot> byName)
+    {
+        var name = ActiveDocument?.Name;
+        if (name is null || !byName.TryGetValue(name, out var snapshot) || snapshot.History.Count == 0)
+        {
+            _lastTransitionDocumentName = name;
+            if (RecentTransitions.Count > 0)
+                RecentTransitions.Clear();
+            return;
+        }
+
+        var history = snapshot.History;
+        var sameDocument = string.Equals(_lastTransitionDocumentName, name, StringComparison.Ordinal);
+        _lastTransitionDocumentName = name;
+
+        if (sameDocument
+            && RecentTransitions.Count == history.Count
+            && RecentTransitions[0] == history[0]
+            && RecentTransitions[^1] == history[^1])
+        {
+            return;
+        }
+
+        if (sameDocument
+            && history.Count > RecentTransitions.Count
+            && (RecentTransitions.Count == 0
+                || (RecentTransitions[0] == history[0]
+                    && RecentTransitions[^1] == history[RecentTransitions.Count - 1])))
+        {
+            for (var i = RecentTransitions.Count; i < history.Count; i++)
+                RecentTransitions.Add(history[i]);
+            return;
+        }
+
+        RecentTransitions.Clear();
+        for (var i = 0; i < history.Count; i++)
+            RecentTransitions.Add(history[i]);
     }
 
     // ------------------------------------------------------------

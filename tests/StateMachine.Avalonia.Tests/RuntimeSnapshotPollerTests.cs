@@ -133,6 +133,17 @@ public class RuntimeHighlightTests
         var go = document.Nodes.Single(n => n.Id == "Go");
         Assert.False(go.OutputPorts.Single().ShowNameLabel);
     }
+
+    [Fact]
+    public void NodeViewModel_SharesStaticBrushesAcrossInstances()
+    {
+        var a = new NodeViewModel { Id = "A", Kind = NodeKind.Step, IsActive = true };
+        var b = new NodeViewModel { Id = "B", Kind = NodeKind.Step, IsActive = true };
+
+        Assert.Same(a.NodeBackground, b.NodeBackground);
+        Assert.Same(a.NodeBorderBrush, b.NodeBorderBrush);
+        Assert.Same(a.HighlightBrush, b.HighlightBrush);
+    }
 }
 
 internal sealed class ChildResolver(StateMachineDefinition child) : ISubMachineResolver
