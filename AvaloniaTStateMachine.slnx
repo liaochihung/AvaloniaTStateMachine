@@ -3,6 +3,8 @@
   <Project Path="src/StateMachine.Core/StateMachine.Core.csproj" />
   <Project Path="src/StateMachine.Generators/StateMachine.Generators.csproj" />
   <Project Path="src/StateMachine.Avalonia/StateMachine.Avalonia.csproj" />
+  <Project Path="src/StateMachine.Supervisory/StateMachine.Supervisory.csproj" />
   <Project Path="tests/StateMachine.Core.Tests/StateMachine.Core.Tests.csproj" />
   <Project Path="tests/StateMachine.Avalonia.Tests/StateMachine.Avalonia.Tests.csproj" />
+  <Project Path="tests/StateMachine.Supervisory.Tests/StateMachine.Supervisory.Tests.csproj" />
 </Solution>
