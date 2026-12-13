@@ -1,6 +1,9 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Data.Converters;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using StateMachine.Core;
 
 namespace StateMachine.Avalonia.Converters;
 
@@ -31,4 +34,25 @@ public sealed class NullableIntConverter : IValueConverter
         }
         return AvaloniaProperty.UnsetValue;
     }
+}
+
+public sealed class DiagnosticSeverityToBrushConverter : IValueConverter
+{
+    private static readonly IBrush ErrorBrush = new ImmutableSolidColorBrush(Color.Parse("#EF4444"));
+    private static readonly IBrush WarningBrush = new ImmutableSolidColorBrush(Color.Parse("#F59E0B"));
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is GraphDiagnosticSeverity.Warning ? WarningBrush : ErrorBrush;
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        AvaloniaProperty.UnsetValue;
+}
+
+public sealed class DiagnosticSeverityToBadgeConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        value is GraphDiagnosticSeverity.Warning ? "WARN" : "ERR";
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        AvaloniaProperty.UnsetValue;
 }

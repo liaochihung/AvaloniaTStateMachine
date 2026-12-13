@@ -884,6 +884,13 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     [RelayCommand]
     private void OpenTreeItemToSide(MachineTreeItemViewModel? item) => OpenDocumentToSide(item?.Name);
 
+    [RelayCommand]
+    private void SelectDiagnostic(GraphDiagnostic? diagnostic)
+    {
+        if (diagnostic?.NodeId is { } nodeId)
+            ActiveDocument?.SelectNodeById(nodeId);
+    }
+
     public void Dispose()
     {
         if (_disposed)

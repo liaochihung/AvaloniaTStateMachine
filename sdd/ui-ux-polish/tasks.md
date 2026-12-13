@@ -11,7 +11,7 @@
   - 於 `StateMachineWorkspaceViewModel.cs` 補齊 `OverrunCount`、`IsInterruptActive`、`InterruptBannerMessage` 與 6 個控制命令的 `CanExecute`。
   - 翻新 `StateMachineWorkspaceView.axaml` 工具列（`WrapPanel` + 向量 `PathIcon` + `ToolTip` + 等寬膠囊）與全寬急停橫幅，並將 `MainWindow.axaml` 底部列改為 `WrapPanel` 與語意 Token；補上 `WorkspaceViewModelTests` 行為測試。
 
-- [ ] **3. P1：非顏色依賴畫布／樹狀狀態徽章與可點擊分級診斷**
+- [x] **3. P1：非顏色依賴畫布／樹狀狀態徽章與可點擊分級診斷**
   - 於 `NodeViewModel.cs` 與 `StateMachineCanvas.axaml` 補上節點狀態文字徽章；於 `StateMachineWorkspaceView.axaml` 樹狀列顯示狀態膠囊並簡化動作按鈕。
   - 新增診斷嚴重度轉換器（`ERR` / `WARN`）與 `SelectDiagnosticCommand`（點擊診斷直接選取目標節點）；補上對應測試。
 

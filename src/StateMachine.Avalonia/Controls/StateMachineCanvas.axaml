@@ -93,6 +93,22 @@
                        Margin="4,0,4,5"
                        IsVisible="{Binding IsStop}" />
 
+            <Border Background="#CC020617"
+                    BorderBrush="{Binding HighlightBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="5,1"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top"
+                    Margin="4"
+                    IsHitTestVisible="False"
+                    IsVisible="{Binding HasRuntimeStatusBadge}">
+              <TextBlock Text="{Binding RuntimeStatusBadge}"
+                         Foreground="{Binding HighlightBrush}"
+                         FontSize="9"
+                         FontWeight="Bold" />
+            </Border>
+
             <Border Background="#A79BEC"
                     CornerRadius="8"
                     Padding="6,2"

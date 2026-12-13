@@ -358,6 +358,16 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         return false;
     }
 
+    public bool SelectNodeById(string? nodeId)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId) || FindNode(nodeId) is not { } node)
+            return false;
+
+        SelectedTransition = null;
+        SelectedNode = node;
+        return true;
+    }
+
     public void Undo()
     {
         if (_undoStack.Count == 0)

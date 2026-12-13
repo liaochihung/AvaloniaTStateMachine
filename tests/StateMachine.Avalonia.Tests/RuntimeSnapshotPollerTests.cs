@@ -168,6 +168,27 @@ public class RuntimeHighlightTests
         item.RunState = MachineRunState.Idle;
         Assert.Equal("IDLE", item.StateBadgeText);
     }
+
+    [Fact]
+    public void NodeViewModel_ExposesNonColorRuntimeStatusBadge()
+    {
+        var node = new NodeViewModel { Id = "Work", Kind = NodeKind.Step };
+        Assert.False(node.HasRuntimeStatusBadge);
+        Assert.Null(node.RuntimeStatusBadge);
+
+        node.IsActive = true;
+        Assert.True(node.HasRuntimeStatusBadge);
+        Assert.Equal("ACTIVE", node.RuntimeStatusBadge);
+
+        node.IsPaused = true;
+        Assert.Equal("PAUSED", node.RuntimeStatusBadge);
+
+        node.IsFaulted = true;
+        Assert.Equal("FAULT", node.RuntimeStatusBadge);
+
+        node.IsAborted = true;
+        Assert.Equal("ABORT", node.RuntimeStatusBadge);
+    }
 }
 
 internal sealed class ChildResolver(StateMachineDefinition child) : ISubMachineResolver

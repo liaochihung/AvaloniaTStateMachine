@@ -16,24 +16,52 @@
   <UserControl.Resources>
     <conv:EnumToBoolConverter x:Key="EnumToBool" />
     <conv:NullableIntConverter x:Key="NullableInt" />
+    <conv:DiagnosticSeverityToBrushConverter x:Key="SeverityToBrush" />
+    <conv:DiagnosticSeverityToBadgeConverter x:Key="SeverityToBadge" />
 
     <DataTemplate x:Key="TreeNodeTemplate" DataType="{x:Type vm:MachineTreeItemViewModel}">
-      <StackPanel Orientation="Horizontal" Spacing="6" Margin="{Binding Indent}">
-        <Ellipse Width="10" Height="10"
-                 Fill="{Binding StateBrush}"
-                 VerticalAlignment="Center" />
-        <TextBlock Text="{Binding Name}"
-                   Foreground="#D7E3F0"
-                   VerticalAlignment="Center" />
-        <Button Content="開啟"
-                Padding="6,0"
+      <Grid ColumnDefinitions="*,Auto" Margin="{Binding Indent}">
+        <Button Grid.Column="0"
+                Classes="treeRow"
+                ToolTip.Tip="{Binding StateText}"
+                AutomationProperties.Name="{Binding Name}"
                 Command="{Binding #WorkspaceRoot.DataContext.OpenTreeItemCommand}"
-                CommandParameter="{Binding}" />
-        <Button Content="並排"
-                Padding="6,0"
+                CommandParameter="{Binding}">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+            <Ellipse Grid.Column="0"
+                     Width="9" Height="9"
+                     Fill="{Binding StateBrush}"
+                     VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1"
+                       Text="{Binding Name}"
+                       Foreground="{DynamicResource SmTextPrimary}"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" />
+            <Border Grid.Column="2"
+                    Background="{DynamicResource SmSurfaceElevated}"
+                    BorderBrush="{Binding StateBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="4,1"
+                    VerticalAlignment="Center">
+              <TextBlock Text="{Binding StateBadgeText}"
+                         Foreground="{Binding StateBrush}"
+                         FontFamily="{StaticResource SmMonoFontFamily}"
+                         FontSize="9"
+                         FontWeight="Bold" />
+            </Border>
+          </Grid>
+        </Button>
+        <Button Grid.Column="1"
+                Classes="toolbarIcon"
+                Margin="4,0,0,0"
+                ToolTip.Tip="於並排窗格開啟"
+                AutomationProperties.Name="於並排窗格開啟"
                 Command="{Binding #WorkspaceRoot.DataContext.OpenTreeItemToSideCommand}"
-                CommandParameter="{Binding}" />
-      </StackPanel>
+                CommandParameter="{Binding}">
+          <PathIcon Width="12" Height="12" Data="M1.5,2.5 H7.2 V13.5 H1.5 Z M8.8,2.5 H14.5 V13.5 H8.8 Z" />
+        </Button>
+      </Grid>
     </DataTemplate>
 
     <DataTemplate x:Key="NodeOptionTemplate" DataType="{x:Type vm:NodeViewModel}">
@@ -321,15 +349,42 @@
               </StackPanel>
               <Button Content="儲存 .sm.json" Click="OnSaveJsonClick" HorizontalAlignment="Stretch" />
 
-              <Rectangle Height="1" Fill="#2A3442" />
-              <TextBlock Text="即時診斷" Foreground="#8FA3B8" FontWeight="Bold" />
+              <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" />
+              <TextBlock Text="即時診斷" Foreground="{DynamicResource SmTextSecondary}" FontWeight="Bold" />
               <ItemsControl ItemsSource="{Binding ActiveDocument.Diagnostics}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate DataType="{x:Type core:GraphDiagnostic}">
-                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,1">
-                      <TextBlock Text="{Binding Issue}" Foreground="#E8B84B" FontSize="11" />
-                      <TextBlock Text="{Binding Message}" Foreground="#D7E3F0" FontSize="11" TextWrapping="Wrap" />
-                    </StackPanel>
+                    <Button Classes="diagRow"
+                            ToolTip.Tip="點擊跳轉至對應節點"
+                            AutomationProperties.Name="{Binding Message}"
+                            Command="{Binding #WorkspaceRoot.DataContext.SelectDiagnosticCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                        <Border Grid.Column="0"
+                                Background="{DynamicResource SmSurfacePanel}"
+                                BorderBrush="{Binding Severity, Converter={StaticResource SeverityToBrush}}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="5,1"
+                                VerticalAlignment="Top">
+                          <TextBlock Text="{Binding Severity, Converter={StaticResource SeverityToBadge}}"
+                                     Foreground="{Binding Severity, Converter={StaticResource SeverityToBrush}}"
+                                     FontFamily="{StaticResource SmMonoFontFamily}"
+                                     FontSize="10"
+                                     FontWeight="Bold" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Spacing="2">
+                          <TextBlock Text="{Binding Issue}"
+                                     Foreground="{Binding Severity, Converter={StaticResource SeverityToBrush}}"
+                                     FontSize="11"
+                                     FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding Message}"
+                                     Foreground="{DynamicResource SmTextPrimary}"
+                                     FontSize="11"
+                                     TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Grid>
+                    </Button>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>

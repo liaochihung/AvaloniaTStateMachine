@@ -493,6 +493,23 @@ public class WorkspaceViewModelTests
         Assert.Equal("3", workspace.OverrunCountText);
     }
 
+    [Fact]
+    public void SelectDiagnosticCommand_SelectsReferencedNode_AndIgnoresMissingNode()
+    {
+        var document = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateWorkspace(document);
+        workspace.OpenDocument("FlowA");
+        Assert.Null(document.SelectedNode);
+
+        workspace.SelectDiagnosticCommand.Execute(new GraphDiagnostic(
+            GraphIssue.DeadEndNode, "Dead end", NodeId: "work", Severity: GraphDiagnosticSeverity.Warning));
+        Assert.Equal("work", document.SelectedNode?.Id);
+
+        workspace.SelectDiagnosticCommand.Execute(new GraphDiagnostic(
+            GraphIssue.MissingStart, "Global", NodeId: null));
+        Assert.Equal("work", document.SelectedNode?.Id);
+    }
+
     private static MachineTreeItemViewModel TreeItem(StateMachineWorkspaceViewModel workspace, string name) =>
         workspace.TreeItems.Single(i => i.Name == name);
 
