@@ -104,4 +104,88 @@ public sealed class ControlPlaneBridgeTests
         Assert.NotNull(host.CurrentSnapshot.ControlSnapshot);
         Assert.Equal(2, host.CurrentSnapshot.ControlSnapshot!.TickCount);
     }
+
+    [Fact]
+    public async Task TelemetryFlood_DoesNotDropSafetyOrStationFaultControlEvents()
+    {
+        using var coordinator = new ScanCoordinator();
+        var station = new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("work", onTick: _ => StepOutcome.Fault("FAULT_1", "boom"))
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop")
+            .BuildInstance();
+        coordinator.AddStation(station);
+
+        await using var host = new SupervisoryHost(
+            coordinator,
+            new SupervisoryOptions { EventChannelCapacity = 4 });
+
+        Assert.True((await host.StartAsync()).IsAccepted);
+        coordinator.ExecuteSingleCycle();
+
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 5000; i++)
+            host.TryPublishEvent(new SupervisoryEvent.CustomTelemetryEvent("Sensor", "Flood", i, now));
+
+        await host.FlushEventsAsync();
+
+        Assert.True(host.CurrentSnapshot.DroppedEventCount > 0);
+        Assert.Equal(SystemState.Faulted, host.CurrentSnapshot.State);
+        Assert.Single(host.CurrentSnapshot.ActiveAlarms);
+    }
+
+    [Fact]
+    public async Task AllCompleted_IsEdgeTriggered_WithoutFloodingIdleCycles()
+    {
+        using var coordinator = new ScanCoordinator();
+        var station = new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("work", onTick: _ => StepOutcome.Next)
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop")
+            .BuildInstance();
+        coordinator.AddStation(station);
+
+        await using var host = new SupervisoryHost(
+            coordinator,
+            new SupervisoryOptions { EventChannelCapacity = 2 });
+
+        var stateChanges = 0;
+        using var sub = host.Subscribe(evt =>
+        {
+            if (evt is SupervisoryEvent.SystemStateChanged)
+                Interlocked.Increment(ref stateChanges);
+        });
+
+        Assert.True((await host.StartAsync()).IsAccepted);
+        coordinator.ExecuteSingleCycle();
+        await host.FlushEventsAsync();
+        Assert.Equal(SystemState.Completed, host.CurrentSnapshot.State);
+        var countAtCompletion = Volatile.Read(ref stateChanges);
+
+        for (var i = 0; i < 20; i++)
+            coordinator.ExecuteSingleCycle();
+
+        await host.FlushEventsAsync();
+        Assert.Equal(countAtCompletion, Volatile.Read(ref stateChanges));
+        Assert.Equal(0, host.CurrentSnapshot.DroppedEventCount);
+    }
+
+    [Fact]
+    public async Task FlushEventsAsync_SupportsCancellationWithoutLeakingCompletedBarrier()
+    {
+        using var coordinator = new ScanCoordinator();
+        await using var host = new SupervisoryHost(coordinator);
+        using var longLivedCts = new CancellationTokenSource();
+
+        for (var i = 0; i < 50; i++)
+            await host.FlushEventsAsync(longLivedCts.Token);
+
+        using var canceledCts = new CancellationTokenSource();
+        canceledCts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => host.FlushEventsAsync(canceledCts.Token));
+    }
 }

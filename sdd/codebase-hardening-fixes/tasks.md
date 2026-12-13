@@ -6,7 +6,7 @@
   - 對齊 `StateMachine.Generators.csproj`（及相關測試專案）的 `Microsoft.CodeAnalysis.CSharp` 版本與 `.NET 10.0.110 SDK` 內建編譯器相容，解決 `AvaloniaTStateMachine` 建置失敗的 `CS9057` / `CS0246`。
   - 確認全方案可於 `.NET 10 SDK` 下零警告建置並執行所有測試專案。
 
-- [ ] **2. `StateMachine.Supervisory`：雙通道隔離（控制事件 vs 遙測）、`AllCompleted` 邊緣觸發與修復 `FlushEventsAsync` 註冊洩漏**
+- [x] **2. `StateMachine.Supervisory`：雙通道隔離（控制事件 vs 遙測）、`AllCompleted` 邊緣觸發與修復 `FlushEventsAsync` 註冊洩漏**
   - 將 `ControlPlaneBridge` 拆分為無背壓遺失的控制事件通道與維持 `DropOldest` + `DroppedEventCount` 的遙測通道，確保高頻遙測滿載時 `SafetyAborted` 與站別 `Faulted`/`Completed` 仍必達 Actor。
   - 將 `HandleAfterScan` 的 `AllCompleted` 通知改為邊緣觸發，並於 `ResetObservedStates()` 重設旗標，消除全站完成後每週期洗版。
   - 在 `FlushEventsAsync` 釋放 `CancellationTokenRegistration`，消除長生命週期 Token 洩漏並補上行為測試。

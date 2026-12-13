@@ -11,11 +11,13 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
     private readonly FaultPolicy _faultPolicy;
     private readonly TimeProvider _timeProvider;
     private readonly Action<object> _sendToSupervisor;
-    private readonly Channel<BridgeEnvelope> _channel;
+    private readonly Channel<BridgeEnvelope> _controlChannel;
+    private readonly Channel<SupervisoryEvent> _telemetryChannel;
     private readonly ConcurrentQueue<Action> _downlinkActions = new();
     private readonly Dictionary<StateMachineInstance, ObservedStationState> _lastStates = new();
     private readonly object _stationCacheGate = new();
     private readonly Task _pumpTask;
+    private bool _wasAllCompleted;
 
     private readonly Action? _previousOnBeforeScan;
     private readonly Action? _previousOnAfterScan;
@@ -43,14 +45,21 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
                 _lastStates[station] = new(station.State, station.FaultCode, station.FaultMessage);
         }
 
-        _channel = Channel.CreateBounded<BridgeEnvelope>(
+        _controlChannel = Channel.CreateUnbounded<BridgeEnvelope>(
+            new UnboundedChannelOptions
+            {
+                SingleReader = true,
+                SingleWriter = false,
+            });
+
+        _telemetryChannel = Channel.CreateBounded<SupervisoryEvent>(
             new BoundedChannelOptions(channelCapacity)
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
                 SingleReader = true,
                 SingleWriter = false,
             },
-            HandleDroppedItem);
+            _ => Interlocked.Increment(ref _droppedEventCount));
 
         _previousOnBeforeScan = coordinator.OnBeforeScan;
         _previousOnAfterScan = coordinator.OnAfterScan;
@@ -74,11 +83,14 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
         if (Volatile.Read(ref _disposed) != 0)
             return false;
 
-        return _channel.Writer.TryWrite(new BridgeEnvelope.UserEvent(evt));
+        return _telemetryChannel.Writer.TryWrite(evt);
     }
 
     public Task FlushEventsAsync(CancellationToken ct)
     {
+        if (ct.IsCancellationRequested)
+            return Task.FromCanceled(ct);
+
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -86,29 +98,29 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
             return tcs.Task;
         }
 
-        if (!_channel.Writer.TryWrite(new BridgeEnvelope.FlushBarrier(tcs)))
-        {
+        if (!_controlChannel.Writer.TryWrite(new BridgeEnvelope.FlushBarrier(tcs)))
             _sendToSupervisor(new FlushBarrierMsg(tcs));
-            return tcs.Task;
-        }
 
-        if (ct.CanBeCanceled)
-        {
-            ct.Register(
-                static state => ((TaskCompletionSource)state!).TrySetCanceled(),
-                tcs);
-        }
-
-        return tcs.Task;
+        return ct.CanBeCanceled ? AwaitWithCancellationAsync(tcs, ct) : tcs.Task;
     }
 
-    public void ResetObservedStates()
+    public void ResetObservedStates() => SyncObservedStates();
+
+    public void SyncObservedStates()
     {
+        var stations = _coordinator.Stations;
+        var allCompleted = stations.Count > 0;
         lock (_stationCacheGate)
         {
             _lastStates.Clear();
-            foreach (var station in _coordinator.Stations)
+            foreach (var station in stations)
+            {
+                if (station.State != MachineRunState.Completed)
+                    allCompleted = false;
                 _lastStates[station] = new(station.State, station.FaultCode, station.FaultMessage);
+            }
+
+            _wasAllCompleted = allCompleted;
         }
     }
 
@@ -143,7 +155,8 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
         _coordinator.OnSafetyAbort = _previousOnSafetyAbort;
         _coordinator.OnReset = _previousOnReset;
 
-        _channel.Writer.TryComplete();
+        _controlChannel.Writer.TryComplete();
+        _telemetryChannel.Writer.TryComplete();
         await _pumpTask.ConfigureAwait(false);
     }
 
@@ -164,6 +177,7 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
         var allCompleted = stations.Count > 0;
         var now = _timeProvider.GetUtcNow();
 
+        var newlyAllCompleted = false;
         lock (_stationCacheGate)
         {
             for (var i = 0; i < stations.Count; i++)
@@ -200,16 +214,19 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
                         now));
                 }
             }
+
+            newlyAllCompleted = allCompleted && !_wasAllCompleted;
+            _wasAllCompleted = allCompleted;
         }
 
-        if (transitions is not null || allCompleted)
-            _channel.Writer.TryWrite(new BridgeEnvelope.ControlCycleObserved(transitions ?? [], allCompleted));
+        if (transitions is not null || newlyAllCompleted)
+            _controlChannel.Writer.TryWrite(new BridgeEnvelope.ControlCycleObserved(transitions ?? [], allCompleted));
     }
 
     private void HandleSafetyAbort(InterruptSignal signal)
     {
         _previousOnSafetyAbort?.Invoke(signal);
-        _channel.Writer.TryWrite(new BridgeEnvelope.SafetyAborted(signal, _timeProvider.GetUtcNow()));
+        _controlChannel.Writer.TryWrite(new BridgeEnvelope.SafetyAborted(signal, _timeProvider.GetUtcNow()));
     }
 
     private void HandleReset()
@@ -218,40 +235,117 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
         ResetObservedStates();
     }
 
-    private void HandleDroppedItem(BridgeEnvelope dropped)
+    private static async Task AwaitWithCancellationAsync(TaskCompletionSource tcs, CancellationToken ct)
     {
-        if (dropped is BridgeEnvelope.FlushBarrier barrier)
-        {
-            _sendToSupervisor(new FlushBarrierMsg(barrier.Completion));
-            return;
-        }
-
-        Interlocked.Increment(ref _droppedEventCount);
+        using var reg = ct.Register(
+            static (state, token) => ((TaskCompletionSource)state!).TrySetCanceled(token),
+            tcs);
+        await tcs.Task.ConfigureAwait(false);
     }
 
     private async Task PumpLoopAsync()
     {
-        var reader = _channel.Reader;
-        while (await reader.WaitToReadAsync().ConfigureAwait(false))
+        var controlReader = _controlChannel.Reader;
+        var telemetryReader = _telemetryChannel.Reader;
+        var controlDone = false;
+        var telemetryDone = false;
+        Task<bool>? controlWait = null;
+        Task<bool>? telemetryWait = null;
+
+        while (!controlDone || !telemetryDone)
         {
-            while (reader.TryRead(out var envelope))
+            DrainPending(controlReader, telemetryReader);
+
+            if (!controlDone)
             {
-                switch (envelope)
+                controlWait ??= controlReader.WaitToReadAsync().AsTask();
+                if (controlWait.IsCompleted)
                 {
-                    case BridgeEnvelope.UserEvent userEvt:
-                        _sendToSupervisor(new PublishSupervisoryEventMsg(userEvt.Payload));
-                        break;
-                    case BridgeEnvelope.ControlCycleObserved observed:
-                        _sendToSupervisor(new ControlCycleObservedMsg(observed.Transitions, observed.AllCompleted));
-                        break;
-                    case BridgeEnvelope.SafetyAborted aborted:
-                        _sendToSupervisor(new SafetyAbortedObservedMsg(aborted.Signal, aborted.Timestamp));
-                        break;
-                    case BridgeEnvelope.FlushBarrier barrier:
-                        _sendToSupervisor(new FlushBarrierMsg(barrier.Completion));
-                        break;
+                    if (!await controlWait.ConfigureAwait(false))
+                        controlDone = true;
+                    controlWait = null;
+                    continue;
                 }
             }
+
+            if (!telemetryDone)
+            {
+                telemetryWait ??= telemetryReader.WaitToReadAsync().AsTask();
+                if (telemetryWait.IsCompleted)
+                {
+                    if (!await telemetryWait.ConfigureAwait(false))
+                        telemetryDone = true;
+                    telemetryWait = null;
+                    continue;
+                }
+            }
+
+            if (controlDone && telemetryDone)
+                break;
+
+            if (!controlDone && !telemetryDone)
+            {
+                var finished = await Task.WhenAny(controlWait!, telemetryWait!).ConfigureAwait(false);
+                if (ReferenceEquals(finished, controlWait))
+                {
+                    var task = controlWait!;
+                    controlWait = null;
+                    controlDone = !await task.ConfigureAwait(false);
+                }
+                else
+                {
+                    var task = telemetryWait!;
+                    telemetryWait = null;
+                    telemetryDone = !await task.ConfigureAwait(false);
+                }
+            }
+            else if (!controlDone)
+            {
+                var task = controlWait!;
+                controlWait = null;
+                controlDone = !await task.ConfigureAwait(false);
+            }
+            else
+            {
+                var task = telemetryWait!;
+                telemetryWait = null;
+                telemetryDone = !await task.ConfigureAwait(false);
+            }
+        }
+    }
+
+    private void DrainPending(
+        ChannelReader<BridgeEnvelope> controlReader,
+        ChannelReader<SupervisoryEvent> telemetryReader)
+    {
+        while (controlReader.TryRead(out var controlEnvelope))
+            DispatchControlEnvelope(controlEnvelope, telemetryReader);
+
+        while (telemetryReader.TryRead(out var evt))
+        {
+            _sendToSupervisor(new PublishSupervisoryEventMsg(evt));
+            while (controlReader.TryRead(out var controlEnvelope))
+                DispatchControlEnvelope(controlEnvelope, telemetryReader);
+        }
+    }
+
+    private void DispatchControlEnvelope(
+        BridgeEnvelope envelope,
+        ChannelReader<SupervisoryEvent> telemetryReader)
+    {
+        switch (envelope)
+        {
+            case BridgeEnvelope.ControlCycleObserved observed:
+                _sendToSupervisor(new ControlCycleObservedMsg(observed.Transitions, observed.AllCompleted));
+                break;
+            case BridgeEnvelope.SafetyAborted aborted:
+                _sendToSupervisor(new SafetyAbortedObservedMsg(aborted.Signal, aborted.Timestamp));
+                break;
+            case BridgeEnvelope.FlushBarrier barrier:
+                while (telemetryReader.TryRead(out var evt))
+                    _sendToSupervisor(new PublishSupervisoryEventMsg(evt));
+                _sendToSupervisor(new FlushBarrierMsg(barrier.Completion));
+                break;
         }
     }
 
@@ -263,7 +357,6 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
 
 internal abstract record BridgeEnvelope
 {
-    public sealed record UserEvent(SupervisoryEvent Payload) : BridgeEnvelope;
 
     public sealed record ControlCycleObserved(
         IReadOnlyList<StationTransitionInfo> Transitions,
