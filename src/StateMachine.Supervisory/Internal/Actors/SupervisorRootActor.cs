@@ -12,6 +12,7 @@ internal sealed class SupervisorRootActor : IActor
 
     private readonly ScanCoordinator _coordinator;
     private readonly TimeProvider _timeProvider;
+    private readonly Func<long> _getDroppedEventCount;
     private readonly Action<SupervisorySnapshot> _publishSnapshot;
 
     private PID? _systemControlPid;
@@ -19,10 +20,12 @@ internal sealed class SupervisorRootActor : IActor
     public SupervisorRootActor(
         ScanCoordinator coordinator,
         TimeProvider timeProvider,
+        Func<long> getDroppedEventCount,
         Action<SupervisorySnapshot> publishSnapshot)
     {
         _coordinator = coordinator;
         _timeProvider = timeProvider;
+        _getDroppedEventCount = getDroppedEventCount;
         _publishSnapshot = publishSnapshot;
     }
 
@@ -32,12 +35,14 @@ internal sealed class SupervisorRootActor : IActor
         {
             case Started:
                 var controlProps = Props.FromProducer(() =>
-                    new SystemControlActor(_coordinator, _timeProvider, _publishSnapshot));
+                    new SystemControlActor(_coordinator, _timeProvider, _getDroppedEventCount, _publishSnapshot));
                 _systemControlPid = context.Spawn(controlProps);
                 break;
 
             case StartCommandMsg or PauseCommandMsg or ResumeCommandMsg or StepOnceCommandMsg
-                or StopCommandMsg or ResetCommandMsg or SetModeCommandMsg or GetSnapshotMsg:
+                or StopCommandMsg or ResetCommandMsg or SetModeCommandMsg or GetSnapshotMsg
+                or ControlCycleObservedMsg or SafetyAbortedObservedMsg or PublishSupervisoryEventMsg
+                or FlushBarrierMsg:
                 if (_systemControlPid is not null)
                     context.Forward(_systemControlPid);
                 break;

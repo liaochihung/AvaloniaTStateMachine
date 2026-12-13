@@ -7,6 +7,7 @@ internal sealed class SystemControlActor : IActor
 {
     private readonly ScanCoordinator _coordinator;
     private readonly TimeProvider _timeProvider;
+    private readonly Func<long> _getDroppedEventCount;
     private readonly Action<SupervisorySnapshot> _publishSnapshot;
 
     private SystemState _state = SystemState.Standby;
@@ -15,10 +16,12 @@ internal sealed class SystemControlActor : IActor
     public SystemControlActor(
         ScanCoordinator coordinator,
         TimeProvider timeProvider,
+        Func<long> getDroppedEventCount,
         Action<SupervisorySnapshot> publishSnapshot)
     {
         _coordinator = coordinator;
         _timeProvider = timeProvider;
+        _getDroppedEventCount = getDroppedEventCount;
         _publishSnapshot = publishSnapshot;
     }
 
@@ -49,6 +52,13 @@ internal sealed class SystemControlActor : IActor
                 break;
             case GetSnapshotMsg:
                 context.Respond(PublishCurrentSnapshot());
+                break;
+            case ControlCycleObservedMsg observed:
+                HandleControlCycleObserved(observed);
+                break;
+            case FlushBarrierMsg barrier:
+                PublishCurrentSnapshot();
+                barrier.Completion.TrySetResult();
                 break;
         }
 
@@ -141,6 +151,14 @@ internal sealed class SystemControlActor : IActor
         return CommandResult.Accepted;
     }
 
+    private void HandleControlCycleObserved(ControlCycleObservedMsg observed)
+    {
+        if (observed.AllCompleted && _state == SystemState.Running)
+            TransitionState(SystemState.Completed);
+        else if (observed.Transitions.Count > 0)
+            PublishCurrentSnapshot();
+    }
+
     private void TransitionState(SystemState next)
     {
         _state = next;
@@ -154,7 +172,7 @@ internal sealed class SystemControlActor : IActor
             _mode,
             [],
             [],
-            0,
+            _getDroppedEventCount(),
             _coordinator.CurrentSnapshot,
             _timeProvider.GetUtcNow());
         _publishSnapshot(snapshot);

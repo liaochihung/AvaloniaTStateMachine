@@ -12,7 +12,7 @@
   - 確保非 `Standby` 禁止切換 `SystemMode`、`Auto` 模式禁止 `StepOnceAsync`、空站別清單禁止 `StartAsync`、多執行緒並發控制指令經 Actor Mailbox 序列化且不產生競態。
   - 當 `ScanCoordinator` 內所有站別均抵達 `Completed` 時，自動將系統狀態轉換為 `Completed`。
 
-- [ ] **3. 實作非阻塞 Control-to-Supervisory 橋接（`Bounded Channel`）與下行指令佇列**
+- [x] **3. 實作非阻塞 Control-to-Supervisory 橋接（`Bounded Channel`）與下行指令佇列**
   - 實作 `ControlPlaneBridge`：以委派鏈結掛接 `ScanCoordinator` 的 `OnBeforeScan` / `OnAfterScan` / `OnSafetyAbort` / `OnReset`（保留既有委派並於 `DisposeAsync` 完整還原）。
   - 上行以 `Channel.CreateBounded<SupervisoryEvent>`（`DropOldest` + 原子計數 `DroppedEventCount`）結合背景 Pump 轉送至 Actor；公開 `TryPublishEvent` 與 `FlushEventsAsync` 屏障。
   - 下行以 `ConcurrentQueue<Action>` 實作 `EnqueueControlAction`，並於 `OnBeforeScan` 由 Scan Thread 批次消費。

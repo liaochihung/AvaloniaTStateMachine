@@ -1,5 +1,6 @@
 using Proto;
 using StateMachine.Core;
+using StateMachine.Supervisory.Internal;
 using StateMachine.Supervisory.Internal.Actors;
 
 namespace StateMachine.Supervisory;
@@ -15,6 +16,7 @@ public sealed class SupervisoryHost : IAsyncDisposable
     private readonly TimeProvider _timeProvider;
     private readonly ActorSystem _actorSystem;
     private readonly PID _rootPid;
+    private readonly ControlPlaneBridge _bridge;
     private SupervisorySnapshot _currentSnapshot;
     private int _disposed;
 
@@ -36,9 +38,18 @@ public sealed class SupervisoryHost : IAsyncDisposable
 
         _actorSystem = new ActorSystem();
         var rootProps = Props.FromProducer(() =>
-                new SupervisorRootActor(_coordinator, _timeProvider, PublishSnapshot))
+                new SupervisorRootActor(
+                    _coordinator,
+                    _timeProvider,
+                    () => _bridge?.DroppedEventCount ?? 0,
+                    PublishSnapshot))
             .WithChildSupervisorStrategy(SupervisorRootActor.DefaultStrategy);
         _rootPid = _actorSystem.Root.Spawn(rootProps);
+        _bridge = new ControlPlaneBridge(
+            _coordinator,
+            _options.EventChannelCapacity,
+            _timeProvider,
+            SendToRoot);
     }
 
     public SupervisorySnapshot CurrentSnapshot
@@ -85,7 +96,7 @@ public sealed class SupervisoryHost : IAsyncDisposable
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(action);
-        throw new NotImplementedException();
+        _bridge.EnqueueControlAction(action);
     }
 
     public Task<AlarmRecord> RaiseAlarmAsync(
@@ -132,14 +143,14 @@ public sealed class SupervisoryHost : IAsyncDisposable
     {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(evt);
-        throw new NotImplementedException();
+        return _bridge.TryPublishEvent(evt);
     }
 
     public Task FlushEventsAsync(CancellationToken ct = default)
     {
         ThrowIfDisposed();
         ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
+        return _bridge.FlushEventsAsync(ct);
     }
 
     public async ValueTask DisposeAsync()
@@ -147,8 +158,15 @@ public sealed class SupervisoryHost : IAsyncDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
+        await _bridge.DisposeAsync().ConfigureAwait(false);
         await _actorSystem.Root.StopAsync(_rootPid).ConfigureAwait(false);
         await _actorSystem.ShutdownAsync().ConfigureAwait(false);
+    }
+
+    private void SendToRoot(object message)
+    {
+        if (_rootPid is not null)
+            _actorSystem.Root.Send(_rootPid, message);
     }
 
     private async Task<T> RequestRootAsync<T>(object message, CancellationToken ct)
