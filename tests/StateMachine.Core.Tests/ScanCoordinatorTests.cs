@@ -306,6 +306,42 @@ public class ScanCoordinatorTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new ScanCoordinator().TriggerInterrupt(InterruptSignal.None));
     }
 
+    [Fact]
+    public void ResetAll_InvokesOnResetAfterStationsResetAndBeforeClearingInterrupt()
+    {
+        var machine = Machine("M");
+        var handshake = new StationHandshake<string, string>();
+        Assert.True(handshake.TryRequest("Bake", out var reqId));
+        Assert.True(handshake.TryAccept(out _, out _));
+
+        var coordinator = new ScanCoordinator();
+        coordinator.AddStation(machine);
+        coordinator.StartAll();
+        coordinator.TriggerInterrupt(InterruptSignal.EStop);
+        coordinator.ExecuteSingleCycle();
+        Assert.Equal(MachineRunState.Aborted, machine.State);
+
+        var onResetCalled = false;
+        MachineRunState? stationStateDuringOnReset = null;
+        InterruptSignal? interruptDuringOnReset = null;
+        coordinator.OnReset = () =>
+        {
+            onResetCalled = true;
+            stationStateDuringOnReset = machine.State;
+            interruptDuringOnReset = coordinator.ActiveInterrupt;
+            handshake.Reset();
+        };
+
+        coordinator.ResetAll();
+
+        Assert.True(onResetCalled);
+        Assert.Equal(MachineRunState.Idle, stationStateDuringOnReset);
+        Assert.Equal(InterruptSignal.EStop, interruptDuringOnReset);
+        Assert.Equal(InterruptSignal.None, coordinator.ActiveInterrupt);
+        Assert.Equal(HandshakeState.Idle, handshake.State);
+        Assert.False(handshake.Complete(reqId, "Late"));
+    }
+
     private static bool SpinWait(Func<bool> condition, TimeSpan timeout)
     {
         var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;

@@ -44,6 +44,8 @@ public sealed class ScanCoordinator : IDisposable
 
     public Action? OnAfterScan { get; set; }
 
+    public Action? OnReset { get; set; }
+
     public InterruptSignal ActiveInterrupt => (InterruptSignal)Volatile.Read(ref _interrupt);
 
     public long TickCount => Volatile.Read(ref _tickCount);
@@ -127,12 +129,13 @@ public sealed class ScanCoordinator : IDisposable
         }
     }
 
-    /// <summary>重置全站並一併清除中斷锁存，讓機台可在 E-Stop 排除後重新運轉。</summary>
+    /// <summary>重置全站、觸發 OnReset 清理共享狀態，並一併清除中斷锁存，讓機台可在 E-Stop 排除後重新運轉。</summary>
     public int ResetAll()
     {
         lock (_cycleGate)
         {
             var count = Stations.Count(s => s.Reset());
+            OnReset?.Invoke();
             ClearInterrupt();
             PublishCurrentSnapshot(ActiveInterrupt);
             return count;
