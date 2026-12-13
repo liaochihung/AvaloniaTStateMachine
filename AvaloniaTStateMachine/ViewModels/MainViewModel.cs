@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using AvaloniaTStateMachine.Machines;
 using AvaloniaTStateMachine.Simulation;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -53,6 +54,19 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCommandFeedback))]
     private string? _lastCommandFeedback;
+
+    /// <summary>活動警報清單：由 SupervisoryHost.CurrentSnapshot 投影，僅於警報來源清單變更時重建。</summary>
+    public ObservableCollection<AlarmRecord> ActiveAlarms { get; } = new();
+
+    /// <summary>歷史警報清單：已清除並轉入歷史的警報紀錄。</summary>
+    public ObservableCollection<AlarmRecord> AlarmHistory { get; } = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveAlarms))]
+    private int _activeAlarmCount;
+
+    /// <summary>存在活動警報（ActiveAlarmCount > 0）。</summary>
+    public bool HasActiveAlarms => ActiveAlarmCount > 0;
 
     [ObservableProperty]
     private SystemState _systemState;
@@ -124,6 +138,48 @@ public sealed partial class MainViewModel : ViewModelBase
 
     [RelayCommand]
     private void ClearFeedback() => LastCommandFeedback = null;
+
+    // ------------------------------------------------------------
+    // 警報中心指令（Ack / AckAll / Clear 與示範警報，全走 SupervisoryHost 授權）
+    // ------------------------------------------------------------
+
+    /// <summary>確認單一警報；被拒絕（如警報不存在）時寫入 LastCommandFeedback。</summary>
+    [RelayCommand]
+    private Task AcknowledgeAlarmAsync(Guid alarmId) =>
+        RunSupervisoryCommandAsync(host => host.AcknowledgeAlarmAsync(alarmId));
+
+    /// <summary>批次確認所有活動警報；無活動警報時冪等接受。</summary>
+    [RelayCommand]
+    private Task AcknowledgeAllAlarmsAsync() =>
+        RunSupervisoryCommandAsync(static host => host.AcknowledgeAllAlarmsAsync());
+
+    /// <summary>清除單一警報；成功後自 ActiveAlarms 移除並轉入 AlarmHistory。</summary>
+    [RelayCommand]
+    private Task ClearAlarmAsync(Guid alarmId) =>
+        RunSupervisoryCommandAsync(host => host.ClearAlarmAsync(alarmId));
+
+    /// <summary>示範用：升起 Warning 警報，驗證警報中心投影與去重。</summary>
+    [RelayCommand]
+    private Task RaiseWarningAlarmAsync() =>
+        RaiseDemoAlarmAsync("DEMO_WARN", "Demo warning alarm raised by operator.", AlarmSeverity.Warning);
+
+    /// <summary>示範用：升起 Error 阻擋警報；未清除前 Start 與 MakeCall 皆被拒絕。</summary>
+    [RelayCommand]
+    private Task RaiseBlockingAlarmAsync() =>
+        RaiseDemoAlarmAsync("DEMO_BLOCK", "Blocking error alarm raised by operator.", AlarmSeverity.Error);
+
+    private async Task RaiseDemoAlarmAsync(string code, string message, AlarmSeverity severity)
+    {
+        try
+        {
+            await SupervisoryHost.RaiseAlarmAsync("HMI", code, message, severity);
+            RefreshTelemetry();
+        }
+        catch (Exception ex)
+        {
+            LastCommandFeedback = ex.Message;
+        }
+    }
 
     private async Task RunSupervisoryCommandAsync(Func<SupervisoryHost, Task<CommandResult>> send)
     {
@@ -199,6 +255,7 @@ public sealed partial class MainViewModel : ViewModelBase
         var supervisory = SupervisoryHost.CurrentSnapshot;
         SystemState = supervisory.State;
         SystemMode = supervisory.Mode;
+        SyncAlarmProjections(supervisory);
 
         var telemetry = Simulation.CurrentTelemetry;
         OrdersSaved = telemetry.OrdersSaved;
@@ -210,6 +267,40 @@ public sealed partial class MainViewModel : ViewModelBase
         StationStateText = interrupt != InterruptSignal.None
             ? $"E-STOP ({Simulation.PizzaOrder.State})"
             : $"PizzaOrder: {Simulation.PizzaOrder.State} | Kitchen: {Simulation.KitchenStation.State}";
+    }
+
+    private IReadOnlyList<AlarmRecord>? _activeAlarmsSource;
+    private IReadOnlyList<AlarmRecord>? _alarmHistorySource;
+
+    /// <summary>
+    /// 從整機快照投影活動／歷史警報至可觀察集合。以參考比對跳過未變更的快照，
+    /// 並輔以逐元素值比對，避免快照重新發布（內容未變）時重建集合造成 UI 閃爍。
+    /// </summary>
+    private void SyncAlarmProjections(SupervisorySnapshot snapshot)
+    {
+        if (!ReferenceEquals(snapshot.ActiveAlarms, _activeAlarmsSource))
+        {
+            _activeAlarmsSource = snapshot.ActiveAlarms;
+            SyncAlarmRecords(snapshot.ActiveAlarms, ActiveAlarms);
+        }
+
+        if (!ReferenceEquals(snapshot.AlarmHistory, _alarmHistorySource))
+        {
+            _alarmHistorySource = snapshot.AlarmHistory;
+            SyncAlarmRecords(snapshot.AlarmHistory, AlarmHistory);
+        }
+
+        ActiveAlarmCount = ActiveAlarms.Count;
+    }
+
+    private static void SyncAlarmRecords(IReadOnlyList<AlarmRecord> source, ObservableCollection<AlarmRecord> target)
+    {
+        if (source.Count == target.Count && source.SequenceEqual(target))
+            return;
+
+        target.Clear();
+        foreach (var record in source)
+            target.Add(record);
     }
 
     /// <summary>

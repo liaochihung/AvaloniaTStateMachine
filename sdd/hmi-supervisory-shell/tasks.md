@@ -10,7 +10,7 @@
   - 新增 `PizzaShopSimulation.EnqueueCall()`，並於 `MainViewModel` 封裝 `SupervisoryHost` 管理 `Start` / `Pause` / `Resume` / `StepOnce` / `Stop` / `Reset` / `TriggerEmergencyStop` / `SetMode`、`MakeCall` 互鎖與 `ShutdownAsync()` / `Shutdown()` 安全關閉。
   - 補齊整機模式切換、生命週期指令、拒絕回饋與 `MakeCall` 互鎖的行為測試。
 
-- [ ] **3. `MainViewModel` 警報中心投影與阻擋啟動互鎖**
+- [x] **3. `MainViewModel` 警報中心投影與阻擋啟動互鎖**
   - 從 `SupervisorySnapshot` 投影 `ActiveAlarms`、`AlarmHistory`、`ActiveAlarmCount`。
   - 實作 `AcknowledgeAlarmCommand`、`AcknowledgeAllAlarmsCommand`、`ClearAlarmCommand` 與示範用 `RaiseWarningAlarmCommand` / `RaiseBlockingAlarmCommand`。
   - 補齊行為測試：阻擋警報（`Error`/`Critical`）存在時拒絕啟動與來電，Ack + Clear 排除後可正常恢復啟動。

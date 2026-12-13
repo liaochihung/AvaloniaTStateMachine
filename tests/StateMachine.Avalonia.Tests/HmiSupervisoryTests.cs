@@ -11,7 +11,8 @@ namespace StateMachine.Avalonia.Tests;
 /// <summary>
 /// HMI Supervisory 整合行為測試：以 FakeTimeProvider + MainViewModel 驗證
 /// 模式切換互鎖、整機生命週期（含 StepOnce 模式限制與 E-Stop 復歸）、
-/// MakeCall 啟動／拒絕互鎖，以及 ShutdownAsync 冪等釋放。
+/// MakeCall 啟動／拒絕互鎖、警報中心投影與阻擋啟動互鎖（Raise/Ack/AckAll/Clear），
+/// 以及 ShutdownAsync 冪等釋放。
 /// </summary>
 public sealed class HmiSupervisoryTests
 {
@@ -222,6 +223,203 @@ public sealed class HmiSupervisoryTests
             RunUntil(() => false, vm.Simulation.Coordinator, maxCycles: 5);
             Assert.Equal(0, vm.Simulation.OrderStatus.OrdersSaved);
             Assert.Equal(0, vm.Simulation.ShopStatus.IncomingCallSequence);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RaiseWarningAndBlockingCommands_ProjectToActiveAlarmsAndCount()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            Assert.Empty(vm.ActiveAlarms);
+            Assert.Empty(vm.AlarmHistory);
+            Assert.Equal(0, vm.ActiveAlarmCount);
+            Assert.False(vm.HasActiveAlarms);
+
+            // 示範 Warning 警報：投影至 ActiveAlarms，不進歷史
+            vm.RaiseWarningAlarmCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 1);
+
+            var warning = Assert.Single(vm.ActiveAlarms);
+            Assert.Equal("HMI", warning.Source);
+            Assert.Equal("DEMO_WARN", warning.Code);
+            Assert.Equal(AlarmSeverity.Warning, warning.Severity);
+            Assert.Equal(AlarmState.ActiveUnacknowledged, warning.State);
+            Assert.Empty(vm.AlarmHistory);
+            Assert.True(vm.HasActiveAlarms);
+
+            // 示範 Blocking 警報：疊加為第二筆活動警報
+            vm.RaiseBlockingAlarmCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 2);
+
+            Assert.Contains(vm.ActiveAlarms, a => a.Code == "DEMO_WARN" && a.Severity == AlarmSeverity.Warning);
+            Assert.Contains(vm.ActiveAlarms,
+                a => a.Code == "DEMO_BLOCK" && a.Severity == AlarmSeverity.Error);
+            Assert.Empty(vm.AlarmHistory);
+            Assert.Null(vm.LastCommandFeedback);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RaiseBlockingAlarm_RejectsStartAndMakeCall_KeepsCoordinatorIdle()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            vm.RaiseBlockingAlarmCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 1);
+            Assert.True(vm.HasActiveAlarms);
+
+            // StartCommand 被拒絕：狀態維持 Standby
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.LastCommandFeedback is not null);
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+            Assert.Contains("blocking", vm.LastCommandFeedback, StringComparison.OrdinalIgnoreCase);
+
+            // MakeCallCommand 亦被拒絕：未偷啟動、來電未入隊
+            vm.ClearFeedbackCommand.Execute(null);
+            Assert.Null(vm.LastCommandFeedback);
+            vm.MakeCallCommand.Execute(null);
+            await WaitForAsync(() => vm.LastCommandFeedback is not null);
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+            Assert.Equal(MachineRunState.Idle, vm.Simulation.PizzaOrder.State);
+            Assert.Equal(0, vm.Simulation.ShopStatus.IncomingCallSequence);
+
+            // 即便掃描週期運轉，機台仍維持 Idle 且無訂單產出
+            RunUntil(() => false, vm.Simulation.Coordinator, maxCycles: 5);
+            Assert.Equal(MachineRunState.Idle, vm.Simulation.PizzaOrder.State);
+            Assert.Equal(0, vm.Simulation.OrderStatus.OrdersSaved);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AcknowledgeThenClearBlockingAlarm_RestoresStartAndCompletesOrderAndBake()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // dwell=0 需經掃描週期 DrainCommands 套用，使 FakeTime 凍結下機台可確定性推進
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            vm.RaiseBlockingAlarmCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 1);
+            var alarmId = Assert.Single(vm.ActiveAlarms).AlarmId;
+
+            // 阻擋警報存在：Start 被拒絕
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.LastCommandFeedback is not null);
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+
+            // Ack：ActiveUnacknowledged -> ActiveAcknowledged（仍為活動，計數不變）
+            vm.ClearFeedbackCommand.Execute(null);
+            vm.AcknowledgeAlarmCommand.Execute(alarmId);
+            await WaitForAsync(() => vm.ActiveAlarms.Any(
+                a => a.AlarmId == alarmId && a.State == AlarmState.ActiveAcknowledged));
+            Assert.Equal(1, vm.ActiveAlarmCount);
+            Assert.Null(vm.LastCommandFeedback);
+
+            // Clear：ActiveAcknowledged -> Cleared（移出 ActiveAlarms、轉入 AlarmHistory），計數歸零
+            vm.ClearAlarmCommand.Execute(alarmId);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 0);
+            Assert.Empty(vm.ActiveAlarms);
+            Assert.False(vm.HasActiveAlarms);
+            var cleared = Assert.Single(vm.AlarmHistory);
+            Assert.Equal(alarmId, cleared.AlarmId);
+            Assert.Equal("DEMO_BLOCK", cleared.Code);
+            Assert.Equal(AlarmState.Cleared, cleared.State);
+            Assert.NotNull(cleared.AcknowledgedAt);
+            Assert.NotNull(cleared.ClearedAt);
+            Assert.Null(vm.LastCommandFeedback);
+
+            // 阻擋解除後 StartCommand 可正常啟動
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+            Assert.Null(vm.LastCommandFeedback);
+
+            // MakeCallCommand 入隊來電，掃描週期驅動後完成存單與烘烤
+            vm.MakeCallCommand.Execute(null);
+            RunUntil(() => vm.Simulation.CurrentTelemetry.PizzasBaked >= 1, vm.Simulation.Coordinator);
+            Assert.Equal(SystemState.Running, vm.SystemState);
+            Assert.Equal(1, vm.Simulation.ShopStatus.IncomingCallSequence);
+            Assert.Equal(1, vm.Simulation.OrderStatus.OrdersSaved);
+            Assert.Equal(1, vm.Simulation.CurrentTelemetry.PizzasBaked);
+            Assert.NotNull(vm.Simulation.CurrentTelemetry.LastBakedReceipt);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AcknowledgeAllAlarmsCommand_AcknowledgesAllActiveAlarms()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            vm.RaiseWarningAlarmCommand.Execute(null);
+            vm.RaiseBlockingAlarmCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 2);
+            Assert.All(vm.ActiveAlarms, a => Assert.Equal(AlarmState.ActiveUnacknowledged, a.State));
+
+            // 批次確認：全部轉為 ActiveAcknowledged（仍為活動警報，等待清除）
+            vm.AcknowledgeAllAlarmsCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarms.Count == 2 && vm.ActiveAlarms.All(
+                a => a.State == AlarmState.ActiveAcknowledged));
+
+            Assert.Equal(2, vm.ActiveAlarmCount);
+            Assert.All(vm.ActiveAlarms, a => Assert.NotNull(a.AcknowledgedAt));
+            Assert.Empty(vm.AlarmHistory);
+            Assert.Null(vm.LastCommandFeedback);
+
+            // 迴圈性：全部清除後（ActiveAcknowledged -> Cleared 直轉歷史），重新升起阻擋警報再 AckAll 仍正確
+            vm.ClearAlarmCommand.Execute(vm.ActiveAlarms[0].AlarmId);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 1);
+            vm.ClearAlarmCommand.Execute(vm.ActiveAlarms[0].AlarmId);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 0);
+            Assert.Equal(2, vm.AlarmHistory.Count);
+            Assert.All(vm.AlarmHistory, a => Assert.Equal(AlarmState.Cleared, a.State));
+
+            vm.RaiseBlockingAlarmCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 1);
+            vm.AcknowledgeAllAlarmsCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarms.Single().State == AlarmState.ActiveAcknowledged);
+            Assert.Null(vm.LastCommandFeedback);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task AcknowledgeUnknownAlarm_WritesRejectionFeedback()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            vm.AcknowledgeAlarmCommand.Execute(Guid.NewGuid());
+            await WaitForAsync(() => vm.LastCommandFeedback is not null);
+            Assert.Contains("not found", vm.LastCommandFeedback, StringComparison.OrdinalIgnoreCase);
+
+            // 拒絕回饋不影響警報投影：仍無活動警報
+            Assert.Equal(0, vm.ActiveAlarmCount);
+            Assert.Empty(vm.ActiveAlarms);
+            Assert.Empty(vm.AlarmHistory);
         }
         finally
         {
