@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using AvaloniaTStateMachine.Simulation;
 using AvaloniaTStateMachine.ViewModels;
 using Microsoft.Extensions.Time.Testing;
@@ -439,5 +440,182 @@ public sealed class HmiSupervisoryTests
         await vm.ShutdownAsync(); // 冪等：第二次呼叫為 no-op，不拋例外
 
         Assert.Equal(SystemState.Standby, vm.SystemState);
+    }
+
+    [Fact]
+    public async Task BuildDiagnosticJson_ContainsSystemStateTelemetryStationsHistoryAndAlarmRecords()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // dwell=0 需經掃描週期 DrainCommands 套用，使 FakeTime 凍結下機台可確定性推進
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+
+            vm.MakeCallCommand.Execute(null);
+
+            // 驅動掃描週期至 CollectAddress 子機台活動中，驗證遞迴 activeSubMachine 匯出
+            RunUntil(
+                () => vm.Simulation.Coordinator.CurrentSnapshot?.Stations.Any(
+                    s => s.ActiveSubMachine is not null) == true,
+                vm.Simulation.Coordinator);
+
+            using var document = JsonDocument.Parse(vm.BuildDiagnosticJson());
+            var root = document.RootElement;
+
+            // 整機狀態與模式（列舉轉字串）
+            Assert.Equal(SystemState.Running.ToString(), root.GetProperty("systemState").GetString());
+            Assert.Equal(SystemMode.Auto.ToString(), root.GetProperty("systemMode").GetString());
+            Assert.Equal(JsonValueKind.String, root.GetProperty("exportedAtUtc").ValueKind);
+            Assert.Equal(JsonValueKind.Number, root.GetProperty("droppedEventCount").ValueKind);
+
+            // Pizza Shop 遙測
+            var telemetry = root.GetProperty("telemetry");
+            Assert.Equal(JsonValueKind.Number, telemetry.GetProperty("ordersSaved").ValueKind);
+            Assert.Equal(JsonValueKind.Number, telemetry.GetProperty("pizzasBaked").ValueKind);
+            Assert.True(telemetry.GetProperty("isOvenReady").ValueKind
+                is JsonValueKind.True or JsonValueKind.False);
+            Assert.Equal(JsonValueKind.String, telemetry.GetProperty("kitchenHandshakeState").ValueKind);
+            Assert.True(telemetry.TryGetProperty("lastBakedReceipt", out _));
+
+            // 各站快照：完整欄位 + 轉換歷程 + 遞迴子機台
+            var stations = root.GetProperty("stations");
+            Assert.Equal(JsonValueKind.Array, stations.ValueKind);
+            Assert.Equal(2, stations.GetArrayLength());
+
+            var pizzaOrder = stations.EnumerateArray().Single(s =>
+                s.GetProperty("machineName").GetString() == "PizzaOrder");
+            Assert.Equal(JsonValueKind.String, pizzaOrder.GetProperty("state").ValueKind);
+            Assert.True(pizzaOrder.TryGetProperty("currentNodeId", out _));
+            Assert.True(pizzaOrder.TryGetProperty("stepElapsedMs", out _));
+            Assert.True(pizzaOrder.TryGetProperty("finalOutcome", out _));
+            Assert.True(pizzaOrder.TryGetProperty("faultCode", out _));
+            Assert.True(pizzaOrder.TryGetProperty("faultMessage", out _));
+            Assert.True(pizzaOrder.TryGetProperty("abortReason", out _));
+
+            var history = pizzaOrder.GetProperty("history");
+            Assert.Equal(JsonValueKind.Array, history.ValueKind);
+            Assert.True(history.GetArrayLength() > 0, "PizzaOrder 已流轉多節點，history 應非空。");
+            var firstTransition = history.EnumerateArray().First();
+            Assert.Equal(JsonValueKind.String, firstTransition.GetProperty("fromNodeId").ValueKind);
+            Assert.True(firstTransition.TryGetProperty("port", out _));
+            Assert.Equal(JsonValueKind.String, firstTransition.GetProperty("toNodeId").ValueKind);
+            Assert.Equal(JsonValueKind.String, firstTransition.GetProperty("timestamp").ValueKind);
+
+            var subMachine = pizzaOrder.GetProperty("activeSubMachine");
+            Assert.Equal(JsonValueKind.Object, subMachine.ValueKind);
+            Assert.Equal("AddressVerification", subMachine.GetProperty("machineName").GetString());
+            Assert.Equal(JsonValueKind.String, subMachine.GetProperty("state").ValueKind);
+            Assert.Equal(JsonValueKind.Array, subMachine.GetProperty("history").ValueKind);
+            Assert.Equal(JsonValueKind.Null, subMachine.GetProperty("activeSubMachine").ValueKind);
+
+            // 警報中心：尚未升起警報時活動與歷史皆為空陣列
+            Assert.Equal(JsonValueKind.Array, root.GetProperty("activeAlarms").ValueKind);
+            Assert.Equal(0, root.GetProperty("activeAlarms").GetArrayLength());
+            Assert.Equal(JsonValueKind.Array, root.GetProperty("alarmHistory").ValueKind);
+            Assert.Equal(0, root.GetProperty("alarmHistory").GetArrayLength());
+
+            // 完成存單與烘烤，再升起／確認／清除 Warning 警報，第二次匯出驗證遙測與警報歷史
+            RunUntil(() => vm.Simulation.CurrentTelemetry.PizzasBaked >= 1, vm.Simulation.Coordinator);
+
+            vm.RaiseWarningAlarmCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 1);
+            var alarmId = Assert.Single(vm.ActiveAlarms).AlarmId;
+
+            vm.AcknowledgeAlarmCommand.Execute(alarmId);
+            await WaitForAsync(() => vm.ActiveAlarms.Any(
+                a => a.AlarmId == alarmId && a.State == AlarmState.ActiveAcknowledged));
+
+            vm.ClearAlarmCommand.Execute(alarmId);
+            await WaitForAsync(() => vm.AlarmHistory.Count == 1 && vm.ActiveAlarmCount == 0);
+
+            using var secondDocument = JsonDocument.Parse(vm.BuildDiagnosticJson());
+            var secondRoot = secondDocument.RootElement;
+
+            var secondTelemetry = secondRoot.GetProperty("telemetry");
+            Assert.Equal(1, secondTelemetry.GetProperty("ordersSaved").GetInt64());
+            Assert.Equal(1, secondTelemetry.GetProperty("pizzasBaked").GetInt64());
+            Assert.Equal(JsonValueKind.String, secondTelemetry.GetProperty("lastBakedReceipt").ValueKind);
+
+            Assert.Equal(0, secondRoot.GetProperty("activeAlarms").GetArrayLength());
+            var alarmHistory = secondRoot.GetProperty("alarmHistory");
+            Assert.Equal(1, alarmHistory.GetArrayLength());
+            var alarm = alarmHistory.EnumerateArray().Single();
+            Assert.Equal(alarmId, alarm.GetProperty("alarmId").GetGuid());
+            Assert.Equal("HMI", alarm.GetProperty("source").GetString());
+            Assert.Equal("DEMO_WARN", alarm.GetProperty("code").GetString());
+            Assert.Equal("Warning", alarm.GetProperty("severity").GetString());
+            Assert.Equal("Cleared", alarm.GetProperty("state").GetString());
+            Assert.Equal(JsonValueKind.Number, alarm.GetProperty("occurrenceCount").ValueKind);
+            Assert.Equal(JsonValueKind.String, alarm.GetProperty("firstOccurredAt").ValueKind);
+            Assert.Equal(JsonValueKind.String, alarm.GetProperty("acknowledgedAt").ValueKind);
+            Assert.Equal(JsonValueKind.String, alarm.GetProperty("clearedAt").ValueKind);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SelectedPage_ProducesAndAlarmsPausePolling_FlowMonitorResumesAndAppliesLatestSnapshot()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // 預設 Production 頁：輪詢暫停
+            Assert.Equal(HmiPage.Production, vm.SelectedPage);
+            Assert.True(vm.IsProductionPage);
+            Assert.False(vm.IsFlowMonitorPage);
+            Assert.False(vm.IsAlarmsPage);
+            Assert.True(vm.Workspace.IsPollingPaused);
+            Assert.False(vm.Workspace.IsPollingActive);
+
+            // 將機台 Drive 至 Running 並發布一次快照，供切頁瞬間套用高亮
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            var currentNodeId = vm.Simulation.Coordinator.CurrentSnapshot?.Stations
+                .Single(s => s.MachineName == "PizzaOrder").CurrentNodeId;
+            Assert.NotNull(currentNodeId);
+
+            // 切至 FlowMonitor：輪詢恢復、計時器運行，且立即套用最新快照高亮當前節點
+            vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
+            Assert.Equal(HmiPage.FlowMonitor, vm.SelectedPage);
+            Assert.True(vm.IsFlowMonitorPage);
+            Assert.False(vm.IsProductionPage);
+            Assert.False(vm.Workspace.IsPollingPaused);
+            Assert.True(vm.Workspace.IsPollingActive);
+
+            var pizzaDoc = vm.Workspace.Documents.Single(d => d.Name == "PizzaOrder");
+            Assert.True(pizzaDoc.Nodes.Single(n => n.Id == currentNodeId).IsActive);
+
+            // 切至 Alarms：恢復暫停
+            vm.SelectPageCommand.Execute(HmiPage.Alarms);
+            Assert.Equal(HmiPage.Alarms, vm.SelectedPage);
+            Assert.True(vm.IsAlarmsPage);
+            Assert.True(vm.Workspace.IsPollingPaused);
+            Assert.False(vm.Workspace.IsPollingActive);
+
+            // 切回 Production：維持暫停；冪等：重複選取相同分頁不抛例外
+            vm.SelectPageCommand.Execute(HmiPage.Production);
+            Assert.True(vm.IsProductionPage);
+            Assert.True(vm.Workspace.IsPollingPaused);
+            Assert.False(vm.Workspace.IsPollingActive);
+
+            vm.SelectPageCommand.Execute(HmiPage.Production);
+            Assert.True(vm.Workspace.IsPollingPaused);
+            Assert.False(vm.Workspace.IsPollingActive);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
     }
 }

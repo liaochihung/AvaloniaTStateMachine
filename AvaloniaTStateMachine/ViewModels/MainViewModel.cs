@@ -9,12 +9,21 @@ using StateMachine.Supervisory;
 
 namespace AvaloniaTStateMachine.ViewModels;
 
+/// <summary>HMI 殼層分頁：生產主頁／流程監控／警報中心。</summary>
+public enum HmiPage
+{
+    Production,
+    FlowMonitor,
+    Alarms,
+}
+
 public sealed partial class MainViewModel : ViewModelBase
 {
     private static readonly int[] SpeedDwellMs = [700, 350, 80];
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
 
     private int _shutdownStarted;
+    private readonly TimeProvider _timeProvider;
 
     public StateMachineWorkspaceViewModel Workspace { get; }
     public PizzaShopSimulation Simulation { get; }
@@ -74,6 +83,20 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private SystemMode _systemMode;
 
+    /// <summary>目前選取的 HMI 分頁；預設生產主頁。僅 FlowMonitor 頁允許背景輪詢。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsProductionPage), nameof(IsFlowMonitorPage), nameof(IsAlarmsPage))]
+    private HmiPage _selectedPage = HmiPage.Production;
+
+    /// <summary>目前為生產主頁。</summary>
+    public bool IsProductionPage => SelectedPage == HmiPage.Production;
+
+    /// <summary>目前為流程監控頁（內嵌唯讀狀態機監控）。</summary>
+    public bool IsFlowMonitorPage => SelectedPage == HmiPage.FlowMonitor;
+
+    /// <summary>目前為警報中心頁。</summary>
+    public bool IsAlarmsPage => SelectedPage == HmiPage.Alarms;
+
     public bool HasCommandFeedback => LastCommandFeedback is not null;
 
     /// <summary>供 XAML Design.DataContext 使用；運行時由 App 注入 TimeProvider 的過載。</summary>
@@ -83,6 +106,8 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public MainViewModel(TimeProvider? timeProvider)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
+
         Simulation = new PizzaShopSimulation(timeProvider);
         SupervisoryHost = new SupervisoryHost(
             Simulation.Coordinator,
@@ -92,8 +117,18 @@ public sealed partial class MainViewModel : ViewModelBase
                 FaultPolicy = FaultPolicy.AbortOtherStations,
             });
         Workspace = BuildWorkspace();
+
+        // 不變量：非流程監控頁暫停輪詢（預設 Production 頁於建構後即為暫停）。
+        Workspace.IsPollingPaused = SelectedPage != HmiPage.FlowMonitor;
         RefreshTelemetry();
     }
+
+    partial void OnSelectedPageChanged(HmiPage value) =>
+        Workspace.IsPollingPaused = value != HmiPage.FlowMonitor;
+
+    /// <summary>分頁切換：維持 Workspace.IsPollingPaused == (SelectedPage != FlowMonitor) 不變量。</summary>
+    [RelayCommand]
+    private void SelectPage(HmiPage page) => SelectedPage = page;
 
     partial void OnMorePizzaChanged(bool value) => Simulation.SetMorePizza(value);
     partial void OnAddressValidChanged(bool value) => Simulation.SetAddressValid(value);
@@ -243,6 +278,15 @@ public sealed partial class MainViewModel : ViewModelBase
             LastCommandFeedback = ex.Message;
         }
     }
+
+    /// <summary>
+    /// 一鍵診斷匯出：以純函式 HmiDiagnosticExporter 序列化整機快照、Pizza Shop 遙測、
+    /// 各站運行快照與轉換歷程、Active／歷史警報為 indented camelCase JSON。
+    /// </summary>
+    public string BuildDiagnosticJson() => HmiDiagnosticExporter.BuildJson(
+        SupervisoryHost.CurrentSnapshot,
+        Simulation.CurrentTelemetry,
+        _timeProvider.GetUtcNow());
 
     public void StartScanLoop()
     {

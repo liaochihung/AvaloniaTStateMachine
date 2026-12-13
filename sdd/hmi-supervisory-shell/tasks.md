@@ -15,7 +15,7 @@
   - 實作 `AcknowledgeAlarmCommand`、`AcknowledgeAllAlarmsCommand`、`ClearAlarmCommand` 與示範用 `RaiseWarningAlarmCommand` / `RaiseBlockingAlarmCommand`。
   - 補齊行為測試：阻擋警報（`Error`/`Critical`）存在時拒絕啟動與來電，Ack + Clear 排除後可正常恢復啟動。
 
-- [ ] **4. 診斷 JSON 匯出與分頁可見性聯動**
+- [x] **4. 診斷 JSON 匯出與分頁可見性聯動**
   - 新增 `HmiDiagnosticExporter.BuildJson(SupervisorySnapshot, PizzaShopTelemetrySnapshot, DateTimeOffset)` 輸出結構化診斷 JSON（含整機快照、Pizza Shop 遙測、各站 `TransitionRingBuffer` 歷程與警報紀錄）。
   - 於 `MainViewModel` 實作 `HmiPage`（`Production` / `FlowMonitor` / `Alarms`）與 `SelectedPage`，維持 `Workspace.IsPollingPaused == (SelectedPage != HmiPage.FlowMonitor)` 不變量。
   - 補齊 `HmiDiagnosticExporter` 與分頁可見性聯動單元／行為測試。
