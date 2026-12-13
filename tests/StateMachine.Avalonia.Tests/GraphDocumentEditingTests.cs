@@ -283,6 +283,62 @@ public class GraphDocumentEditingTests : IDisposable
         Assert.True(document.RedoCommand.CanExecute(null));
     }
 
+    [Fact]
+    public void SelectedNodeProxyProperties_RecordUndo_RefreshDiagnostics_AndIgnoreUnchanged()
+    {
+        var document = CreateDocument();
+        var work = Node(document, "Work");
+        document.SelectedNode = work;
+
+        document.SelectedNodeTitle = "階段一";
+        Assert.Equal("階段一", work.Title);
+        Assert.True(document.CanUndo);
+
+        document.SelectedNodeTimeoutMs = -5;
+        Assert.Contains(document.Diagnostics, d => d.Issue == GraphIssue.InvalidTimeout);
+
+        // 重複設定相同值不應多塞一筆 Undo
+        document.SelectedNodeTimeoutMs = -5;
+
+        document.Undo();
+        Assert.Equal(1000, Node(document, "Work").TimeoutMs);
+        Assert.Equal("階段一", Node(document, "Work").Title);
+        Assert.DoesNotContain(document.Diagnostics, d => d.Issue == GraphIssue.InvalidTimeout);
+
+        document.Undo();
+        Assert.Null(Node(document, "Work").Title);
+        Assert.False(document.CanUndo);
+    }
+
+    [Fact]
+    public void NodeDrag_BeginAndCommit_MergesIntoSingleUndoStep_AndIgnoresUnmovedDrag()
+    {
+        var document = CreateDocument();
+        document.EditorMode = EditorMode.Design;
+        var work = Node(document, "Work");
+        var initial = work.Location;
+
+        document.BeginNodeDrag();
+        work.Location = new Point(100, 50);
+        work.Location = new Point(220, 140);
+        Assert.True(document.CommitNodeDrag());
+        Assert.True(document.CanUndo);
+
+        document.Undo();
+        Assert.Equal(initial, Node(document, "Work").Location);
+        Assert.False(document.CanUndo);
+
+        document.Redo();
+        Assert.Equal(new Point(220, 140), Node(document, "Work").Location);
+
+        // 未移動的拖曳不應寫入 Undo
+        document.Undo();
+        Assert.False(document.CanUndo);
+        document.BeginNodeDrag();
+        Assert.False(document.CommitNodeDrag());
+        Assert.False(document.CanUndo);
+    }
+
     public void Dispose()
     {
         foreach (var path in _tempFiles)

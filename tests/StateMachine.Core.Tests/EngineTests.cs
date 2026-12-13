@@ -480,4 +480,58 @@ public class EngineTests
         machine.Abort("E-Stop");
         return machine;
     }
+
+    [Fact]
+    public void Abort_StopsStepTimer_InvokesStepExitAndOnAbort_WithExceptionIsolation()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var exitCalled = false;
+        string? abortReason = null;
+        var machine = new StateMachineInstance(
+            FlowMachine(),
+            new MachineStepHandlers
+            {
+                Steps = new Dictionary<string, StepHandler> { ["stepA"] = _ => StepOutcome.Stay },
+                StepExits = new Dictionary<string, Action<StepContext>>
+                {
+                    ["stepA"] = _ =>
+                    {
+                        exitCalled = true;
+                        throw new InvalidOperationException("exit boom");
+                    },
+                },
+                OnAbort = reason => abortReason = reason,
+            },
+            time);
+
+        machine.Start();
+        time.Advance(TimeSpan.FromMilliseconds(500));
+
+        Assert.True(machine.Abort("E-Stop"));
+        Assert.True(exitCalled);
+        Assert.Equal("E-Stop", abortReason);
+
+        time.Advance(TimeSpan.FromMilliseconds(2000));
+        Assert.Equal(TimeSpan.FromMilliseconds(500), machine.CaptureSnapshot().StepElapsed);
+    }
+
+    [Fact]
+    public void Reset_InvokesOnResetHook_OnlyWhenNotAlreadyIdle()
+    {
+        var resetCount = 0;
+        var machine = new StateMachineInstance(
+            FlowMachine(),
+            new MachineStepHandlers
+            {
+                Steps = new Dictionary<string, StepHandler> { ["stepA"] = _ => StepOutcome.Stay },
+                OnReset = () => resetCount++,
+            });
+
+        Assert.False(machine.Reset());
+        Assert.Equal(0, resetCount);
+
+        machine.Start();
+        Assert.True(machine.Reset());
+        Assert.Equal(1, resetCount);
+    }
 }

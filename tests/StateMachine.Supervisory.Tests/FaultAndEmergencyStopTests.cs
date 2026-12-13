@@ -133,4 +133,48 @@ public sealed class FaultAndEmergencyStopTests
         Assert.True((await host.StartAsync()).IsAccepted);
         Assert.Equal(SystemState.Running, host.CurrentSnapshot.State);
     }
+
+    [Fact]
+    public async Task StepOnce_MultiStationFault_RaisesAlarmsAndEventsForAllFaultedStations()
+    {
+        using var coordinator = new ScanCoordinator();
+        var stationA = CreateFaultingStation("StationA");
+        var stationB = CreateFaultingStation("StationB");
+        coordinator.AddStation(stationA);
+        coordinator.AddStation(stationB);
+
+        await using var host = new SupervisoryHost(
+            coordinator,
+            new SupervisoryOptions { FaultPolicy = FaultPolicy.ContinueOtherStations });
+
+        var stationEvents = new List<SupervisoryEvent.StationStateChanged>();
+        using var sub = host.Subscribe(evt =>
+        {
+            if (evt is SupervisoryEvent.StationStateChanged changed)
+                lock (stationEvents)
+                    stationEvents.Add(changed);
+        });
+
+        Assert.True((await host.SetModeAsync(SystemMode.Manual)).IsAccepted);
+        Assert.True((await host.StartAsync()).IsAccepted);
+        Assert.True((await host.PauseAsync()).IsAccepted);
+        Assert.True((await host.StepOnceAsync()).IsAccepted);
+        await host.FlushEventsAsync();
+
+        Assert.Equal(SystemState.Faulted, host.CurrentSnapshot.State);
+        Assert.Equal(2, host.CurrentSnapshot.ActiveAlarms.Count);
+        Assert.Contains(host.CurrentSnapshot.ActiveAlarms, a => a.Source == "StationA" && a.Code == "SENSOR_FAIL");
+        Assert.Contains(host.CurrentSnapshot.ActiveAlarms, a => a.Source == "StationB" && a.Code == "SENSOR_FAIL");
+
+        lock (stationEvents)
+        {
+            Assert.Contains(stationEvents, e => e.StationName == "StationA" && e.CurrentState == MachineRunState.Faulted);
+            Assert.Contains(stationEvents, e => e.StationName == "StationB" && e.CurrentState == MachineRunState.Faulted);
+        }
+
+        // 後續掃描週期不應重複上報或累加 OccurrenceCount
+        coordinator.ExecuteSingleCycle();
+        await host.FlushEventsAsync();
+        Assert.All(host.CurrentSnapshot.ActiveAlarms, a => Assert.Equal(1, a.OccurrenceCount));
+    }
 }

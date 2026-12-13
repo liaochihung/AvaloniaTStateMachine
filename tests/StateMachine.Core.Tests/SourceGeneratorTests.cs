@@ -333,4 +333,117 @@ public class SourceGeneratorTests
         Assert.Contains(runResult.Diagnostics, d => d.Id == "SMG010");
         Assert.Empty(runResult.GeneratedTrees);
     }
+
+    [Fact]
+    public void MalformedJson_ReportsSMG001_WithAccurateLineLocation()
+    {
+        var json = """
+        {
+          "name": "Broken",
+          "nodes": [
+            { invalid }
+          ],
+          "transitions": []
+        }
+        """;
+        var compilation = GeneratorTestHelper.CreateBaseCompilation();
+        var runResult = GeneratorTestHelper.RunGenerator(compilation, ("Broken.sm.json", json));
+
+        var diag = Assert.Single(runResult.Diagnostics, d => d.Id == "SMG001");
+        var line = diag.Location.GetLineSpan().StartLinePosition.Line;
+        Assert.True(line >= 3, $"Expected line >= 3, got {line}");
+    }
+
+    [Fact]
+    public void InvalidNodeId_ReportsSMG002_WithAccurateLineLocation()
+    {
+        var json = """
+        {
+          "name": "BadId",
+          "nodes": [
+            { "id": "start", "kind": "Start" },
+            { "id": "class", "kind": "Step" },
+            { "id": "end", "kind": "Stop" }
+          ],
+          "transitions": [
+            { "source": "start", "target": "class" },
+            { "source": "class", "target": "end" }
+          ]
+        }
+        """;
+        var compilation = GeneratorTestHelper.CreateBaseCompilation();
+        var runResult = GeneratorTestHelper.RunGenerator(compilation, ("BadId.sm.json", json));
+
+        var diag = Assert.Single(runResult.Diagnostics, d => d.Id == "SMG002");
+        Assert.Equal(4, diag.Location.GetLineSpan().StartLinePosition.Line);
+    }
+
+    [Fact]
+    public void UnresolvedSubMachine_ReportsSMG009Warning_AndStillEmitsCode()
+    {
+        var json = """
+        {
+          "name": "Host",
+          "namespace": "TestMachines",
+          "nodes": [
+            { "id": "start", "kind": "Start" },
+            { "id": "sub", "kind": "SubMachine", "subMachineRef": "ExternalCSharpMachine" },
+            { "id": "end", "kind": "Stop" }
+          ],
+          "transitions": [
+            { "source": "start", "target": "sub" },
+            { "source": "sub", "target": "end" }
+          ]
+        }
+        """;
+        var compilation = GeneratorTestHelper.CreateBaseCompilation();
+        var runResult = GeneratorTestHelper.RunGenerator(compilation, ("Host.sm.json", json));
+
+        var diag = Assert.Single(runResult.Diagnostics, d => d.Id == "SMG009");
+        Assert.Equal(DiagnosticSeverity.Warning, diag.Severity);
+        Assert.Contains(runResult.GeneratedTrees, t => t.FilePath.EndsWith("Host.g.cs", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GeneratedConstructor_ForwardsLinkHopLimitAndHistoryCapacity()
+    {
+        var userSource = """
+        using StateMachine.Core;
+
+        namespace TestMachines;
+
+        public sealed class BetaCustomImpl : BetaMachineBase
+        {
+            public BetaCustomImpl() : base(linkHopLimit: 32, historyCapacity: 1) { }
+
+            protected override StepOutcome OnbworkTick(StepContext context) => StepOutcome.Next;
+        }
+        """;
+        var compilation = GeneratorTestHelper.CreateBaseCompilation(userSource);
+        var runResult = GeneratorTestHelper.RunGenerator(compilation, ("Beta.sm.json", GeneratorTestHelper.BetaJson));
+
+        Assert.Empty(runResult.Diagnostics);
+        var updated = compilation.AddSyntaxTrees(runResult.GeneratedTrees);
+        using var stream = new MemoryStream();
+        var emit = updated.Emit(stream);
+        Assert.True(emit.Success, string.Join("; ", emit.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Error).Select(d => d.ToString())));
+
+        stream.Position = 0;
+        var alc = new AssemblyLoadContext("BetaCustomTest", isCollectible: true);
+        try
+        {
+            var assembly = alc.LoadFromStream(stream);
+            var instance = (StateMachineInstance)Activator.CreateInstance(assembly.GetType("TestMachines.BetaCustomImpl")!)!;
+
+            instance.Start();
+            instance.Tick();
+            Assert.Equal(MachineRunState.Completed, instance.State);
+            var entry = Assert.Single(instance.CaptureSnapshot().History);
+            Assert.Equal("bdone", entry.ToNodeId);
+        }
+        finally
+        {
+            alc.Unload();
+        }
+    }
 }

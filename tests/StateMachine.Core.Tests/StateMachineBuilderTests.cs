@@ -134,4 +134,38 @@ public class StateMachineBuilderTests
     {
         Assert.Throws<ArgumentException>(() => new StateMachineBuilder("1abc"));
     }
+
+    [Fact]
+    public void SubMachine_TwoNodesWithSameRef_UseDistinctFactoriesByNodeId()
+    {
+        var ranNodes = new List<string>();
+        var machine = new StateMachineBuilder("Parent")
+            .Start()
+            .SubMachine("subOne", "Worker", factory: _ => new StateMachineBuilder("Worker")
+                .Start()
+                .Step("work", onTick: _ => { ranNodes.Add("one"); return StepOutcome.Next; })
+                .Stop("stop", outcome: "Next")
+                .Transition("start", "work")
+                .Transition("work", "stop")
+                .BuildInstance())
+            .SubMachine("subTwo", "Worker", factory: _ => new StateMachineBuilder("Worker")
+                .Start()
+                .Step("work", onTick: _ => { ranNodes.Add("two"); return StepOutcome.Next; })
+                .Stop("stop", outcome: "Next")
+                .Transition("start", "work")
+                .Transition("work", "stop")
+                .BuildInstance())
+            .Stop()
+            .Transition("start", "subOne")
+            .Transition("subOne", "subTwo")
+            .Transition("subTwo", "stop")
+            .BuildInstance();
+
+        machine.Start();
+        for (var i = 0; i < 6 && machine.State == MachineRunState.Running; i++)
+            machine.Tick();
+
+        Assert.Equal(MachineRunState.Completed, machine.State);
+        Assert.Equal(["one", "two"], ranNodes);
+    }
 }

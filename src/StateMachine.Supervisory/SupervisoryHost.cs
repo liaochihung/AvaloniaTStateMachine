@@ -46,6 +46,7 @@ public sealed class SupervisoryHost : IAsyncDisposable
                     _timeProvider,
                     _subscribers,
                     () => _bridge?.DroppedEventCount ?? 0,
+                    () => _bridge?.SyncObservedStates(),
                     PublishSnapshot))
             .WithChildSupervisorStrategy(SupervisorRootActor.DefaultStrategy);
         _rootPid = _actorSystem.Root.Spawn(rootProps);
@@ -62,7 +63,11 @@ public sealed class SupervisoryHost : IAsyncDisposable
         get
         {
             ThrowIfDisposed();
-            return Volatile.Read(ref _currentSnapshot);
+            var snapshot = Volatile.Read(ref _currentSnapshot);
+            var liveControl = _coordinator.CurrentSnapshot;
+            return ReferenceEquals(snapshot.ControlSnapshot, liveControl)
+                ? snapshot
+                : snapshot with { ControlSnapshot = liveControl };
         }
     }
 

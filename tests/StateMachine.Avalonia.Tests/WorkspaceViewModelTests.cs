@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using StateMachine.Avalonia.Controls;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
@@ -381,6 +382,65 @@ public class WorkspaceViewModelTests
         Assert.True(workspace.OpenDocument("MachineA"));
         Assert.Single(workspace.Panes[0].Tabs);
         Assert.Same(docA, workspace.ActiveDocument);
+    }
+
+    [Fact]
+    public void SubMachineRef_EditThroughDocument_RebuildsWorkspaceTree_AndSupportsUndo()
+    {
+        var parentDef = new StateMachineBuilder("Parent")
+            .Start("start")
+            .SubMachine("child", "Unassigned")
+            .Stop("stop")
+            .Transition("start", "child")
+            .Transition("child", "stop")
+            .BuildDefinition();
+        var parent = GraphDocumentViewModel.FromDefinition(parentDef);
+        var child = MakeDocument("ChildMachine", ("start", "work"), ("work", "stop"));
+
+        using var workspace = CreateWorkspace(parent, child);
+        Assert.Equal(0, TreeItem(workspace, "ChildMachine").Depth);
+
+        parent.SelectedNode = parent.Nodes.Single(n => n.Id == "child");
+        parent.SelectedNodeSubMachineRef = "ChildMachine";
+
+        Assert.Equal(1, TreeItem(workspace, "ChildMachine").Depth);
+        Assert.Contains(TreeItem(workspace, "Parent").Children, c => c.Name == "ChildMachine");
+
+        parent.Undo();
+        Assert.Equal(0, TreeItem(workspace, "ChildMachine").Depth);
+    }
+
+    [Fact]
+    public void ApplySystemSnapshot_AvoidsResettingRecentTransitions_WhenUnchangedOrAppended()
+    {
+        var document = MakeDocument("StationA", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateWorkspace(document);
+        workspace.OpenDocument("StationA");
+
+        var r1 = new TransitionRecord("start", null, "work", DateTimeOffset.UnixEpoch);
+        var r2 = new TransitionRecord("work", null, "stop", DateTimeOffset.UnixEpoch.AddSeconds(1));
+
+        workspace.ApplySystemSnapshot(new SystemRuntimeSnapshot(
+            [new MachineRuntimeSnapshot("StationA", MachineRunState.Running, "work", null, null, null, null, null, [r1])],
+            1, 0.1, 0.1, 0.1, InterruptSignal.None));
+        Assert.Single(workspace.RecentTransitions);
+
+        var actions = new List<NotifyCollectionChangedAction>();
+        workspace.RecentTransitions.CollectionChanged += (_, e) => actions.Add(e.Action);
+
+        // 歷程未變更的週期：不應觸發任何 CollectionChanged
+        workspace.ApplySystemSnapshot(new SystemRuntimeSnapshot(
+            [new MachineRuntimeSnapshot("StationA", MachineRunState.Running, "work", null, null, null, null, null, [r1])],
+            2, 0.1, 0.1, 0.1, InterruptSignal.None));
+        Assert.Empty(actions);
+
+        // 增量追加一筆轉換：應只發出 Add，而非 Reset
+        workspace.ApplySystemSnapshot(new SystemRuntimeSnapshot(
+            [new MachineRuntimeSnapshot("StationA", MachineRunState.Completed, "stop", null, "Done", null, null, null, [r1, r2])],
+            3, 0.1, 0.1, 0.1, InterruptSignal.None));
+        Assert.Equal([NotifyCollectionChangedAction.Add], actions);
+        Assert.Equal(2, workspace.RecentTransitions.Count);
+        Assert.Equal("stop", workspace.RecentTransitions[1].ToNodeId);
     }
 
     private static MachineTreeItemViewModel TreeItem(StateMachineWorkspaceViewModel workspace, string name) =>

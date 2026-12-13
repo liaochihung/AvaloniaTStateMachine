@@ -16,6 +16,7 @@ internal sealed class SupervisorRootActor : IActor
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<Guid, Action<SupervisoryEvent>> _subscribers;
     private readonly Func<long> _getDroppedEventCount;
+    private readonly Action _syncObservedStates;
     private readonly Action<SupervisorySnapshot> _publishSnapshot;
 
     private PID? _eventBusPid;
@@ -28,6 +29,7 @@ internal sealed class SupervisorRootActor : IActor
         TimeProvider timeProvider,
         ConcurrentDictionary<Guid, Action<SupervisoryEvent>> subscribers,
         Func<long> getDroppedEventCount,
+        Action syncObservedStates,
         Action<SupervisorySnapshot> publishSnapshot)
     {
         _coordinator = coordinator;
@@ -35,6 +37,7 @@ internal sealed class SupervisorRootActor : IActor
         _timeProvider = timeProvider;
         _subscribers = subscribers;
         _getDroppedEventCount = getDroppedEventCount;
+        _syncObservedStates = syncObservedStates;
         _publishSnapshot = publishSnapshot;
     }
 
@@ -58,6 +61,7 @@ internal sealed class SupervisorRootActor : IActor
                         _options.FaultPolicy,
                         _timeProvider,
                         _getDroppedEventCount,
+                        _syncObservedStates,
                         _publishSnapshot));
                 _systemControlPid = context.Spawn(controlProps);
                 break;

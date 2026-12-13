@@ -13,6 +13,7 @@ internal sealed class SystemControlActor : IActor
     private readonly FaultPolicy _faultPolicy;
     private readonly TimeProvider _timeProvider;
     private readonly Func<long> _getDroppedEventCount;
+    private readonly Action _syncObservedStates;
     private readonly Action<SupervisorySnapshot> _publishSnapshot;
 
     private SystemState _state = SystemState.Standby;
@@ -27,6 +28,7 @@ internal sealed class SystemControlActor : IActor
         FaultPolicy faultPolicy,
         TimeProvider timeProvider,
         Func<long> getDroppedEventCount,
+        Action syncObservedStates,
         Action<SupervisorySnapshot> publishSnapshot)
     {
         _coordinator = coordinator;
@@ -35,6 +37,7 @@ internal sealed class SystemControlActor : IActor
         _faultPolicy = faultPolicy;
         _timeProvider = timeProvider;
         _getDroppedEventCount = getDroppedEventCount;
+        _syncObservedStates = syncObservedStates;
         _publishSnapshot = publishSnapshot;
     }
 
@@ -42,6 +45,9 @@ internal sealed class SystemControlActor : IActor
     {
         switch (context.Message)
         {
+            case Started:
+                await HandleStartedAsync(context).ConfigureAwait(false);
+                break;
             case StartCommandMsg:
                 context.Respond(HandleStart(context));
                 break;
@@ -136,27 +142,94 @@ internal sealed class SystemControlActor : IActor
         return CommandResult.Accepted;
     }
 
+    private async Task HandleStartedAsync(IContext context)
+    {
+        _alarms = await context.RequestAsync<AlarmBookSnapshot>(_alarmManagerPid, new GetAlarmSnapshotMsg())
+            .ConfigureAwait(false);
+        _state = DeriveSystemStateFromCoordinator(_coordinator);
+        _syncObservedStates();
+        PublishCurrentSnapshot();
+    }
+
+    private static SystemState DeriveSystemStateFromCoordinator(ScanCoordinator coordinator)
+    {
+        if (coordinator.ActiveInterrupt != InterruptSignal.None)
+            return SystemState.EmergencyStopped;
+
+        var stations = coordinator.Stations;
+        if (stations.Any(s => s.State == MachineRunState.Faulted))
+            return SystemState.Faulted;
+        if (stations.Any(s => s.State == MachineRunState.Running))
+            return SystemState.Running;
+        if (stations.Any(s => s.State == MachineRunState.Paused))
+            return SystemState.Paused;
+        if (SupervisoryStateMachine.AreAllStationsCompleted(stations))
+            return SystemState.Completed;
+
+        return SystemState.Standby;
+    }
+
     private async Task<CommandResult> HandleStepOnceAsync(IContext context)
     {
         var check = SupervisoryStateMachine.EvaluateStepOnce(_state, _mode);
         if (!check.IsAccepted)
             return check;
 
+        var stationsBefore = _coordinator.Stations;
+        var previousStates = new Dictionary<StateMachineInstance, MachineRunState>(stationsBefore.Count);
+        for (var i = 0; i < stationsBefore.Count; i++)
+            previousStates[stationsBefore[i]] = stationsBefore[i].State;
+
         _coordinator.StepAllOnce();
         var stations = _coordinator.Stations;
-        var faulted = stations.FirstOrDefault(s => s.State == MachineRunState.Faulted);
-        if (faulted is not null)
+        var now = _timeProvider.GetUtcNow();
+
+        var newlyFaulted = new List<StateMachineInstance>();
+        for (var i = 0; i < stations.Count; i++)
         {
-            ControlPlaneBridge.ApplyFaultPolicyToPeers(stations, faulted, _faultPolicy);
-            await RaiseAlarmInternalAsync(
-                context,
-                faulted.Name,
-                faulted.FaultCode ?? "STATION_FAULT",
-                faulted.FaultMessage ?? $"Station '{faulted.Name}' faulted.",
-                AlarmSeverity.Error).ConfigureAwait(false);
+            var station = stations[i];
+            var prev = previousStates.GetValueOrDefault(station, MachineRunState.Idle);
+            if (station.State == MachineRunState.Faulted && prev != MachineRunState.Faulted)
+                newlyFaulted.Add(station);
+        }
+
+        if (newlyFaulted.Count > 0)
+            ControlPlaneBridge.ApplyFaultPolicyToPeers(stations, newlyFaulted[0], _faultPolicy);
+
+        _syncObservedStates();
+
+        for (var i = 0; i < stations.Count; i++)
+        {
+            var station = stations[i];
+            var prev = previousStates.GetValueOrDefault(station, MachineRunState.Idle);
+            if (prev != station.State)
+            {
+                context.Send(_eventBusPid, new PublishSupervisoryEventMsg(
+                    new SupervisoryEvent.StationStateChanged(
+                        station.Name,
+                        prev,
+                        station.State,
+                        station.FaultCode,
+                        station.FaultMessage,
+                        now)));
+            }
+        }
+
+        if (newlyFaulted.Count > 0)
+        {
+            for (var i = 0; i < newlyFaulted.Count; i++)
+            {
+                var faulted = newlyFaulted[i];
+                await RaiseAlarmInternalAsync(
+                    context,
+                    faulted.Name,
+                    faulted.FaultCode ?? "STATION_FAULT",
+                    faulted.FaultMessage ?? $"Station '{faulted.Name}' faulted.",
+                    AlarmSeverity.Error).ConfigureAwait(false);
+            }
 
             if (_state != SystemState.EmergencyStopped)
-                TransitionState(context, SystemState.Faulted, $"StationFault:{faulted.Name}");
+                TransitionState(context, SystemState.Faulted, $"StationFault:{newlyFaulted[0].Name}");
             else
                 PublishCurrentSnapshot();
 

@@ -16,9 +16,11 @@ public sealed class RuntimeSnapshotPoller : IDisposable
 {
     private readonly ScanCoordinator _coordinator;
     private readonly List<GraphDocumentViewModel> _documents = [];
+    private readonly Dictionary<string, MachineRuntimeSnapshot> _byName = new(StringComparer.Ordinal);
     private DispatcherTimer? _timer;
 
     public event Action<SystemRuntimeSnapshot>? SystemSnapshotAvailable;
+    internal event Action<SystemRuntimeSnapshot, IReadOnlyDictionary<string, MachineRuntimeSnapshot>>? SystemSnapshotIndexed;
 
     public RuntimeSnapshotPoller(ScanCoordinator coordinator, IEnumerable<GraphDocumentViewModel> documents)
     {
@@ -70,20 +72,25 @@ public sealed class RuntimeSnapshotPoller : IDisposable
         _timer = null;
     }
 
-    public void ApplySystemSnapshot(SystemRuntimeSnapshot system)
+    public void ApplySystemSnapshot(SystemRuntimeSnapshot system) =>
+        ApplySystemSnapshotAndIndex(system);
+
+    internal IReadOnlyDictionary<string, MachineRuntimeSnapshot> ApplySystemSnapshotAndIndex(SystemRuntimeSnapshot system)
     {
         ArgumentNullException.ThrowIfNull(system);
 
-        var byName = new Dictionary<string, MachineRuntimeSnapshot>(StringComparer.Ordinal);
-        CollectSnapshots(system, byName);
+        _byName.Clear();
+        CollectSnapshots(system, _byName);
 
         foreach (var document in _documents)
         {
-            if (byName.TryGetValue(document.Name, out var snapshot))
+            if (_byName.TryGetValue(document.Name, out var snapshot))
                 document.ApplySnapshot(snapshot);
             else
                 document.ClearRuntimeHighlight();
         }
+
+        return _byName;
     }
 
     internal static void CollectSnapshots(
@@ -107,8 +114,9 @@ public sealed class RuntimeSnapshotPoller : IDisposable
         var system = _coordinator.CurrentSnapshot;
         if (system is null)
             return;
-        ApplySystemSnapshot(system);
+        var indexed = ApplySystemSnapshotAndIndex(system);
         SystemSnapshotAvailable?.Invoke(system);
+        SystemSnapshotIndexed?.Invoke(system, indexed);
     }
 
     public void Dispose() => Stop();

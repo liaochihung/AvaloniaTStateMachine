@@ -24,6 +24,8 @@ internal sealed class SmNode
     public string? SubMachineRef { get; init; }
     public string? LinkTarget { get; init; }
     public string? StopOutcome { get; init; }
+    public TextRange Span { get; init; }
+    public TextRange? IdSpan { get; init; }
 }
 
 internal sealed class SmTransition
@@ -31,6 +33,7 @@ internal sealed class SmTransition
     public required string Source { get; init; }
     public string? Port { get; init; }
     public required string Target { get; init; }
+    public TextRange Span { get; init; }
 }
 
 internal sealed class SmMachine
@@ -40,11 +43,16 @@ internal sealed class SmMachine
     public int Version { get; init; } = 1;
     public required IReadOnlyList<SmNode> Nodes { get; init; }
     public required IReadOnlyList<SmTransition> Transitions { get; init; }
+    public TextRange Span { get; init; }
+    public TextRange? NameSpan { get; init; }
+    public TextRange? NamespaceSpan { get; init; }
 }
+
+internal sealed record SmParseError(string Message, TextRange Span = default);
 
 internal sealed class SmParseResult
 {
-    private SmParseResult(SmMachine? machine, IReadOnlyList<string> errors)
+    private SmParseResult(SmMachine? machine, IReadOnlyList<SmParseError> errors)
     {
         Machine = machine;
         Errors = errors;
@@ -52,29 +60,29 @@ internal sealed class SmParseResult
 
     public SmMachine? Machine { get; }
 
-    public IReadOnlyList<string> Errors { get; }
+    public IReadOnlyList<SmParseError> Errors { get; }
 
     public bool Success => Machine is not null && Errors.Count == 0;
 
     public static SmParseResult Ok(SmMachine machine) => new(machine, []);
 
-    public static SmParseResult Fail(IReadOnlyList<string> errors) => new(null, errors);
+    public static SmParseResult Fail(IReadOnlyList<SmParseError> errors) => new(null, errors);
 }
 
 internal static class SmDocumentParser
 {
     public static SmParseResult Parse(string json)
     {
-        var root = MinimalJson.Parse(json, out var error);
+        var root = MinimalJson.Parse(json, out var error, out var errorSpan);
         if (error is not null || !root.TryGetObject(out var fields))
-            return SmParseResult.Fail([error ?? "JSON 根節點必須是物件。"]);
+            return SmParseResult.Fail([new SmParseError(error ?? "JSON 根節點必須是物件。", error is not null ? errorSpan : root.Span)]);
 
-        var errors = new List<string>();
+        var errors = new List<SmParseError>();
 
-        if (!TryRequiredString(fields, "name", out var name))
-            errors.Add("缺少必填欄位 'name'（字串）。");
+        if (!TryRequiredString(fields, "name", out var name, out var nameSpan))
+            errors.Add(new SmParseError("缺少必填欄位 'name'（字串）。", root.Span));
 
-        var @namespace = TryOptionalString(fields, "namespace", out var ns) ? ns : null;
+        var @namespace = TryOptionalString(fields, "namespace", out var ns, out var nsSpan) ? ns : null;
         var version = 1;
         if (fields.TryGetValue("version", out var versionValue)
             && versionValue.Kind != JsonKind.Null)
@@ -82,11 +90,11 @@ internal static class SmDocumentParser
             if (versionValue.TryGetNumber(out var v) && v is >= 1 and <= int.MaxValue)
                 version = (int)v;
             else
-                errors.Add("'version' 必須為正整數。");
+                errors.Add(new SmParseError("'version' 必須為正整數。", versionValue.Span));
         }
 
-        var nodes = ParseNodes(fields, errors);
-        var transitions = ParseTransitions(fields, errors);
+        var nodes = ParseNodes(fields, root.Span, errors);
+        var transitions = ParseTransitions(fields, root.Span, errors);
 
         if (errors.Count > 0)
             return SmParseResult.Fail(errors);
@@ -98,39 +106,43 @@ internal static class SmDocumentParser
             Version = version,
             Nodes = nodes,
             Transitions = transitions,
+            Span = root.Span,
+            NameSpan = nameSpan,
+            NamespaceSpan = nsSpan,
         });
     }
 
-    private static List<SmNode> ParseNodes(Dictionary<string, JsonValue> fields, List<string> errors)
+    private static List<SmNode> ParseNodes(Dictionary<string, JsonValue> fields, TextRange rootSpan, List<SmParseError> errors)
     {
         var result = new List<SmNode>();
         if (!fields.TryGetValue("nodes", out var nodesValue) || !nodesValue.TryGetArray(out var items))
         {
-            errors.Add("缺少必填欄位 'nodes'（陣列）。");
+            errors.Add(new SmParseError("缺少必填欄位 'nodes'（陣列）。", fields.TryGetValue("nodes", out var raw) ? raw.Span : rootSpan));
             return result;
         }
 
         for (var i = 0; i < items.Count; i++)
         {
-            if (!items[i].TryGetObject(out var node))
+            var item = items[i];
+            if (!item.TryGetObject(out var node))
             {
-                errors.Add($"nodes[{i}] 必須為物件。");
+                errors.Add(new SmParseError($"nodes[{i}] 必須為物件。", item.Span));
                 continue;
             }
 
-            var id = TryRequiredString(node, "id", out var nodeId) ? nodeId : null;
+            var id = TryRequiredString(node, "id", out var nodeId, out var idSpan) ? nodeId : null;
             if (id is null)
-                errors.Add($"nodes[{i}] 缺少必填欄位 'id'（字串）。");
+                errors.Add(new SmParseError($"nodes[{i}] 缺少必填欄位 'id'（字串）。", item.Span));
 
             if (!node.TryGetValue("kind", out var kindValue) || !kindValue.TryGetString(out var kindText))
             {
-                errors.Add($"nodes[{i}] 缺少必填欄位 'kind'（字串）。");
+                errors.Add(new SmParseError($"nodes[{i}] 缺少必填欄位 'kind'（字串）。", item.Span));
                 continue;
             }
 
             if (!TryParseNodeKind(kindText, out var kind))
             {
-                errors.Add($"nodes[{i}] 的 kind '{kindText}' 不是合法節點類型（Start/Stop/Step/Decision/SubMachine/Link）。");
+                errors.Add(new SmParseError($"nodes[{i}] 的 kind '{kindText}' 不是合法節點類型（Start/Stop/Step/Decision/SubMachine/Link）。", kindValue.Span));
                 continue;
             }
 
@@ -138,17 +150,19 @@ internal static class SmDocumentParser
             {
                 Id = id ?? string.Empty,
                 Kind = kind,
-                Title = TryOptionalString(node, "title", out var title) ? title : null,
+                Title = TryOptionalString(node, "title", out var title, out _) ? title : null,
                 X = TryOptionalNumber(node, "x", out var x) ? x : 0,
                 Y = TryOptionalNumber(node, "y", out var y) ? y : 0,
                 TimeoutMs = TryOptionalPositiveInt(node, "timeoutMs", out var timeoutMs) ? timeoutMs : null,
-                SubMachineRef = TryOptionalString(node, "subMachineRef", out var subRef) ? subRef : null,
-                LinkTarget = TryOptionalString(node, "linkTarget", out var linkTarget) ? linkTarget : null,
-                StopOutcome = TryOptionalString(node, "stopOutcome", out var stopOutcome) ? stopOutcome : null,
+                SubMachineRef = TryOptionalString(node, "subMachineRef", out var subRef, out _) ? subRef : null,
+                LinkTarget = TryOptionalString(node, "linkTarget", out var linkTarget, out _) ? linkTarget : null,
+                StopOutcome = TryOptionalString(node, "stopOutcome", out var stopOutcome, out _) ? stopOutcome : null,
+                Span = item.Span,
+                IdSpan = idSpan,
             };
 
-            if (node.ContainsKey("timeoutMs") && node0.TimeoutMs is null && TryOptionalNumber(node, "timeoutMs", out _))
-                errors.Add($"nodes[{i}] ('{id}') 的 timeoutMs 必須為正整數。");
+            if (node.TryGetValue("timeoutMs", out var timeoutValue) && node0.TimeoutMs is null && timeoutValue.Kind == JsonKind.Number)
+                errors.Add(new SmParseError($"nodes[{i}] ('{id}') 的 timeoutMs 必須為正整數。", timeoutValue.Span));
 
             result.Add(node0);
         }
@@ -156,35 +170,37 @@ internal static class SmDocumentParser
         return result;
     }
 
-    private static List<SmTransition> ParseTransitions(Dictionary<string, JsonValue> fields, List<string> errors)
+    private static List<SmTransition> ParseTransitions(Dictionary<string, JsonValue> fields, TextRange rootSpan, List<SmParseError> errors)
     {
         var result = new List<SmTransition>();
         if (!fields.TryGetValue("transitions", out var transitionsValue) || !transitionsValue.TryGetArray(out var items))
         {
-            errors.Add("缺少必填欄位 'transitions'（陣列）。");
+            errors.Add(new SmParseError("缺少必填欄位 'transitions'（陣列）。", fields.TryGetValue("transitions", out var raw) ? raw.Span : rootSpan));
             return result;
         }
 
         for (var i = 0; i < items.Count; i++)
         {
-            if (!items[i].TryGetObject(out var transition))
+            var item = items[i];
+            if (!item.TryGetObject(out var transition))
             {
-                errors.Add($"transitions[{i}] 必須為物件。");
+                errors.Add(new SmParseError($"transitions[{i}] 必須為物件。", item.Span));
                 continue;
             }
 
-            if (!TryRequiredString(transition, "source", out var source)
-                || !TryRequiredString(transition, "target", out var target))
+            if (!TryRequiredString(transition, "source", out var source, out _)
+                || !TryRequiredString(transition, "target", out var target, out _))
             {
-                errors.Add($"transitions[{i}] 缺少必填欄位 'source' 或 'target'（字串）。");
+                errors.Add(new SmParseError($"transitions[{i}] 缺少必填欄位 'source' 或 'target'（字串）。", item.Span));
                 continue;
             }
 
             result.Add(new SmTransition
             {
                 Source = source,
-                Port = TryOptionalString(transition, "port", out var port) ? port : null,
+                Port = TryOptionalString(transition, "port", out var port, out _) ? port : null,
                 Target = target,
+                Span = item.Span,
             });
         }
 
@@ -205,26 +221,35 @@ internal static class SmDocumentParser
         }
     }
 
-    private static bool TryRequiredString(Dictionary<string, JsonValue> fields, string key, out string value)
+    private static bool TryRequiredString(Dictionary<string, JsonValue> fields, string key, out string value, out TextRange? span)
     {
         if (fields.TryGetValue(key, out var v) && v.TryGetString(out value!))
+        {
+            span = v.Span;
             return true;
+        }
         value = string.Empty;
+        span = null;
         return false;
     }
 
-    private static bool TryOptionalString(Dictionary<string, JsonValue> fields, string key, out string value)
+    private static bool TryOptionalString(Dictionary<string, JsonValue> fields, string key, out string value, out TextRange? span)
     {
         if (!fields.TryGetValue(key, out var v) || v.Kind == JsonKind.Null)
         {
             value = string.Empty;
+            span = null;
             return false;
         }
 
         if (v.TryGetString(out value!))
+        {
+            span = v.Span;
             return true;
+        }
 
         value = string.Empty;
+        span = null;
         return false;
     }
 

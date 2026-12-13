@@ -17,7 +17,10 @@ public sealed class StateMachineBuilder
     private readonly Dictionary<string, DecisionEvaluator> _decisions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Action<StepContext>> _stepEnters = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Action<StepContext>> _stepExits = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SubMachineFactory> _subMachineFactories = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SubMachineFactory> _subMachineFactoriesByNodeId = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SubMachineFactory> _subMachineFactoriesByRef = new(StringComparer.Ordinal);
+    private Action<string>? _onAbort;
+    private Action? _onReset;
 
     public StateMachineBuilder(string name)
     {
@@ -65,12 +68,29 @@ public sealed class StateMachineBuilder
     {
         AddNode(new NodeDefinition { Id = id, Kind = NodeKind.SubMachine, SubMachineRef = subMachineRef, Title = title });
         if (factory is not null)
-            _subMachineFactories[subMachineRef] = factory;
+        {
+            _subMachineFactoriesByNodeId[id] = factory;
+            _subMachineFactoriesByRef.TryAdd(subMachineRef, factory);
+        }
         return this;
     }
 
     public StateMachineBuilder Link(string id, string linkTarget, string? title = null) =>
         AddNode(new NodeDefinition { Id = id, Kind = NodeKind.Link, LinkTarget = linkTarget, Title = title });
+
+    public StateMachineBuilder OnAbort(Action<string> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        _onAbort = handler;
+        return this;
+    }
+
+    public StateMachineBuilder OnReset(Action handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        _onReset = handler;
+        return this;
+    }
 
     public StateMachineBuilder Transition(string source, string target, string? port = null)
     {
@@ -98,13 +118,17 @@ public sealed class StateMachineBuilder
             Decisions = _decisions,
             StepEnters = _stepEnters,
             StepExits = _stepExits,
+            OnAbort = _onAbort,
+            OnReset = _onReset,
         };
 
-        SubMachineFactory? factory = _subMachineFactories.Count == 0
+        SubMachineFactory? factory = _subMachineFactoriesByNodeId.Count == 0 && _subMachineFactoriesByRef.Count == 0
             ? null
-            : node => _subMachineFactories.TryGetValue(node.SubMachineRef ?? string.Empty, out var create)
-                ? create(node)
-                : null;
+            : node => _subMachineFactoriesByNodeId.TryGetValue(node.Id, out var byId)
+                ? byId(node)
+                : _subMachineFactoriesByRef.TryGetValue(node.SubMachineRef ?? string.Empty, out var byRef)
+                    ? byRef(node)
+                    : null;
 
         return new StateMachineInstance(BuildDefinition(), handlers, timeProvider, factory, subMachineResolver, linkHopLimit, historyCapacity);
     }
