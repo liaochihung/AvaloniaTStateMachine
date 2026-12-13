@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/liaochihung/AvaloniaTStateMachine/schemas/sm-schema.json",
+  "title": "AvaloniaTStateMachine Graph Definition",
+  "description": "Schema for *.sm.json state machine graph definitions consumed by StateMachine.Core and StateMachine.Generators.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "nodes", "transitions"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for IDE tooling."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "description": "State machine name; must be a valid C# identifier."
+    },
+    "namespace": {
+      "type": ["string", "null"],
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$",
+      "description": "Optional C# namespace for the generated base class."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "Schema/document version number."
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 2,
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "transitions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/transition" }
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Unique node identifier; must be a valid C# identifier."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["Start", "Stop", "Step", "Decision", "SubMachine", "Link"],
+          "description": "Node kind in the hierarchical state machine."
+        },
+        "title": {
+          "type": ["string", "null"],
+          "description": "Display label shown in the visual editor."
+        },
+        "x": {
+          "type": "number",
+          "default": 0,
+          "description": "Canvas X coordinate."
+        },
+        "y": {
+          "type": "number",
+          "default": 0,
+          "description": "Canvas Y coordinate."
+        },
+        "timeoutMs": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "description": "Optional positive timeout in milliseconds (Step / SubMachine)."
+        },
+        "subMachineRef": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Target machine name referenced by a SubMachine node."
+        },
+        "linkTarget": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Target node id jumped to by a Link node."
+        },
+        "stopOutcome": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Outcome name returned when reaching a Stop node."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "kind": { "const": "SubMachine" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["subMachineRef"],
+            "properties": {
+              "subMachineRef": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "kind": { "const": "Link" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["linkTarget"],
+            "properties": {
+              "linkTarget": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "target"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Source node id."
+        },
+        "port": {
+          "type": ["string", "null"],
+          "description": "Optional exit port name; omitted/null defaults to Next."
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Target node id."
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,5 @@
 {
+  "$schema": "../../schemas/sm-schema.json",
   "name": "AddressVerification",
   "namespace": "AvaloniaTStateMachine.Machines",
   "version": 1,
