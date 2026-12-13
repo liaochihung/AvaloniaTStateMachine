@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Themes.Fluent;
@@ -138,6 +139,72 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             Assert.NotNull(received);
             Assert.Equal("SmokeFlow", received.MachineName);
             Assert.Equal("Work", received.NodeId);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_ReadOnlyMonitor_HidesModeSwitchAndExecutionControls()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var coordinator = new ScanCoordinator();
+            var builder = new StateMachineBuilder("SmokeFlow")
+                .Start("Go")
+                .Step("Work", onTick: _ => StepOutcome.Stay)
+                .Stop("Done")
+                .Transition("Go", "Work")
+                .Transition("Work", "Done");
+            coordinator.AddStation(builder.BuildInstance());
+
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(GraphDocumentViewModel.FromDefinition(builder.BuildDefinition()));
+            workspace.OpenDocument("SmokeFlow");
+            workspace.AttachCoordinator(coordinator);
+            workspace.IsReadOnlyMonitor = true;
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            var descendants = view.GetVisualDescendants().ToList();
+
+            Control? FindByName(string name) =>
+                descendants.OfType<Control>().FirstOrDefault(c => AutomationProperties.GetName(c) == name);
+
+            // 1) Mode Switch 與直連 ScanCoordinator 的执行/E-Stop 控制全部隱藏
+            var monitorMode = FindByName("Monitor Mode");
+            var designMode = FindByName("Design Mode");
+            Assert.NotNull(monitorMode);
+            Assert.NotNull(designMode);
+            Assert.False(monitorMode.IsEffectivelyVisible);
+            Assert.False(designMode.IsEffectivelyVisible);
+            foreach (var name in new[] { "Start", "Pause", "Resume", "Step Once", "Reset", "Emergency Stop" })
+            {
+                var button = FindByName(name);
+                Assert.NotNull(button);
+                Assert.False(button.IsEffectivelyVisible, $"'{name}' 應於唯讀監控模式隱藏。");
+            }
+
+            // 2) 版面預設切換、Telemetry Metric Pills 與中斷橫幅保留
+            Assert.True(FindByName("單窗格版面")!.IsEffectivelyVisible);
+            Assert.True(FindByName("三窗格版面")!.IsEffectivelyVisible);
+            Assert.Contains(descendants.OfType<TextBlock>(),
+                t => t.Text == "LAST" && t.IsEffectivelyVisible);
+            var banner = descendants.OfType<Border>().Single(b => b.Classes.Contains("estopBanner"));
+            Assert.False(banner.IsVisible);
+
+            // 3) EditorMode 鎖定 Monitor：外部切換 Design 被忽略
+            workspace.EditorMode = EditorMode.Design;
+            Assert.Equal(EditorMode.Monitor, workspace.EditorMode);
+
+            // 4) 中斷橫幅仍由命令層驅動（僅按鈕隱藏，橫幅保留）
+            workspace.TriggerEStopCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(banner.IsVisible);
 
             window.Close();
         }, CancellationToken.None);

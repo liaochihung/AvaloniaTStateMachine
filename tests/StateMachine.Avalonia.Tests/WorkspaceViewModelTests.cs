@@ -510,6 +510,100 @@ public class WorkspaceViewModelTests
         Assert.Equal("work", document.SelectedNode?.Id);
     }
 
+    [Fact]
+    public void IsReadOnlyMonitor_LocksEditorMode_AndBlocksDesignSwitch()
+    {
+        var first = MakeDocument("MachineA");
+        using var workspace = CreateWorkspace(first);
+        Assert.False(workspace.IsReadOnlyMonitor);
+        Assert.True(workspace.ShowModeAndExecutionToolbar);
+
+        workspace.IsReadOnlyMonitor = true;
+        Assert.Equal(EditorMode.Monitor, workspace.EditorMode);
+        Assert.False(workspace.ShowModeAndExecutionToolbar);
+        Assert.Equal(EditorMode.Monitor, first.EditorMode);
+
+        // 冪等：重複設定不抛例外、狀態不變
+        workspace.IsReadOnlyMonitor = true;
+        Assert.Equal(EditorMode.Monitor, workspace.EditorMode);
+
+        // 外部切換至 Design 被忽略，且文件不同步 Design
+        workspace.EditorMode = EditorMode.Design;
+        Assert.Equal(EditorMode.Monitor, workspace.EditorMode);
+        Assert.Equal(EditorMode.Monitor, first.EditorMode);
+        Assert.False(workspace.ShowModeAndExecutionToolbar);
+
+        // 解除後恢復可切換
+        workspace.IsReadOnlyMonitor = false;
+        Assert.True(workspace.ShowModeAndExecutionToolbar);
+        workspace.EditorMode = EditorMode.Design;
+        Assert.Equal(EditorMode.Design, workspace.EditorMode);
+        Assert.Equal(EditorMode.Design, first.EditorMode);
+    }
+
+    [Fact]
+    public void IsPollingPaused_BeforeAttach_DelaysPollerStart_AndResumeAppliesLatestSnapshot()
+    {
+        using var coordinator = new ScanCoordinator();
+        var builder = new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("work", onTick: _ => StepOutcome.Stay)
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop");
+        coordinator.AddStation(builder.BuildInstance());
+
+        var document = GraphDocumentViewModel.FromDefinition(builder.BuildDefinition());
+        using var workspace = CreateWorkspace(document);
+
+        // AttachCoordinator 前已暫停：附加後不自動啟動計時器
+        workspace.IsPollingPaused = true;
+        workspace.AttachCoordinator(coordinator);
+        Assert.False(workspace.IsPollingActive);
+
+        coordinator.StartAll();
+        coordinator.ExecuteSingleCycle();
+        Assert.Equal(0, workspace.TickCount);
+        Assert.False(document.Nodes.Single(n => n.Id == "work").IsActive);
+
+        // 解除暫停：恢復輪詢並立即套用最新快照
+        workspace.IsPollingPaused = false;
+        Assert.True(workspace.IsPollingActive);
+        Assert.True(workspace.TickCount > 0);
+        Assert.True(document.Nodes.Single(n => n.Id == "work").IsActive);
+    }
+
+    [Fact]
+    public void IsPollingPaused_TogglesPollerLifecycle_AndIsIdempotent()
+    {
+        using var coordinator = new ScanCoordinator();
+        coordinator.AddStation(new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("work", onTick: _ => StepOutcome.Stay)
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop")
+            .BuildInstance());
+
+        using var workspace = CreateWorkspace();
+        workspace.AttachCoordinator(coordinator);
+        Assert.True(workspace.IsPollingActive);
+
+        workspace.IsPollingPaused = true;
+        Assert.False(workspace.IsPollingActive);
+
+        // 冪等：重複設定相同值不抛例外
+        workspace.IsPollingPaused = true;
+        Assert.False(workspace.IsPollingActive);
+
+        workspace.IsPollingPaused = false;
+        Assert.True(workspace.IsPollingActive);
+
+        // 卸除 coordinator 後輪詢終止
+        workspace.AttachCoordinator(null);
+        Assert.False(workspace.IsPollingActive);
+    }
+
     private static MachineTreeItemViewModel TreeItem(StateMachineWorkspaceViewModel workspace, string name) =>
         workspace.TreeItems.Single(i => i.Name == name);
 

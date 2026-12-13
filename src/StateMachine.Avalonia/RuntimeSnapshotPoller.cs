@@ -47,6 +47,9 @@ public sealed class RuntimeSnapshotPoller : IDisposable
 
     public static TimeSpan DefaultInterval { get; } = TimeSpan.FromMilliseconds(1000.0 / 30.0);
 
+    /// <summary>輪詢計時器目前是否正在運行。</summary>
+    public bool IsRunning => _timer is not null;
+
     public void AddDocument(GraphDocumentViewModel document)
     {
         ArgumentNullException.ThrowIfNull(document);
