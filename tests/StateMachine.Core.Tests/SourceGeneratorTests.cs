@@ -446,4 +446,31 @@ public class SourceGeneratorTests
             alc.Unload();
         }
     }
+
+    [Fact]
+    public void JsonWithDollarSchema_GeneratesCodeWithoutDiagnostics()
+    {
+        var json = """
+        {
+          "$schema": "../../schemas/sm-schema.json",
+          "name": "SchemaFlow",
+          "namespace": "TestMachines",
+          "version": 1,
+          "nodes": [
+            { "id": "start", "kind": "Start" },
+            { "id": "work", "kind": "Step" },
+            { "id": "end", "kind": "Stop" }
+          ],
+          "transitions": [
+            { "source": "start", "target": "work" },
+            { "source": "work", "target": "end" }
+          ]
+        }
+        """;
+        var compilation = GeneratorTestHelper.CreateBaseCompilation();
+        var runResult = GeneratorTestHelper.RunGenerator(compilation, ("SchemaFlow.sm.json", json));
+
+        Assert.Empty(runResult.Diagnostics);
+        Assert.Contains(runResult.GeneratedTrees, t => t.FilePath.EndsWith("SchemaFlow.g.cs", StringComparison.Ordinal));
+    }
 }

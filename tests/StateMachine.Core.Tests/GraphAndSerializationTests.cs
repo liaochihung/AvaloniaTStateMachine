@@ -522,3 +522,89 @@ public class GraphValidatorTests
             map.TryGetValue(name, out var def) ? def : null;
     }
 }
+
+public class SmSchemaTests
+{
+    [Fact]
+    public void Schema_Covers_All_NodeKinds_And_Serialized_Properties()
+    {
+        var repoRoot = FindRepoRoot();
+        var schemaJson = File.ReadAllText(Path.Combine(repoRoot, "schemas", "sm-schema.json"));
+        using var schemaDoc = System.Text.Json.JsonDocument.Parse(schemaJson);
+        var root = schemaDoc.RootElement;
+
+        var defs = root.GetProperty("$defs");
+        var nodeDef = defs.GetProperty("node");
+        var transitionDef = defs.GetProperty("transition");
+
+        var schemaKinds = nodeDef
+            .GetProperty("properties")
+            .GetProperty("kind")
+            .GetProperty("enum")
+            .EnumerateArray()
+            .Select(e => e.GetString()!)
+            .ToArray();
+        Assert.Equal(Enum.GetNames<NodeKind>(), schemaKinds);
+
+        var rootProps = root.GetProperty("properties").EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var nodeProps = nodeDef.GetProperty("properties").EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        var transitionProps = transitionDef.GetProperty("properties").EnumerateObject().Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+
+        Assert.Contains("$schema", rootProps);
+
+        var sampleJson = StateMachineJsonSerializer.Serialize(Fixture.AllKindsMachine());
+        using var sampleDoc = System.Text.Json.JsonDocument.Parse(sampleJson);
+        foreach (var prop in sampleDoc.RootElement.EnumerateObject())
+            Assert.Contains(prop.Name, rootProps);
+
+        foreach (var node in sampleDoc.RootElement.GetProperty("nodes").EnumerateArray())
+        {
+            foreach (var prop in node.EnumerateObject())
+                Assert.Contains(prop.Name, nodeProps);
+        }
+
+        foreach (var transition in sampleDoc.RootElement.GetProperty("transitions").EnumerateArray())
+        {
+            foreach (var prop in transition.EnumerateObject())
+                Assert.Contains(prop.Name, transitionProps);
+        }
+    }
+
+    [Fact]
+    public void SampleMachineFiles_Deserialize_And_Validate_Cleanly()
+    {
+        var repoRoot = FindRepoRoot();
+        var machinesDir = Path.Combine(repoRoot, "AvaloniaTStateMachine", "Machines");
+        var files = Directory.GetFiles(machinesDir, "*.sm.json");
+        Assert.NotEmpty(files);
+
+        var definitions = new Dictionary<string, StateMachineDefinition>(StringComparer.Ordinal);
+        foreach (var file in files)
+        {
+            var result = StateMachineJsonSerializer.Deserialize(File.ReadAllText(file));
+            Assert.True(result.Success, $"Failed to deserialize {file}: {string.Join("; ", result.Diagnostics.Select(d => d.Message))}");
+            definitions[result.Definition!.Name] = result.Definition;
+        }
+
+        var resolver = new Resolver(definitions);
+        foreach (var def in definitions.Values)
+        {
+            var validation = GraphValidator.Validate(def, resolver);
+            Assert.True(validation.IsValid, $"Validation failed for {def.Name}: {string.Join("; ", validation.Diagnostics.Select(d => d.Message))}");
+        }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "AvaloniaTStateMachine.slnx")))
+            dir = dir.Parent;
+        return dir?.FullName ?? throw new DirectoryNotFoundException("無法定位 AvaloniaTStateMachine.slnx 所在根目錄。");
+    }
+
+    private sealed class Resolver(Dictionary<string, StateMachineDefinition> map) : ISubMachineResolver
+    {
+        public StateMachineDefinition? Resolve(string name) =>
+            map.TryGetValue(name, out var def) ? def : null;
+    }
+}
