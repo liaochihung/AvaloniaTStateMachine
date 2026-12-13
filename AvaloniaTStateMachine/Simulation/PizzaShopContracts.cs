@@ -15,6 +15,7 @@ public abstract record ShopCommand
     public sealed record SetSimulateTimeout(bool Value) : ShopCommand;
     public sealed record SetStepDwellMs(int DwellMs) : ShopCommand;
     public sealed record RequestShutdown : ShopCommand;
+    public sealed record InjectKitchenFault : ShopCommand;
 }
 
 public interface IShopControlStatus
@@ -25,6 +26,7 @@ public interface IShopControlStatus
     bool ConfirmOrder { get; }
     bool SimulateTimeout { get; }
     bool IsShutdownRequested { get; }
+    bool KitchenFaultRequested { get; }
     long IncomingCallSequence { get; }
     bool DwellElapsed(StepContext context);
 }
@@ -39,6 +41,7 @@ public sealed class ShopControlInterlock : IShopControlStatus
     public bool ConfirmOrder { get; set; } = true;
     public bool SimulateTimeout { get; set; }
     public bool IsShutdownRequested { get; set; }
+    public bool KitchenFaultRequested { get; set; }
     public long IncomingCallSequence { get; set; }
 
     public bool DwellElapsed(StepContext context) =>

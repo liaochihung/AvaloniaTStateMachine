@@ -68,6 +68,9 @@ public sealed class KitchenStationMachine
         if (_shopStatus.IsShutdownRequested)
             return StepOutcome.To("Shutdown");
 
+        if (_shopStatus.KitchenFaultRequested)
+            return StepOutcome.Fault("OVEN_OVERHEAT", "Kitchen oven over-temperature fault detected.");
+
         if (_kitchenHandshake.TryAccept(out var requestId, out var command))
         {
             _activeRequestId = requestId;
@@ -78,8 +81,13 @@ public sealed class KitchenStationMachine
         return StepOutcome.Stay;
     }
 
-    private StepOutcome BakePizza(StepContext context) =>
-        _shopStatus.DwellElapsed(context) ? StepOutcome.Next : StepOutcome.Stay;
+    private StepOutcome BakePizza(StepContext context)
+    {
+        if (_shopStatus.KitchenFaultRequested)
+            return StepOutcome.Fault("OVEN_OVERHEAT", "Kitchen oven over-temperature fault detected.");
+
+        return _shopStatus.DwellElapsed(context) ? StepOutcome.Next : StepOutcome.Stay;
+    }
 
     private StepOutcome OrderReady(StepContext context)
     {

@@ -12,7 +12,8 @@ namespace StateMachine.Avalonia.Tests;
 /// <summary>
 /// HMI Supervisory 整合行為測試：以 FakeTimeProvider + MainViewModel 驗證
 /// 模式切換互鎖、整機生命週期（含 StepOnce 模式限制與 E-Stop 復歸）、
-/// MakeCall 啟動／拒絕互鎖、警報中心投影與阻擋啟動互鎖（Raise/Ack/AckAll/Clear），
+/// MakeCall 啟動／拒絕互鎖、警報中心投影與阻擋啟動互鎖（Raise/Ack/AckAll/Clear）、
+/// 模式／語意狀態旗標同步、站別摘要投影、廚房故障注入互鎖與 OVEN_OVERHEAT 跨站聯動復歸，
 /// 以及 ShutdownAsync 冪等釋放。
 /// </summary>
 public sealed class HmiSupervisoryTests
@@ -26,8 +27,20 @@ public sealed class HmiSupervisoryTests
     private static async Task WaitForAsync(Func<bool> condition, int timeoutMs = 5000)
     {
         var stopwatch = Stopwatch.StartNew();
-        while (!condition() && stopwatch.ElapsedMilliseconds < timeoutMs)
+        while (stopwatch.ElapsedMilliseconds < timeoutMs)
+        {
+            try
+            {
+                if (condition())
+                    return;
+            }
+            catch (InvalidOperationException)
+            {
+                // 警報集合由指令完成 continuation 於背景執行緒原地重建；枚舉撞上版本變更時於下一輪重試。
+            }
+
             await Task.Delay(5);
+        }
 
         Assert.True(condition(), $"條件未於 {timeoutMs}ms 內滿足。");
     }
@@ -612,6 +625,275 @@ public sealed class HmiSupervisoryTests
             vm.SelectPageCommand.Execute(HmiPage.Production);
             Assert.True(vm.Workspace.IsPollingPaused);
             Assert.False(vm.Workspace.IsPollingActive);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ModeAndSemanticStateFlags_SyncWithSystemModeAndState()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // 預設 Auto + Standby：僅 Auto 旗標為真，狀態旗標全否
+            Assert.Equal(SystemMode.Auto, vm.SystemMode);
+            Assert.True(vm.IsAutoMode);
+            Assert.False(vm.IsManualMode);
+            Assert.False(vm.IsMaintenanceMode);
+            Assert.False(vm.IsSystemRunning);
+            Assert.False(vm.IsSystemPaused);
+            Assert.False(vm.IsSystemFaultOrEStop);
+
+            vm.SetModeCommand.Execute(SystemMode.Manual);
+            await WaitForAsync(() => vm.SystemMode == SystemMode.Manual);
+            Assert.True(vm.IsManualMode);
+            Assert.False(vm.IsAutoMode);
+
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+            Assert.True(vm.IsSystemRunning);
+            Assert.False(vm.IsSystemPaused);
+            Assert.False(vm.IsSystemFaultOrEStop);
+
+            vm.PauseCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Paused);
+            Assert.True(vm.IsSystemPaused);
+            Assert.False(vm.IsSystemRunning);
+
+            vm.ResumeCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+            Assert.True(vm.IsSystemRunning);
+
+            // E-Stop：FaultOrEStop 旗標涵蓋 EmergencyStopped
+            vm.TriggerEmergencyStopCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.EmergencyStopped);
+            Assert.True(vm.IsSystemFaultOrEStop);
+            Assert.False(vm.IsSystemRunning);
+            Assert.False(vm.IsSystemPaused);
+
+            var ack = await vm.SupervisoryHost.AcknowledgeAllAlarmsAsync();
+            Assert.True(ack.IsAccepted);
+
+            vm.ResetCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Standby);
+            Assert.False(vm.IsSystemFaultOrEStop);
+            Assert.False(vm.IsSystemRunning);
+            Assert.False(vm.IsSystemPaused);
+
+            // 回到 Standby 後切換 Maintenance：三者互斥
+            vm.SetModeCommand.Execute(SystemMode.Maintenance);
+            await WaitForAsync(() => vm.SystemMode == SystemMode.Maintenance);
+            Assert.True(vm.IsMaintenanceMode);
+            Assert.False(vm.IsAutoMode);
+            Assert.False(vm.IsManualMode);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task StationSummaryTexts_ProjectStationStateNodeIdAndBakedReceipt()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // 初始（無掃描快照、無回執）：站別退回 Idle、回執預設 "None yet"
+            Assert.Equal("PizzaOrder: Idle", vm.PizzaOrderStatusText);
+            Assert.Equal("Kitchen: Idle", vm.KitchenStatusText);
+            Assert.Equal("None yet", vm.LastBakedReceiptText);
+
+            // dwell=0 需經掃描週期 DrainCommands 套用；此後快照已發布但機台仍 Idle（無當前節點）
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            vm.RefreshTelemetry();
+            Assert.Equal("PizzaOrder: Idle", vm.PizzaOrderStatusText);
+            Assert.Equal("Kitchen: Idle", vm.KitchenStatusText);
+
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            vm.RefreshTelemetry();
+
+            // 有快照：含狀態與當前節點 ID
+            Assert.Equal("PizzaOrder: Running @ WaitForCall", vm.PizzaOrderStatusText);
+            Assert.Equal("Kitchen: Running @ WaitOrder", vm.KitchenStatusText);
+            Assert.Equal("None yet", vm.LastBakedReceiptText);
+
+            // 完成一筆訂單烘烤後：回執摘要更新，兩站迴圈回到待機節點
+            vm.MakeCallCommand.Execute(null);
+            RunUntil(() => vm.Simulation.CurrentTelemetry.PizzasBaked >= 1, vm.Simulation.Coordinator);
+            RunUntil(() => vm.Simulation.PizzaOrder.CurrentNodeId == "WaitForCall", vm.Simulation.Coordinator);
+            vm.RefreshTelemetry();
+
+            Assert.Equal("PizzaOrder: Running @ WaitForCall", vm.PizzaOrderStatusText);
+            Assert.Equal("Kitchen: Running @ WaitOrder", vm.KitchenStatusText);
+            Assert.Equal("Pizza #1 baked", vm.LastBakedReceiptText);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task InjectKitchenFault_OutsideRunning_IsRejectedWithoutSettingFaultFlag()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            // Standby：拒絕並寫入回饋，故障旗標未設定且掃描週期不消費任何殘留命令
+            vm.InjectKitchenFaultCommand.Execute(null);
+            Assert.NotNull(vm.LastCommandFeedback);
+            Assert.Contains("Running", vm.LastCommandFeedback, StringComparison.Ordinal);
+            Assert.False(vm.Simulation.ShopStatus.KitchenFaultRequested);
+
+            RunUntil(() => false, vm.Simulation.Coordinator, maxCycles: 5);
+            Assert.False(vm.Simulation.ShopStatus.KitchenFaultRequested);
+            Assert.Equal(MachineRunState.Idle, vm.Simulation.KitchenStation.State);
+
+            // Paused：同樣拒絕，故障旗標維持 false、站別未被觸發
+            vm.ClearFeedbackCommand.Execute(null);
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+
+            vm.PauseCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Paused);
+
+            vm.InjectKitchenFaultCommand.Execute(null);
+            Assert.NotNull(vm.LastCommandFeedback);
+            Assert.Contains("Running", vm.LastCommandFeedback, StringComparison.Ordinal);
+            Assert.False(vm.Simulation.ShopStatus.KitchenFaultRequested);
+
+            RunUntil(() => false, vm.Simulation.Coordinator, maxCycles: 5);
+            Assert.False(vm.Simulation.ShopStatus.KitchenFaultRequested);
+            Assert.Equal(MachineRunState.Paused, vm.Simulation.KitchenStation.State);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task InjectKitchenFault_DuringRunning_FaultsKitchen_CascadesAbort_RecoversAfterAckAndReset()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+
+            // 點餐推進至 Kitchen 烘烤握手（BakePizza）
+            vm.MakeCallCommand.Execute(null);
+            RunUntil(() => vm.Simulation.KitchenHandshake.State == HandshakeState.Busy, vm.Simulation.Coordinator);
+            Assert.Equal("BakePizza", vm.Simulation.KitchenStation.CurrentNodeId);
+
+            // Running 中注入：命令接受、回饋清空；旗標僅入隊，尚待下個 Scan 週期套用
+            vm.InjectKitchenFaultCommand.Execute(null);
+            Assert.Null(vm.LastCommandFeedback);
+            Assert.False(vm.Simulation.ShopStatus.KitchenFaultRequested);
+
+            // 下個 Scan 週期：DrainCommands 套用旗標，BakePizza 回傳 OVEN_OVERHEAT
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            Assert.True(vm.Simulation.ShopStatus.KitchenFaultRequested);
+            Assert.Equal(MachineRunState.Faulted, vm.Simulation.KitchenStation.State);
+            Assert.Equal("OVEN_OVERHEAT", vm.Simulation.KitchenStation.FaultCode);
+
+            // FaultPolicy.AbortOtherStations：PizzaOrder 同週期級聯 Abort
+            Assert.Equal(MachineRunState.Aborted, vm.Simulation.PizzaOrder.State);
+
+            // SupervisoryHost 異步切入 Faulted 並升起阻擋警報
+            await WaitForAsync(() => vm.SupervisoryHost.CurrentSnapshot.State == SystemState.Faulted);
+            vm.RefreshTelemetry();
+            Assert.Equal(SystemState.Faulted, vm.SystemState);
+            Assert.True(vm.IsSystemFaultOrEStop);
+            Assert.Equal(1, vm.ActiveAlarmCount);
+            Assert.True(vm.HasActiveAlarms);
+
+            var alarm = Assert.Single(vm.SupervisoryHost.CurrentSnapshot.ActiveAlarms);
+            Assert.Equal("KitchenStation", alarm.Source);
+            Assert.Equal("OVEN_OVERHEAT", alarm.Code);
+            Assert.Equal(AlarmSeverity.Error, alarm.Severity);
+            Assert.Equal(AlarmState.ActiveUnacknowledged, alarm.State);
+
+            // 阻擋警報未 Ack 前 Reset 被拒絕
+            vm.ResetCommand.Execute(null);
+            await WaitForAsync(() => vm.LastCommandFeedback is not null);
+            Assert.Contains("Acknowledge", vm.LastCommandFeedback, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(SystemState.Faulted, vm.SystemState);
+
+            // Ack All + Reset 復歸：KitchenFaultRequested 清零、兩站回到 Idle、警報轉入歷史
+            vm.ClearFeedbackCommand.Execute(null);
+            vm.AcknowledgeAllAlarmsCommand.Execute(null);
+            await WaitForAsync(() => vm.ActiveAlarmCount == 1 && vm.ActiveAlarms.All(
+                a => a.State == AlarmState.ActiveAcknowledged));
+            Assert.Null(vm.LastCommandFeedback);
+
+            vm.ResetCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Standby);
+            Assert.Null(vm.LastCommandFeedback);
+            Assert.False(vm.Simulation.ShopStatus.KitchenFaultRequested);
+            Assert.Equal(MachineRunState.Idle, vm.Simulation.KitchenStation.State);
+            Assert.Equal(MachineRunState.Idle, vm.Simulation.PizzaOrder.State);
+            Assert.Equal(0, vm.ActiveAlarmCount);
+            var cleared = Assert.Single(vm.AlarmHistory);
+            Assert.Equal("OVEN_OVERHEAT", cleared.Code);
+            Assert.Equal(AlarmState.Cleared, cleared.State);
+
+            // 復歸後可正常 Start 並完成訂單烘烤（不會立即重演故障）
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+            Assert.False(vm.Simulation.ShopStatus.KitchenFaultRequested);
+
+            vm.MakeCallCommand.Execute(null);
+            RunUntil(() => vm.Simulation.CurrentTelemetry.PizzasBaked >= 1, vm.Simulation.Coordinator);
+            Assert.Equal(1, vm.Simulation.CurrentTelemetry.PizzasBaked);
+            Assert.Equal("Pizza #1 baked", vm.Simulation.CurrentTelemetry.LastBakedReceipt);
+            Assert.Equal(SystemState.Running, vm.SystemState);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task InjectKitchenFault_WhileWaitingForOrder_FaultsKitchenWithoutActiveOrder()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            Assert.Equal("WaitForCall", vm.Simulation.PizzaOrder.CurrentNodeId);
+            Assert.Equal("WaitOrder", vm.Simulation.KitchenStation.CurrentNodeId);
+
+            // 無訂單時注入：WaitOrder 即偵測故障旗標並升起 OVEN_OVERHEAT
+            vm.InjectKitchenFaultCommand.Execute(null);
+            Assert.Null(vm.LastCommandFeedback);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            Assert.Equal(MachineRunState.Faulted, vm.Simulation.KitchenStation.State);
+            Assert.Equal("OVEN_OVERHEAT", vm.Simulation.KitchenStation.FaultCode);
+            Assert.Equal(MachineRunState.Aborted, vm.Simulation.PizzaOrder.State);
+            Assert.Equal(0, vm.Simulation.OrderStatus.OrdersSaved);
+
+            await WaitForAsync(() => vm.SupervisoryHost.CurrentSnapshot.State == SystemState.Faulted);
         }
         finally
         {
