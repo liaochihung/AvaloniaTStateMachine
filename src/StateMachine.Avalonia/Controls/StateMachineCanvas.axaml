@@ -161,13 +161,17 @@
                   <Canvas />
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
+              <!-- Canvas only honours Canvas.Left/Top on direct children (the generated ContentPresenter). -->
+              <ItemsControl.ItemContainerTheme>
+                <ControlTheme TargetType="ContentPresenter" x:DataType="vm:PortViewModel">
+                  <Setter Property="Canvas.Left" Value="{Binding MarkerLeft}" />
+                  <Setter Property="Canvas.Top" Value="{Binding MarkerTop}" />
+                </ControlTheme>
+              </ItemsControl.ItemContainerTheme>
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:PortViewModel}">
                   <nodifyc:Connector Anchor="{Binding Anchor, Mode=TwoWay}"
                                      Width="12" Height="12"
-                                     Canvas.Left="{Binding MarkerLeft}"
-                                     Canvas.Top="{Binding MarkerTop}"
-                                     HorizontalAlignment="Left"
                                      IsHitTestVisible="{Binding #CanvasRoot.GraphDocument.IsDesignMode}" />
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
