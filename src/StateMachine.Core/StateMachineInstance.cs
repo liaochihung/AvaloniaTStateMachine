@@ -12,6 +12,11 @@ public class StateMachineInstance
     private readonly SubMachineFactory? _subMachineFactory;
     private readonly int _linkHopLimit;
     private readonly TransitionRingBuffer _history;
+    private readonly Dictionary<string, NodeDefinition> _nodesById;
+    private readonly Dictionary<(string NodeId, string Port), NodeDefinition> _transitionsBySourcePort;
+    private readonly NodeDefinition _startNode;
+    private readonly NodeDefinition _startTargetNode;
+    private readonly string _startExitPort;
 
     private MachineRunState _state = MachineRunState.Idle;
     private NodeDefinition? _current;
@@ -46,6 +51,19 @@ public class StateMachineInstance
         _subMachineFactory = subMachineFactory;
         _linkHopLimit = linkHopLimit;
         _history = new TransitionRingBuffer(historyCapacity);
+
+        _nodesById = new Dictionary<string, NodeDefinition>(definition.Nodes.Count, StringComparer.Ordinal);
+        foreach (var node in definition.Nodes)
+            _nodesById[node.Id] = node;
+
+        _transitionsBySourcePort = new Dictionary<(string NodeId, string Port), NodeDefinition>(definition.Transitions.Count);
+        foreach (var transition in definition.Transitions)
+            _transitionsBySourcePort[(transition.Source, NormalizePort(transition.Port))] = _nodesById[transition.Target];
+
+        _startNode = definition.Nodes.Single(n => n.Kind == NodeKind.Start);
+        var startTransition = definition.Transitions.Single(t => string.Equals(t.Source, _startNode.Id, StringComparison.Ordinal));
+        _startExitPort = NormalizePort(startTransition.Port);
+        _startTargetNode = _nodesById[startTransition.Target];
     }
 
     public string Name => _definition.Name;
@@ -73,9 +91,8 @@ public class StateMachineInstance
         _faultMessage = null;
         _abortReason = null;
 
-        var start = _definition.Nodes.Single(n => n.Kind == NodeKind.Start);
         _linkHops = 0;
-        Enter(start.Id, port: null, isInitial: true);
+        Enter(_startNode.Id, port: null, isInitial: true);
         return true;
     }
 
@@ -109,7 +126,7 @@ public class StateMachineInstance
         if (_state != MachineRunState.Paused)
             return false;
 
-        if (_current is { Kind: NodeKind.Step })
+        if (_current is { Kind: NodeKind.Step or NodeKind.SubMachine })
         {
             _enteredUtc = _timeProvider.GetUtcNow();
             _timing = true;
@@ -145,6 +162,7 @@ public class StateMachineInstance
         _faultMessage = null;
         _abortReason = null;
         _history.Clear();
+        OnReset();
         return true;
     }
 
@@ -153,9 +171,34 @@ public class StateMachineInstance
         if (_state is MachineRunState.Completed or MachineRunState.Faulted or MachineRunState.Aborted or MachineRunState.Idle)
             return false;
 
+        var elapsed = StepElapsedNow();
+        _timing = false;
+        _accumulatedElapsed = elapsed;
+
         _activeSubMachine?.Abort(reason);
+        if (_current is { Kind: NodeKind.Step } step)
+        {
+            try
+            {
+                OnStepExit(step, new StepContext(_definition.Name, step.Id, elapsed));
+            }
+            catch
+            {
+                // 已在 Abort 清理路徑上，Exit hook 的二次例外直接隔離
+            }
+        }
+
         _state = MachineRunState.Aborted;
         _abortReason = reason;
+        try
+        {
+            OnAbort(reason);
+        }
+        catch
+        {
+            // Abort hook 例外隔離，確保狀態已安全切換至 Aborted
+        }
+
         return true;
     }
 
@@ -196,6 +239,12 @@ public class StateMachineInstance
 
     protected virtual StateMachineInstance? OnCreateSubMachine(NodeDefinition node) =>
         _subMachineFactory?.Invoke(node);
+
+    protected virtual void OnAbort(string reason) =>
+        _handlers.OnAbort?.Invoke(reason);
+
+    protected virtual void OnReset() =>
+        _handlers.OnReset?.Invoke();
 
     private bool TickCurrent(bool stepOnce)
     {
@@ -280,11 +329,31 @@ public class StateMachineInstance
         if (_activeSubMachine is not { } child)
             return FaultResult("MISSING_SUBMACHINE", $"SubMachine 節點 '{node.Id}' 沒有活動子機台。");
 
+        if (node.TimeoutMs is > 0 && StepElapsedNow() > TimeSpan.FromMilliseconds(node.TimeoutMs.Value))
+        {
+            child.Abort($"SubMachineTimeout:{node.Id}");
+            _activeSubMachine = null;
+
+            if (FindTarget(node, "Timeout") is { } timeoutTarget)
+            {
+                Enter(timeoutTarget.Id, "Timeout");
+                return true;
+            }
+
+            return FaultResult("SUBMACHINE_TIMEOUT", $"SubMachine 節點 '{node.Id}' 超過 TimeoutMs={node.TimeoutMs} 且無 'Timeout' 出口。");
+        }
+
         if (stepOnce)
             child.StepOnce();
         else
             child.Tick();
 
+        HandleSubMachineTerminal(node, child);
+        return true;
+    }
+
+    private void HandleSubMachineTerminal(NodeDefinition node, StateMachineInstance child)
+    {
         switch (child.State)
         {
             case MachineRunState.Completed:
@@ -295,29 +364,28 @@ public class StateMachineInstance
                 if (FindTarget(node, outcome) is { } exactTarget)
                 {
                     Enter(exactTarget.Id, outcome);
-                    return true;
+                    return;
                 }
 
                 if (FindTarget(node, "Next") is { } nextTarget)
                 {
                     Enter(nextTarget.Id, "Next");
-                    return true;
+                    return;
                 }
 
-                return FaultResult("MISSING_EXIT", $"SubMachine 節點 '{node.Id}' 無 '{outcome}' 出口也無 'Next' 出口。");
+                Fault("MISSING_EXIT", $"SubMachine 節點 '{node.Id}' 無 '{outcome}' 出口也無 'Next' 出口。");
+                return;
             }
             case MachineRunState.Faulted:
                 if (FindTarget(node, "Fault") is { } faultTarget)
                 {
                     _activeSubMachine = null;
                     Enter(faultTarget.Id, "Fault");
-                    return true;
+                    return;
                 }
 
                 Fault(child.FaultCode ?? "SUBMACHINE_FAULT", child.FaultMessage ?? string.Empty);
-                return true;
-            default:
-                return true;
+                return;
         }
     }
 
@@ -351,20 +419,16 @@ public class StateMachineInstance
         return true;
     }
 
-    private NodeDefinition? FindTarget(NodeDefinition node, string port)
-    {
-        var transition = _definition.Outgoing(node.Id)
-            .FirstOrDefault(t => string.Equals(NormalizePort(t.Port), port, StringComparison.Ordinal));
-        return transition is null ? null : _definition.NodeById(transition.Target);
-    }
+    private NodeDefinition? FindTarget(NodeDefinition node, string port) =>
+        _transitionsBySourcePort.TryGetValue((node.Id, port), out var target) ? target : null;
 
     private static string NormalizePort(string? port) =>
         string.IsNullOrWhiteSpace(port) ? "Next" : port;
 
     private void Enter(string nodeId, string? port, bool isInitial = false)
     {
-        var target = _definition.NodeById(nodeId)
-            ?? throw new InvalidOperationException($"目標節點 '{nodeId}' 不存在。");
+        if (!_nodesById.TryGetValue(nodeId, out var target))
+            throw new InvalidOperationException($"目標節點 '{nodeId}' 不存在。");
 
         if (!isInitial)
             _history.Add(new TransitionRecord(_current?.Id ?? string.Empty, port, target.Id, _timeProvider.GetUtcNow()));
@@ -395,9 +459,7 @@ public class StateMachineInstance
                 break;
             case NodeKind.Start:
                 _timing = false;
-                var exit = _definition.Outgoing(target.Id).Single();
-                var startTarget = _definition.NodeById(exit.Target)!;
-                Enter(startTarget.Id, NormalizePort(exit.Port));
+                Enter(_startTargetNode.Id, _startExitPort);
                 break;
             case NodeKind.Link:
                 _timing = false;
@@ -409,7 +471,7 @@ public class StateMachineInstance
                     break;
                 }
 
-                if (string.IsNullOrWhiteSpace(target.LinkTarget) || _definition.NodeById(target.LinkTarget) is not { } linkTarget)
+                if (string.IsNullOrWhiteSpace(target.LinkTarget) || !_nodesById.TryGetValue(target.LinkTarget, out var linkTarget))
                 {
                     Fault("MISSING_EXIT", $"Link '{target.Id}' 的 LinkTarget 無效。");
                     break;
@@ -418,8 +480,9 @@ public class StateMachineInstance
                 Enter(linkTarget.Id, "Link");
                 break;
             case NodeKind.SubMachine:
-                _timing = false;
                 _accumulatedElapsed = TimeSpan.Zero;
+                _enteredUtc = _timeProvider.GetUtcNow();
+                _timing = _state == MachineRunState.Running;
                 StateMachineInstance? child;
                 try
                 {
@@ -441,11 +504,17 @@ public class StateMachineInstance
                     child.Reset();
 
                 child.Start();
+                _activeSubMachine = child;
+                if (child.State is MachineRunState.Completed or MachineRunState.Faulted)
+                {
+                    HandleSubMachineTerminal(target, child);
+                    break;
+                }
+
                 // 父機 Paused 時經 StepOnce() 進入子機：子機必須同步 Paused，
                 // 否則下一次 StepOnce() 會打進子機 Running 分支而無法推進。
                 if (_state == MachineRunState.Paused)
                     child.Pause();
-                _activeSubMachine = child;
                 break;
             default:
                 _timing = false;

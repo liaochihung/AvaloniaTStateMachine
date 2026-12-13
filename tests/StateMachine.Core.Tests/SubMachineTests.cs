@@ -502,6 +502,124 @@ public class SubMachineTests
         Assert.Equal("MISSING_SUBMACHINE", machine.FaultCode);
     }
 
+    [Fact]
+    public void SubMachine_TimeoutMs_RoutesToTimeoutPort_AndAbortsChild()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var parent = new StateMachineDefinition
+        {
+            Name = "Parent",
+            Nodes =
+            [
+                new NodeDefinition { Id = "start", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "run", Kind = NodeKind.Step },
+                new NodeDefinition { Id = "sub", Kind = NodeKind.SubMachine, SubMachineRef = "Child", TimeoutMs = 1000 },
+                new NodeDefinition { Id = "ok", Kind = NodeKind.Stop, StopOutcome = "Passed" },
+                new NodeDefinition { Id = "timedOut", Kind = NodeKind.Stop, StopOutcome = "TimedOut" },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "start", Target = "run" },
+                new TransitionDefinition { Source = "run", Target = "sub" },
+                new TransitionDefinition { Source = "sub", Port = "Pass", Target = "ok" },
+                new TransitionDefinition { Source = "sub", Port = "Timeout", Target = "timedOut" },
+            ],
+        };
+
+        StateMachineInstance? capturedChild = null;
+        var machine = new StateMachineInstance(
+            parent,
+            new MachineStepHandlers { Steps = new Dictionary<string, StepHandler> { ["run"] = _ => StepOutcome.Next } },
+            time,
+            subMachineFactory: _ => capturedChild = new StateMachineInstance(
+                ChildMachine(),
+                new MachineStepHandlers { Steps = new Dictionary<string, StepHandler> { ["work"] = _ => StepOutcome.Stay } },
+                time));
+
+        machine.Start();
+        machine.Tick(); // run -> sub
+        Assert.NotNull(capturedChild);
+
+        time.Advance(TimeSpan.FromMilliseconds(1001));
+        machine.Tick();
+
+        Assert.Equal(MachineRunState.Completed, machine.State);
+        Assert.Equal("TimedOut", machine.FinalOutcome);
+        Assert.Equal(MachineRunState.Aborted, capturedChild!.State);
+        Assert.Equal("SubMachineTimeout:sub", capturedChild.AbortReason);
+    }
+
+    [Fact]
+    public void SubMachine_TimeoutMs_WithoutTimeoutPort_FaultsSubMachineTimeout()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var parent = new StateMachineDefinition
+        {
+            Name = "Parent",
+            Nodes =
+            [
+                new NodeDefinition { Id = "start", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "run", Kind = NodeKind.Step },
+                new NodeDefinition { Id = "sub", Kind = NodeKind.SubMachine, SubMachineRef = "Child", TimeoutMs = 500 },
+                new NodeDefinition { Id = "ok", Kind = NodeKind.Stop, StopOutcome = "Passed" },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "start", Target = "run" },
+                new TransitionDefinition { Source = "run", Target = "sub" },
+                new TransitionDefinition { Source = "sub", Port = "Pass", Target = "ok" },
+            ],
+        };
+
+        StateMachineInstance? capturedChild = null;
+        var machine = new StateMachineInstance(
+            parent,
+            new MachineStepHandlers { Steps = new Dictionary<string, StepHandler> { ["run"] = _ => StepOutcome.Next } },
+            time,
+            subMachineFactory: _ => capturedChild = new StateMachineInstance(
+                ChildMachine(),
+                new MachineStepHandlers { Steps = new Dictionary<string, StepHandler> { ["work"] = _ => StepOutcome.Stay } },
+                time));
+
+        machine.Start();
+        machine.Tick();
+        time.Advance(TimeSpan.FromMilliseconds(501));
+        machine.Tick();
+
+        Assert.Equal(MachineRunState.Faulted, machine.State);
+        Assert.Equal("SUBMACHINE_TIMEOUT", machine.FaultCode);
+        Assert.Equal(MachineRunState.Aborted, capturedChild!.State);
+    }
+
+    [Fact]
+    public void SubMachine_SyncCompletionOnStart_AdvancesParentImmediately()
+    {
+        var instantChildDef = new StateMachineDefinition
+        {
+            Name = "Instant",
+            Nodes =
+            [
+                new NodeDefinition { Id = "start", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "stop", Kind = NodeKind.Stop, StopOutcome = "Pass" },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "start", Target = "stop" },
+            ],
+        };
+
+        var parent = ParentMachine(
+            [new TransitionDefinition { Source = "sub", Port = "Pass", Target = "done" }],
+            [new NodeDefinition { Id = "done", Kind = NodeKind.Stop, StopOutcome = "InstantOk" }]);
+
+        var machine = BuildParent(parent, instantChildDef);
+        machine.Start();
+        machine.Tick(); // run -> sub -> child Start() immediately completes -> done
+
+        Assert.Equal(MachineRunState.Completed, machine.State);
+        Assert.Equal("InstantOk", machine.FinalOutcome);
+    }
+
     private sealed class DictResolver(Dictionary<string, StateMachineDefinition> map) : ISubMachineResolver
     {
         public StateMachineDefinition? Resolve(string name) =>

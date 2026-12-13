@@ -63,4 +63,8 @@ public sealed record MachineStepHandlers
     public IReadOnlyDictionary<string, Action<StepContext>> StepEnters { get; init; } = new Dictionary<string, Action<StepContext>>();
 
     public IReadOnlyDictionary<string, Action<StepContext>> StepExits { get; init; } = new Dictionary<string, Action<StepContext>>();
+
+    public Action<string>? OnAbort { get; init; }
+
+    public Action? OnReset { get; init; }
 }

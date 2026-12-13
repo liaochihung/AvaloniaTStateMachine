@@ -15,7 +15,7 @@
   - 修正 `SystemControlActor.HandleStepOnceAsync` 在單步多站變更或同時 Fault 時，補發各站 `StationStateChanged` 事件並為所有故障站升起警報。
   - 於 `SystemControlActor` 啟動／重啟時依 `ScanCoordinator` 現況對齊系統狀態，並確保快照查詢整合最新 `ControlSnapshot`，補上對應行為測試與維持 `SupervisoryLeakScanner` 零洩漏。
 
-- [ ] **4. `StateMachine.Core`：`StateMachineInstance` O(1) 熱路徑查表、`Abort`/`Reset` 安全退場 Hook、`SubMachine` 逾時與 `StateMachineBuilder` Factory 鍵修正**
+- [x] **4. `StateMachine.Core`：`StateMachineInstance` O(1) 熱路徑查表、`Abort`/`Reset` 安全退場 Hook、`SubMachine` 逾時與 `StateMachineBuilder` Factory 鍵修正**
   - 在 `StateMachineInstance` 建構時預先建立節點與 `(NodeId, Port)` O(1) 查找表，消除 `Tick()` 期間線性掃描與 `ToList()` 配置。
   - 強化 `Abort()` / `Reset()` 清理契約：停止計時、對當前 Step 執行例外隔離的 `OnStepExit`，並新增 `OnAbort` / `OnReset`（含 `MachineStepHandlers` 選用委派）。
   - 補齊 `SubMachine` 節點 `TimeoutMs` 檢查與 `Start()` 同步完成／故障處理；修正 `StateMachineBuilder.SubMachine` 優先以 `node.Id` 索引 factory（fallback `subMachineRef`）。
