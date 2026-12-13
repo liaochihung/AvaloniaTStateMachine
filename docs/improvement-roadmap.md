@@ -41,16 +41,35 @@
 
 ---
 
-## 第三步 — 視實戰需求遞補
+## 第三步 — 依序推進（A → B → C）
 
-1. **離線模擬 / 除錯模式**：等第二步完成並實際驗證 `Maintenance` + `StepOnce` 後，再評估是否需要無硬體 mock handler 執行與節點斷點。
-2. **編輯器多選與複製 / 貼上**：若視覺編輯器確定作為主要編圖工具，補齊 Rubber-band 多選、批次單次 `PushUndo` 與貼上重導向 transition。
-3. **拓撲分層 Auto Layout**：為視覺編輯器提供真正的分層排版（DAG / Sugiyama 風格），不沿用 `StateMachineBuilder` 的簡易固定網格。
-4. **整機專案檔（`.smproj.json`）**：當多台機台需要統一儲存檔案清單、相對路徑與 Dock 版面設定時導入。
-5. **NuGet 打包**：待公開 API 穩定且確定對外發版時，再補各 `.csproj` 的套件中繼資料與 Roslyn Analyzer 消費端驗證測試。
-6. **PackML 狀態模型 Preset**：僅在實際承接明確要求 ISA-88 / PackML 規範的機台專案時再實作。
-7. **隨新功能順手拆分大型 ViewModel**：待實作多選／批次 Undo 或專案檔時，順手將 `StateMachineWorkspaceViewModel`（915 行）與 `GraphDocumentViewModel`（765 行）內的獨立 Concern（如 `UndoStack`）抽為內部 helper，不為拆行數而製造 pass-through 層。
-8. **執行緒安全契約 XML Doc**：於 `StateMachineInstance` 與 `Abort` 例外隔離邊界補齊註解說明（可隨時順手完成）。
+### 階段 A — `hmi-ui-polish`（✅ 已完成）
+- **HMI 選中態與語意狀態回饋**：模式按鈕（`Auto` / `Manual` / `Maintenance`）與分頁按鈕高亮當前項目；系統狀態與警報徽章依嚴重度呈現語意色。
+- **卡片式 `Production` 儀表總覽**：頂部 KPI 卡片 + 左右雙欄（站別即時狀態／一鍵開啟流程監控 + 操作員模擬控制）。
+- **`FaultPolicy` 跨站故障聯動示範**：新增 `InjectKitchenFault` 觸發廚房站 Fault，直觀呈現 `SupervisoryHost` 自動切入 `Faulted`、級聯 `Abort` 訂單站並升起阻擋警報。
+
+### 階段 B — 節點中斷點與離線模擬除錯
+- 於現有 `Maintenance` + `StepOnce` 之上，擴充節點中斷點（抵達前自動暫停）與無硬體 Mock Handler 離線跑 `.sm.json`，強化工程師單站與多站除錯能力。
+
+### 階段 C — 全自動晶圓切割機實戰範例（Wafer Dicing Saw）
+以真實半導體全自動切割機（Dicing Saw）驗證多站仲裁、雙相機對位與非同步周邊交握：
+- **Cassette Loader / Unloader**：進料、掃片（Slot Mapping）與切後回匣出料。
+- **Wafer Transfer Robot（共享搬運機械手 → `ResourceArbiter`）**：負責 Cassette ↔ Saw Chuck Table ↔ Wafer Washing Station 之間的搬運資源仲裁。
+- **Saw Chuck Table / 切割主站**：
+  - 真空吸附確認 → `SubMachine` 1x 粗對位相機 → `SubMachine` 8x 精對位相機 ＋ DD Motor（θ 旋轉補正；視覺結果透過 `AsyncResultSlot` 無鎖序號匯入）→ 測高（Height Measurement）→ DC Motor 主軸切割 → 切後 Wafer Blow 吹淨。
+- **Wafer Washing Station（獨立並跑清洗站）**：透過 `StationHandshake` 與 Robot 交接洗淨／甩乾流程後送回 Cassette。
+
+---
+
+## 第四步 — 視後續需求遞補
+
+1. **編輯器多選與複製 / 貼上**：若視覺編輯器確定作為主要編圖工具，補齊 Rubber-band 多選、批次單次 `PushUndo` 與貼上重導向 transition。
+2. **拓撲分層 Auto Layout**：為視覺編輯器提供真正的分層排版（DAG / Sugiyama 風格），不沿用 `StateMachineBuilder` 的簡易固定網格。
+3. **整機專案檔（`.smproj.json`）**：當多台機台需要統一儲存檔案清單、相對路徑與 Dock 版面設定時導入。
+4. **NuGet 打包**：待公開 API 穩定且確定對外發版時，再補各 `.csproj` 的套件中繼資料與 Roslyn Analyzer 消費端驗證測試。
+5. **PackML 狀態模型 Preset**：僅在實際承接明確要求 ISA-88 / PackML 規範的機台專案時再實作。
+6. **隨新功能順手拆分大型 ViewModel**：待實作多選／批次 Undo 或專案檔時，順手將 `StateMachineWorkspaceViewModel`（915 行）與 `GraphDocumentViewModel`（765 行）內的獨立 Concern（如 `UndoStack`）抽為內部 helper，不為拆行數而製造 pass-through 層。
+7. **執行緒安全契約 XML Doc**：於 `StateMachineInstance` 與 `Abort` 例外隔離邊界補齊註解說明（可隨時順手完成）。
 
 ---
 
