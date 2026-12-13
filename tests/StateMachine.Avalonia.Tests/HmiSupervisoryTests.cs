@@ -900,4 +900,97 @@ public sealed class HmiSupervisoryTests
             await vm.ShutdownAsync();
         }
     }
+
+    [Fact]
+    public async Task MakeCall_UsesAuthoritativeHostState_WhenCachedSystemStateIsStale()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            // 情境 A：快取仍為 Running，但實際已轉入 Paused -> 不應入隊來電
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+
+            var paused = await vm.SupervisoryHost.PauseAsync();
+            Assert.True(paused.IsAccepted);
+            Assert.Equal(SystemState.Running, vm.SystemState);
+
+            await vm.MakeCallCommand.ExecuteAsync(null);
+            RunUntil(() => false, vm.Simulation.Coordinator, maxCycles: 5);
+            Assert.Equal(0, vm.Simulation.ShopStatus.IncomingCallSequence);
+            Assert.Equal(0, vm.Simulation.OrderStatus.OrdersSaved);
+
+            // 情境 B：快取仍為 Standby，但實際已啟動為 Running -> 應直接入隊且不報重複 Start 錯誤
+            var stopped = await vm.SupervisoryHost.StopAsync();
+            Assert.True(stopped.IsAccepted);
+            vm.RefreshTelemetry();
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+
+            var started = await vm.SupervisoryHost.StartAsync();
+            Assert.True(started.IsAccepted);
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+
+            await vm.MakeCallCommand.ExecuteAsync(null);
+            Assert.Null(vm.LastCommandFeedback);
+            Assert.Equal(SystemState.Running, vm.SystemState);
+
+            RunUntil(() => vm.Simulation.CurrentTelemetry.PizzasBaked >= 1, vm.Simulation.Coordinator);
+            Assert.Equal(1, vm.Simulation.OrderStatus.OrdersSaved);
+            Assert.Equal(1, vm.Simulation.CurrentTelemetry.PizzasBaked);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task InjectKitchenFault_UsesAuthoritativeHostState_WhenCachedSystemStateIsStale()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            // 情境 A：快取仍為 Standby，但實際已 Running -> 應允許注入故障
+            var started = await vm.SupervisoryHost.StartAsync();
+            Assert.True(started.IsAccepted);
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+
+            vm.InjectKitchenFaultCommand.Execute(null);
+            Assert.Null(vm.LastCommandFeedback);
+
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            Assert.True(vm.Simulation.ShopStatus.KitchenFaultRequested);
+            Assert.Equal(MachineRunState.Faulted, vm.Simulation.KitchenStation.State);
+            Assert.Equal("OVEN_OVERHEAT", vm.Simulation.KitchenStation.FaultCode);
+
+            // 復歸至 Standby，再驗證相反方向
+            await WaitForAsync(() => vm.SupervisoryHost.CurrentSnapshot.State == SystemState.Faulted);
+            await vm.SupervisoryHost.AcknowledgeAllAlarmsAsync();
+            vm.ResetCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Standby);
+
+            // 情境 B：快取仍為 Running，但實際已 Paused -> 應拒絕注入並提示 Paused
+            vm.StartCommand.Execute(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+
+            var paused = await vm.SupervisoryHost.PauseAsync();
+            Assert.True(paused.IsAccepted);
+            Assert.Equal(SystemState.Running, vm.SystemState);
+
+            vm.InjectKitchenFaultCommand.Execute(null);
+            Assert.NotNull(vm.LastCommandFeedback);
+            Assert.Contains("Paused", vm.LastCommandFeedback, StringComparison.Ordinal);
+            Assert.False(vm.Simulation.ShopStatus.KitchenFaultRequested);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
 }

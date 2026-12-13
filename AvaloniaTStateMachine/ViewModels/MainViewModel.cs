@@ -211,7 +211,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private void InjectKitchenFault()
     {
         var hostState = SupervisoryHost.CurrentSnapshot.State;
-        if (SystemState == SystemState.Running && hostState == SystemState.Running)
+        if (hostState == SystemState.Running)
         {
             Simulation.InjectKitchenFault();
             LastCommandFeedback = null;
@@ -293,7 +293,8 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// 來電互鎖：Standby 時先經 SupervisoryHost 核准啟動（被拒則寫入回饋且不入隊），
+    /// 來電互鎖：以 SupervisoryHost.CurrentSnapshot.State 為唯一權威；
+    /// Standby 時先經 SupervisoryHost 核准啟動（被拒則寫入回饋且不入隊），
     /// 僅於 Running 時將 MakeCall 命令入隊；不直接呼叫 Coordinator.StartAll()。
     /// </summary>
     [RelayCommand]
@@ -301,7 +302,8 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         try
         {
-            if (SystemState == SystemState.Standby)
+            var hostState = SupervisoryHost.CurrentSnapshot.State;
+            if (hostState == SystemState.Standby)
             {
                 var start = await SupervisoryHost.StartAsync();
                 if (!start.IsAccepted)
@@ -311,9 +313,10 @@ public sealed partial class MainViewModel : ViewModelBase
                 }
 
                 RefreshTelemetry();
+                hostState = SupervisoryHost.CurrentSnapshot.State;
             }
 
-            if (SystemState == SystemState.Running)
+            if (hostState == SystemState.Running)
             {
                 Simulation.EnqueueCall();
                 LastCommandFeedback = null;
@@ -354,23 +357,20 @@ public sealed partial class MainViewModel : ViewModelBase
         KitchenHandshakeText =
             $"Handshake: {telemetry.KitchenHandshakeState} | Oven: {(telemetry.IsOvenReady ? "Ready" : "Busy/Off")}";
 
-        var interrupt = Simulation.Coordinator.ActiveInterrupt;
-        StationStateText = interrupt != InterruptSignal.None
-            ? $"E-STOP ({Simulation.PizzaOrder.State})"
-            : $"PizzaOrder: {Simulation.PizzaOrder.State} | Kitchen: {Simulation.KitchenStation.State}";
-
-        // 站別摘要：有掃描快照時含狀態與當前節點；快照尚未發布時安全退回機台自身狀態。
         var controlSnapshot = Simulation.Coordinator.CurrentSnapshot;
         var pizzaRuntime = controlSnapshot?.Stations.FirstOrDefault(s => s.MachineName == "PizzaOrder");
         var kitchenRuntime = controlSnapshot?.Stations.FirstOrDefault(s => s.MachineName == "KitchenStation");
-        PizzaOrderStatusText = FormatStationText(
-            "PizzaOrder",
-            pizzaRuntime?.State ?? Simulation.PizzaOrder.State,
-            pizzaRuntime?.CurrentNodeId ?? Simulation.PizzaOrder.CurrentNodeId);
-        KitchenStatusText = FormatStationText(
-            "Kitchen",
-            kitchenRuntime?.State ?? Simulation.KitchenStation.State,
-            kitchenRuntime?.CurrentNodeId ?? Simulation.KitchenStation.CurrentNodeId);
+        var pizzaState = pizzaRuntime?.State ?? MachineRunState.Idle;
+        var kitchenState = kitchenRuntime?.State ?? MachineRunState.Idle;
+
+        var interrupt = Simulation.Coordinator.ActiveInterrupt;
+        StationStateText = interrupt != InterruptSignal.None
+            ? $"E-STOP ({pizzaState})"
+            : $"PizzaOrder: {pizzaState} | Kitchen: {kitchenState}";
+
+        // 站別摘要：完全由不可變掃描快照投影；快照尚未發布時安全退回 Idle。
+        PizzaOrderStatusText = FormatStationText("PizzaOrder", pizzaState, pizzaRuntime?.CurrentNodeId);
+        KitchenStatusText = FormatStationText("Kitchen", kitchenState, kitchenRuntime?.CurrentNodeId);
         LastBakedReceiptText = telemetry.LastBakedReceipt ?? "None yet";
     }
 
