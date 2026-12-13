@@ -188,10 +188,22 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
 
         if (kind != NodeKind.Start)
             EnsureInputPort(node);
-        if (kind == NodeKind.Start)
-            AddOutputPort(node, "Next");
+        switch (kind)
+        {
+            // WinForms 式拖放：新節點直接自帶可拉線的預設出口
+            case NodeKind.Start:
+            case NodeKind.Step:
+            case NodeKind.SubMachine:
+                AddOutputPort(node, "Next");
+                break;
+            case NodeKind.Decision:
+                AddOutputPort(node, "True");
+                AddOutputPort(node, "False");
+                break;
+        }
 
         Nodes.Add(node);
+        RecomputePortLabels(node);
         UpdatePortAnchors(node);
         SelectedNode = node;
         RefreshDiagnostics();

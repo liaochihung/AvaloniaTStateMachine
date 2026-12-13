@@ -26,6 +26,12 @@ public partial class StateMachineCanvas : UserControl
     public event EventHandler<OpenSubMachineRequestedEventArgs>? OpenSubMachineRequested;
     public event EventHandler<OpenCodeRequestedEventArgs>? OpenCodeRequested;
 
+    /// <summary>
+    /// The data format key used to carry NodeKind strings during drag-and-drop.
+    /// </summary>
+    internal static readonly DataFormat<string> NodeKindFormat =
+        DataFormat.CreateStringApplicationFormat("nodify-node-kind");
+
     public StateMachineCanvas()
     {
         InitializeComponent();
@@ -34,6 +40,8 @@ public partial class StateMachineCanvas : UserControl
         Editor.ItemsDragCompletedCommand = new DelegateCommand(_ => GraphDocument?.CommitNodeDrag());
         AddHandler(PointerPressedEvent, OnCanvasPointerPressed, RoutingStrategies.Tunnel, true);
         AddHandler(KeyDownEvent, OnCanvasKeyDown, RoutingStrategies.Tunnel, true);
+        DragDrop.AddDragOverHandler(Editor, OnEditorDragOver);
+        DragDrop.AddDropHandler(Editor, OnEditorDrop);
     }
 
     private void OnConnectionCompleted(object? parameter)
@@ -95,6 +103,47 @@ public partial class StateMachineCanvas : UserControl
         };
         if (delta != (0d, 0d) && document.NudgeSelectedNode(delta.Item1, delta.Item2))
             e.Handled = true;
+    }
+
+    /// <summary>
+    /// Returns true if the drag data contains a valid NodeKind string.
+    /// Tries the custom NodeKind format first, then falls back to plain text.
+    /// </summary>
+    internal static bool TryParseNodeKind(IDataTransfer data, out NodeKind kind)
+    {
+        kind = default;
+        string? value = data.TryGetValue(NodeKindFormat);
+        if (value is null)
+            value = data.TryGetText();
+        return !string.IsNullOrEmpty(value) && Enum.TryParse<NodeKind>(value, out kind);
+    }
+
+    private void OnEditorDragOver(object? sender, DragEventArgs e)
+    {
+        if (GraphDocument?.EditorMode != EditorMode.Design)
+        {
+            e.DragEffects = DragDropEffects.None;
+            return;
+        }
+        if (!TryParseNodeKind(e.DataTransfer, out _))
+        {
+            e.DragEffects = DragDropEffects.None;
+            return;
+        }
+        e.DragEffects = DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    private void OnEditorDrop(object? sender, DragEventArgs e)
+    {
+        if (GraphDocument is not { EditorMode: EditorMode.Design } document)
+            return;
+        if (!TryParseNodeKind(e.DataTransfer, out var kind))
+            return;
+        var point = Editor.GetLocationInsideEditor(e);
+        document.AddNode(kind, point);
+        e.DragEffects = DragDropEffects.Copy;
+        e.Handled = true;
     }
 
     private void OnCanvasPointerPressed(object? sender, PointerPressedEventArgs e)

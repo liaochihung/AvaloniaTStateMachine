@@ -458,7 +458,8 @@ public sealed partial class MainViewModel : ViewModelBase
         workspace.LayoutMode = WorkspaceLayoutMode.Single;
         workspace.Panes[0].OpenTab(pizzaDoc);
         workspace.ActiveDocument = pizzaDoc;
-        workspace.IsReadOnlyMonitor = true;
+        workspace.IsReadOnlyMonitor = false;
+        workspace.IsExecutionToolbarVisible = false;
         workspace.EditorMode = EditorMode.Monitor;
         workspace.AttachCoordinator(Simulation.Coordinator);
         return workspace;

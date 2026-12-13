@@ -37,6 +37,7 @@
 
   <nodify:NodifyEditor x:Name="Editor"
                        Background="Transparent"
+                       DragDrop.AllowDrop="True"
                        ItemsSource="{Binding #CanvasRoot.GraphDocument.Nodes}"
                        SelectedItem="{Binding #CanvasRoot.GraphDocument.SelectedNode}"
                        Connections="{Binding #CanvasRoot.GraphDocument.Transitions}"
@@ -60,10 +61,11 @@
                      Points="84,2 166,52 84,102 2,52"
                      Fill="#6B5518" Stroke="#E8B84B" StrokeThickness="2"
                      IsVisible="{Binding IsDecision}" />
-            <Ellipse x:Name="LinkCircle"
-                     Width="44" Height="44"
-                     Fill="#0F5661" Stroke="#2EC4B6" StrokeThickness="2"
-                     IsVisible="{Binding IsLink}" />
+            <Border x:Name="LinkCircle"
+                    Margin="2"
+                    CornerRadius="18"
+                    Background="#0F5661" BorderBrush="#2EC4B6" BorderThickness="2"
+                    IsVisible="{Binding IsLink}" />
 
             <TextBlock Text="{Binding DisplayName}"
                        Foreground="White"
@@ -77,11 +79,13 @@
 
             <TextBlock Text="{Binding LinkTarget}"
                        Foreground="#9FE8DF"
-                       FontSize="10"
+                       FontSize="11"
                        TextAlignment="Center"
-                       TextWrapping="Wrap"
-                       Margin="6"
+                       HorizontalAlignment="Center"
                        VerticalAlignment="Center"
+                       TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis"
+                       Margin="6"
                        IsVisible="{Binding IsLink}" />
 
             <TextBlock Text="{Binding StopOutcome}"
@@ -144,23 +148,12 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:PortViewModel}">
-                  <StackPanel Orientation="Vertical"
-                              Canvas.Left="{Binding MarkerLeft}"
-                              Canvas.Top="{Binding MarkerTop}">
-                    <nodifyc:Connector Anchor="{Binding Anchor, Mode=TwoWay}"
-                                       Width="12" Height="12"
-                                       HorizontalAlignment="Left"
-                                       IsHitTestVisible="{Binding #CanvasRoot.GraphDocument.IsDesignMode}" />
-                    <Border Background="#CC10151C"
-                            CornerRadius="3"
-                            Padding="3,0"
-                            Margin="0,2,0,0"
-                            IsVisible="{Binding ShowNameLabel}">
-                      <TextBlock Text="{Binding Name}"
-                                 Foreground="#D7E3F0"
-                                 FontSize="10" />
-                    </Border>
-                  </StackPanel>
+                  <nodifyc:Connector Anchor="{Binding Anchor, Mode=TwoWay}"
+                                     Width="12" Height="12"
+                                     Canvas.Left="{Binding MarkerLeft}"
+                                     Canvas.Top="{Binding MarkerTop}"
+                                     HorizontalAlignment="Left"
+                                     IsHitTestVisible="{Binding #CanvasRoot.GraphDocument.IsDesignMode}" />
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>

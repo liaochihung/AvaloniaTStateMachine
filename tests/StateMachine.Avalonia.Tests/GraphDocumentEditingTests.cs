@@ -69,6 +69,47 @@ public class GraphDocumentEditingTests : IDisposable
     }
 
     [Fact]
+    public void AddNode_NewNodes_CarryDefaultOutputPorts()
+    {
+        var document = CreateDocument();
+
+        var step = document.AddNode(NodeKind.Step);
+        Assert.Equal("Next", Assert.Single(step.OutputPorts).Name);
+
+        var sub = document.AddNode(NodeKind.SubMachine);
+        Assert.Equal("Next", Assert.Single(sub.OutputPorts).Name);
+
+        var decision = document.AddNode(NodeKind.Decision);
+        Assert.Equal(["True", "False"], decision.OutputPorts.Select(p => p.Name));
+
+        // Stop / Link 無出口；Start 維持原本 "Next"
+        Assert.Empty(document.AddNode(NodeKind.Stop).OutputPorts);
+        Assert.Empty(document.AddNode(NodeKind.Link).OutputPorts);
+    }
+
+    [Fact]
+    public void AddTransition_FromPrebuiltDefaultPort_ReusesPortAndStaysDefinitionCompatible()
+    {
+        var document = CreateDocument();
+        var step = document.AddNode(NodeKind.Step);
+        var target = document.AddNode(NodeKind.Step);
+
+        Assert.True(document.AddTransition(step, target));
+
+        // 預建的 "Next" 出口被直接重用，不會多出一條同名出口
+        Assert.Equal("Next", Assert.Single(step.OutputPorts).Name);
+        Assert.True(step.OutputPorts.Single().IsConnected);
+
+        // ToDefinition 仍維持 "Next" 預設轉移相容（null/"Next" 皆視為預設出口）
+        var definition = document.ToDefinition();
+        var transition = Assert.Single(definition.Transitions,
+            t => t.Source == step.Id);
+        Assert.True(transition.Port is null or "Next");
+        Assert.Equal("Next", document.Transitions.Single(
+            t => t.SourcePort.NodeId == step.Id).DisplayPortName);
+    }
+
+    [Fact]
     public void AddNode_ConflictingId_KeepsIncrementing()
     {
         var document = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
@@ -105,7 +146,7 @@ public class GraphDocumentEditingTests : IDisposable
 
         Assert.True(document.AddTransition(decision, target, "True"));
 
-        var port = Assert.Single(decision.OutputPorts);
+        var port = decision.OutputPorts.Single(p => p.Name == "True");
         Assert.Equal("True", port.Name);
         Assert.True(port.IsConnected);
         Assert.True(port.ShowNameLabel);

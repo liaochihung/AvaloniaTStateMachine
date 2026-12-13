@@ -14,6 +14,15 @@ public sealed partial class TransitionViewModel : ObservableObject
 
     public string DisplayPortName => PortName ?? "Next";
 
+    /// <summary>
+    /// Returns the port display name only when it carries a meaningful branch/outcome name
+    /// (not null and not the default "Next" flow).
+    /// </summary>
+    public string? ConnectionLabel =>
+        PortName is not null && !string.Equals(PortName, "Next", StringComparison.Ordinal)
+            ? PortName
+            : null;
+
     public SemanticTone SemanticTone { get; init; } = SemanticTone.Normal;
 
     public IBrush StrokeBrush => SemanticTone switch
