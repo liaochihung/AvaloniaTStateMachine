@@ -7,7 +7,7 @@
   - 實作 `CreateRequester(string requesterId)` 角色與身份隔離、嚴格有界總配額與單站配額、管線重疊（`Complete`/`Fail` 即釋放 `IsBusy`），以及 `PriorityFifo` 排程。
   - 於 `tests/StateMachine.Core.Tests/ResourceArbiterTests.cs` 撰寫對應行為測試。
 
-- [ ] **2. 實作 `FairRoundRobin` 公平輪詢、全生命週期 `Cancel`、遲到防呆與 `Reset()` 單調性**
+- [x] **2. 實作 `FairRoundRobin` 公平輪詢、全生命週期 `Cancel`、遲到防呆與 `Reset()` 單調性**
   - 驗證並完善 `ArbitrationPolicy.FairRoundRobin` 在多站持續送單下的無飢餓輪詢與最高優先權規則。
   - 驗證並完善 `Cancel(expectedRequestId)` 於 `Queued` / `Busy` / `Completed` / `Faulted` 四種狀態的行為、`IsRequestActive(requestId)` 與遲到 `Complete`/`Fail` 免疫，以及 `Reset()` 後序號單調遞增與既有用戶端句柄復用。
 
