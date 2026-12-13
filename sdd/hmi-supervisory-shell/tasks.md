@@ -24,7 +24,7 @@
   - 重構 `MainWindow.axaml` 與 `MainWindow.axaml.cs`：頂部整機主控列（狀態徽章、模式切換、生命週期指令、警報計數徽章、匯出診斷、`E-STOP`）、命令回饋列、分頁內容區（生產主頁 / 唯讀流程監控 / 警報中心）與 `StorageProvider` 存檔處理。
   - 補齊 Headless UI 冒煙測試驗證分頁切換、內嵌 Workspace 唯讀工具列隱藏與 E-Stop 顯示。
 
-- [ ] **6. 更新路線圖狀態與全方案最終驗證**
+- [x] **6. 更新路線圖狀態與全方案最終驗證**
   - 更新 `docs/improvement-roadmap.md` 中第二步進度狀態。
   - 執行完整建置與全測試閘門（含既有全部測試與公開 API 零洩漏檢查）。
 
