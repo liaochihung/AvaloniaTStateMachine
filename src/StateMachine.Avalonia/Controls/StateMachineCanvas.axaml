@@ -35,22 +35,31 @@
     <StyleInclude Source="avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml" />
   </UserControl.Styles>
 
-  <nodify:NodifyEditor x:Name="Editor"
-                       Background="Transparent"
-                       DragDrop.AllowDrop="True"
-                       ItemsSource="{Binding #CanvasRoot.GraphDocument.Nodes}"
-                       SelectedItem="{Binding #CanvasRoot.GraphDocument.SelectedNode}"
-                       Connections="{Binding #CanvasRoot.GraphDocument.Transitions}"
-                       SelectedConnection="{Binding #CanvasRoot.GraphDocument.SelectedTransition}">
+  <Panel>
+    <nodify:NodifyEditor x:Name="Editor"
+                         Background="Transparent"
+                         DisplayConnectionsOnTop="True"
+                         DragDrop.AllowDrop="True"
+                         ItemsSource="{Binding #CanvasRoot.GraphDocument.Nodes}"
+                         SelectedItem="{Binding #CanvasRoot.GraphDocument.SelectedNode}"
+                         Connections="{Binding #CanvasRoot.GraphDocument.Transitions}"
+                         SelectedConnection="{Binding #CanvasRoot.GraphDocument.SelectedTransition}">
     <nodify:NodifyEditor.DataTemplates>
       <DataTemplate DataType="{x:Type vm:NodeViewModel}">
         <Border Width="{Binding NodeWidth}"
                 Height="{Binding NodeHeight}"
                 Background="{Binding NodeBackground}"
                 BorderBrush="{Binding NodeBorderBrush}"
-                BorderThickness="{Binding NodeBorderThickness}"
+                BorderThickness="{Binding CardBorderThickness}"
                 CornerRadius="{Binding NodeCornerRadius}">
           <Panel>
+            <Rectangle Stroke="{Binding NodeBorderBrush}"
+                       StrokeThickness="{Binding BorderStrokeThickness}"
+                       StrokeDashArray="{Binding BorderDashArray}"
+                       RadiusX="{Binding BorderCornerRadiusValue}"
+                       RadiusY="{Binding BorderCornerRadiusValue}"
+                       IsHitTestVisible="False"
+                       IsVisible="{Binding HasCustomBorderDash}" />
             <Border x:Name="StopFrame" Margin="4"
                     CornerRadius="999" BorderThickness="2" BorderBrush="#E74C3C"
                     IsVisible="{Binding IsStop}" />
@@ -59,18 +68,22 @@
                     IsVisible="{Binding IsSubMachine}" />
             <Polygon x:Name="DiamondShape"
                      Points="84,2 166,52 84,102 2,52"
-                     Fill="#6B5518" Stroke="#E8B84B" StrokeThickness="2"
+                     Fill="{Binding DecisionFillBrush}"
+                     Stroke="{Binding DecisionStrokeBrush}"
+                     StrokeThickness="2"
+                     StrokeDashArray="{Binding BorderDashArray}"
                      IsVisible="{Binding IsDecision}" />
             <Border x:Name="LinkCircle"
                     Margin="2"
                     CornerRadius="18"
-                    Background="#0F5661" BorderBrush="#2EC4B6" BorderThickness="2"
+                    Background="{Binding LinkCircleBrush}" BorderBrush="{Binding LinkCircleStrokeBrush}" BorderThickness="2"
                     IsVisible="{Binding IsLink}" />
 
             <TextBlock Text="{Binding DisplayName}"
-                       Foreground="White"
-                       FontSize="13"
-                       FontWeight="SemiBold"
+                       Foreground="{Binding NodeTextBrush}"
+                       FontSize="{Binding EffectiveFontSize}"
+                       FontWeight="{Binding EffectiveFontWeight}"
+                       FontStyle="{Binding EffectiveFontStyle}"
                        TextAlignment="Center"
                        TextWrapping="Wrap"
                        Margin="10"
@@ -78,8 +91,10 @@
                        IsVisible="{Binding !IsLink}" />
 
             <TextBlock Text="{Binding LinkTarget}"
-                       Foreground="#9FE8DF"
-                       FontSize="11"
+                       Foreground="{Binding NodeTextBrush}"
+                       FontSize="{Binding EffectiveFontSize}"
+                       FontWeight="{Binding EffectiveFontWeight}"
+                       FontStyle="{Binding EffectiveFontStyle}"
                        TextAlignment="Center"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"
@@ -157,10 +172,135 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+
+            <!-- 8-point connection anchor handles (shown while dragging a wire endpoint) -->
+            <Panel Margin="-5" IsHitTestVisible="False" IsVisible="{Binding ShowAnchorPoints}">
+              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Top" />
+              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Center" VerticalAlignment="Top" />
+              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Top" />
+              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Center" />
+              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" />
+              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Center" />
+            </Panel>
           </Panel>
         </Border>
       </DataTemplate>
     </nodify:NodifyEditor.DataTemplates>
-  </nodify:NodifyEditor>
+    </nodify:NodifyEditor>
+
+    <!-- Bottom-right Minimap + Hand/Select & Zoom Controls HUD -->
+    <StackPanel x:Name="CanvasHud"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                Margin="12"
+                Spacing="6">
+      <Border Background="{DynamicResource SmSurfacePanel}"
+              BorderBrush="{DynamicResource SmBorderStrong}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="4"
+              Width="192"
+              Height="126"
+              Opacity="0.94">
+        <nodify:Minimap x:Name="CanvasMinimap"
+                        Background="{DynamicResource SmSurfaceCanvas}"
+                        ItemsSource="{Binding #Editor.ItemsSource}"
+                        ItemsExtent="{Binding #Editor.ItemsExtent}"
+                        ViewportSize="{Binding #Editor.ViewportSize}"
+                        ViewportLocation="{Binding #Editor.ViewportLocation, Mode=TwoWay}"
+                        ResizeToViewport="True"
+                        MaxViewportOffset="200,200">
+          <nodify:Minimap.ItemTemplate>
+            <DataTemplate DataType="{x:Type vm:NodeViewModel}">
+              <Border Width="{Binding NodeWidth}"
+                      Height="{Binding NodeHeight}"
+                      Background="{Binding NodeBackground}"
+                      BorderBrush="{Binding NodeBorderBrush}"
+                      BorderThickness="2"
+                      CornerRadius="{Binding NodeCornerRadius}" />
+            </DataTemplate>
+          </nodify:Minimap.ItemTemplate>
+        </nodify:Minimap>
+      </Border>
+
+      <Border Background="{DynamicResource SmSurfacePanel}"
+              BorderBrush="{DynamicResource SmBorderStrong}"
+              BorderThickness="1"
+              CornerRadius="8"
+              Padding="4"
+              HorizontalAlignment="Right"
+              Opacity="0.96">
+        <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+          <ToggleButton x:Name="SelectToolButton"
+                        Click="OnSelectToolClick"
+                        IsChecked="True"
+                        Width="28" Height="28" Padding="4"
+                        ToolTip.Tip="選取與編輯模式 (V)"
+                        AutomationProperties.Name="選取模式">
+            <PathIcon Width="13" Height="13" Data="M3,2 L13,8 L8.5,9.5 L7,14 Z" />
+          </ToggleButton>
+          <ToggleButton x:Name="HandToolButton"
+                        Click="OnHandToolClick"
+                        IsChecked="False"
+                        Width="28" Height="28" Padding="4"
+                        ToolTip.Tip="手掌平移模式 (H)：按住左鍵拖曳移動整個畫布"
+                        AutomationProperties.Name="手掌平移模式">
+            <PathIcon Width="14" Height="14" Data="M7,2 A1,1 0 0 1 8,3 V7.5 H8.5 V2.5 A1,1 0 0 1 10.5,2.5 V7.5 H11 V4 A1,1 0 0 1 13,4 V9.5 C13,12.5 11,14.5 8.5,14.5 C6,14.5 4.5,13 3.5,10.5 L2.2,7.5 A1,1 0 0 1 4,6.5 L5.5,8.5 V3.5 A1,1 0 0 1 7,2 Z" />
+          </ToggleButton>
+
+          <Rectangle Width="1" Height="18" Fill="{DynamicResource SmBorderStrong}" Margin="3,0" />
+
+          <Button Click="OnZoomOutClick"
+                  Width="28" Height="28" Padding="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  ToolTip.Tip="縮小 (-)"
+                  AutomationProperties.Name="縮小畫布">
+            <Canvas Width="16" Height="16">
+              <Ellipse Canvas.Left="2" Canvas.Top="2" Width="9" Height="9"
+                       Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.6" />
+              <Line StartPoint="9.5,9.5" EndPoint="14,14"
+                    Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" />
+              <Line StartPoint="4.5,6.5" EndPoint="8.5,6.5"
+                    Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.5" StrokeLineCap="Round" />
+            </Canvas>
+          </Button>
+          <Button Click="OnResetZoomClick"
+                  MinWidth="46" Height="28" Padding="4,0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  ToolTip.Tip="點擊重設為 100%"
+                  AutomationProperties.Name="重設縮放比例">
+            <TextBlock x:Name="ZoomPercentText" Text="100%" FontSize="11" FontWeight="SemiBold" />
+          </Button>
+          <Button Click="OnZoomInClick"
+                  Width="28" Height="28" Padding="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  ToolTip.Tip="放大 (+)"
+                  AutomationProperties.Name="放大畫布">
+            <Canvas Width="16" Height="16">
+              <Ellipse Canvas.Left="2" Canvas.Top="2" Width="9" Height="9"
+                       Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.6" />
+              <Line StartPoint="9.5,9.5" EndPoint="14,14"
+                    Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" />
+              <Line StartPoint="4.5,6.5" EndPoint="8.5,6.5"
+                    Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.5" StrokeLineCap="Round" />
+              <Line StartPoint="6.5,4.5" EndPoint="6.5,8.5"
+                    Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.5" StrokeLineCap="Round" />
+            </Canvas>
+          </Button>
+          <Button Click="OnFitToScreenClick"
+                  Width="28" Height="28" Padding="0"
+                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                  ToolTip.Tip="縮放至符合視窗"
+                  AutomationProperties.Name="符合視窗">
+            <Path Width="14" Height="14" Stretch="Uniform"
+                  Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.6" StrokeLineCap="Round"
+                  Data="M2,6 V2 H6 M10,2 H14 V6 M14,10 V14 H10 M6,14 H2 V10" />
+          </Button>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </Panel>
 
 </UserControl>

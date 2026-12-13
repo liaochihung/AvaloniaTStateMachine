@@ -285,11 +285,9 @@
                         ItemsSource="{Binding TreeItems}"
                         ItemTemplate="{StaticResource TreeNodeTemplate}"
                         MaxHeight="360" />
-          <StackPanel IsVisible="{Binding IsDesignMode}" Spacing="5" Margin="0,12,0,0">
-            <TextBlock Text="節點工具箱" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
+          <StackPanel x:Name="ToolboxPanel" IsVisible="{Binding IsDesignMode}" Spacing="5" Margin="0,12,0,0">
+            <TextBlock Text="節點工具箱（可拖曳至畫布）" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
             <Button Tag="Start" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
-                    PointerPressed="OnToolboxButtonPointerPressed"
-                    PointerMoved="OnToolboxButtonPointerMoved"
                     AutomationProperties.Name="新增 Start 節點"
                     HorizontalContentAlignment="Left" Padding="8,5">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -298,8 +296,6 @@
               </StackPanel>
             </Button>
             <Button Tag="Step" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
-                    PointerPressed="OnToolboxButtonPointerPressed"
-                    PointerMoved="OnToolboxButtonPointerMoved"
                     AutomationProperties.Name="新增 Step 節點"
                     HorizontalContentAlignment="Left" Padding="8,5">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -308,8 +304,6 @@
               </StackPanel>
             </Button>
             <Button Tag="Decision" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
-                    PointerPressed="OnToolboxButtonPointerPressed"
-                    PointerMoved="OnToolboxButtonPointerMoved"
                     AutomationProperties.Name="新增 Decision 節點"
                     HorizontalContentAlignment="Left" Padding="8,5">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -318,8 +312,6 @@
               </StackPanel>
             </Button>
             <Button Tag="SubMachine" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
-                    PointerPressed="OnToolboxButtonPointerPressed"
-                    PointerMoved="OnToolboxButtonPointerMoved"
                     AutomationProperties.Name="新增 SubMachine 節點"
                     HorizontalContentAlignment="Left" Padding="8,5">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -328,8 +320,6 @@
               </StackPanel>
             </Button>
             <Button Tag="Link" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
-                    PointerPressed="OnToolboxButtonPointerPressed"
-                    PointerMoved="OnToolboxButtonPointerMoved"
                     AutomationProperties.Name="新增 Link 節點"
                     HorizontalContentAlignment="Left" Padding="8,5">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -338,8 +328,6 @@
               </StackPanel>
             </Button>
             <Button Tag="Stop" Click="OnAddNodeClick" HorizontalAlignment="Stretch"
-                    PointerPressed="OnToolboxButtonPointerPressed"
-                    PointerMoved="OnToolboxButtonPointerMoved"
                     AutomationProperties.Name="新增 Stop 節點"
                     HorizontalContentAlignment="Left" Padding="8,5">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -451,6 +439,164 @@
                            AutomationProperties.LabeledBy="{Binding #LinkTargetFieldLabel}"
                            PlaceholderText="LinkTarget" />
                 </StackPanel>
+
+                <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" />
+                <TextBlock Text="節點樣式" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
+                <StackPanel Spacing="6">
+                  <TextBlock x:Name="NodeFillFieldLabel" Text="Fill" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                    <ColorPicker Grid.Column="0"
+                                 Color="{Binding ActiveDocument.SelectedNodeFillAvaloniaColor, Mode=TwoWay}"
+                                 IsAlphaEnabled="False"
+                                 AutomationProperties.Name="選擇填滿色彩" />
+                    <TextBox Grid.Column="1"
+                             Text="{Binding ActiveDocument.SelectedNodeFillColor, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                             AutomationProperties.LabeledBy="{Binding #NodeFillFieldLabel}"
+                             AutomationProperties.Name="節點填滿色彩"
+                             PlaceholderText="預設 (Hex #RRGGBB)" />
+                  </Grid>
+
+                  <TextBlock x:Name="NodeBorderFieldLabel" Text="Border" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                    <ColorPicker Grid.Column="0"
+                                 Color="{Binding ActiveDocument.SelectedNodeBorderAvaloniaColor, Mode=TwoWay}"
+                                 IsAlphaEnabled="False"
+                                 AutomationProperties.Name="選擇框線色彩" />
+                    <TextBox Grid.Column="1"
+                             Text="{Binding ActiveDocument.SelectedNodeBorderColor, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                             AutomationProperties.LabeledBy="{Binding #NodeBorderFieldLabel}"
+                             AutomationProperties.Name="節點框線色彩"
+                             PlaceholderText="預設 (Hex #RRGGBB)" />
+                  </Grid>
+
+                  <TextBlock x:Name="NodeTextFieldLabel" Text="Text" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                    <ColorPicker Grid.Column="0"
+                                 Color="{Binding ActiveDocument.SelectedNodeTextAvaloniaColor, Mode=TwoWay}"
+                                 IsAlphaEnabled="False"
+                                 AutomationProperties.Name="選擇文字色彩" />
+                    <TextBox Grid.Column="1"
+                             Text="{Binding ActiveDocument.SelectedNodeTextColor, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                             AutomationProperties.LabeledBy="{Binding #NodeTextFieldLabel}"
+                             AutomationProperties.Name="節點文字色彩"
+                             PlaceholderText="預設 (Hex #RRGGBB)" />
+                  </Grid>
+
+                  <TextBlock x:Name="NodeBorderStyleLabel" Text="框線樣式" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                  <ComboBox ItemsSource="{x:Static vm:GraphDocumentViewModel.LineStyleOptions}"
+                            SelectedItem="{Binding ActiveDocument.SelectedNodeBorderStyle, Mode=TwoWay}"
+                            AutomationProperties.LabeledBy="{Binding #NodeBorderStyleLabel}"
+                            AutomationProperties.Name="節點框線樣式"
+                            HorizontalAlignment="Stretch" />
+
+                  <TextBlock x:Name="NodeFontLabel" Text="字體大小與樣式" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                    <ComboBox Grid.Column="0"
+                              ItemsSource="{x:Static vm:GraphDocumentViewModel.FontSizeOptions}"
+                              SelectedItem="{Binding ActiveDocument.SelectedNodeFontSize, Mode=TwoWay}"
+                              AutomationProperties.LabeledBy="{Binding #NodeFontLabel}"
+                              AutomationProperties.Name="節點字體大小"
+                              HorizontalAlignment="Stretch" />
+                    <ToggleButton Grid.Column="1"
+                                  Content="B"
+                                  FontWeight="Bold"
+                                  Width="34"
+                                  HorizontalContentAlignment="Center"
+                                  IsChecked="{Binding ActiveDocument.SelectedNodeIsBold, Mode=TwoWay}"
+                                  ToolTip.Tip="粗體"
+                                  AutomationProperties.Name="節點文字粗體" />
+                    <ToggleButton Grid.Column="2"
+                                  Content="I"
+                                  FontStyle="Italic"
+                                  Width="34"
+                                  HorizontalContentAlignment="Center"
+                                  IsChecked="{Binding ActiveDocument.SelectedNodeIsItalic, Mode=TwoWay}"
+                                  ToolTip.Tip="斜體"
+                                  AutomationProperties.Name="節點文字斜體" />
+                  </Grid>
+                </StackPanel>
+                <TextBlock Text="常用色票（套用 Fill + Border）" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" />
+                <WrapPanel>
+                  <Button Tag="#EF4444" Click="OnNodeSwatchClick" Background="#EF4444" Width="28" Height="20" Margin="0,0,6,6" ToolTip.Tip="#EF4444" AutomationProperties.Name="色票 #EF4444" />
+                  <Button Tag="#F59E0B" Click="OnNodeSwatchClick" Background="#F59E0B" Width="28" Height="20" Margin="0,0,6,6" ToolTip.Tip="#F59E0B" AutomationProperties.Name="色票 #F59E0B" />
+                  <Button Tag="#22C55E" Click="OnNodeSwatchClick" Background="#22C55E" Width="28" Height="20" Margin="0,0,6,6" ToolTip.Tip="#22C55E" AutomationProperties.Name="色票 #22C55E" />
+                  <Button Tag="#3B82F6" Click="OnNodeSwatchClick" Background="#3B82F6" Width="28" Height="20" Margin="0,0,6,6" ToolTip.Tip="#3B82F6" AutomationProperties.Name="色票 #3B82F6" />
+                  <Button Tag="#8B5CF6" Click="OnNodeSwatchClick" Background="#8B5CF6" Width="28" Height="20" Margin="0,0,6,6" ToolTip.Tip="#8B5CF6" AutomationProperties.Name="色票 #8B5CF6" />
+                  <Button Tag="#1E293B" Click="OnNodeSwatchClick" Background="#1E293B" Width="28" Height="20" Margin="0,0,6,6" ToolTip.Tip="#1E293B" AutomationProperties.Name="色票 #1E293B" />
+                </WrapPanel>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                  <Button Grid.Column="0"
+                          Content="設為此類型預設"
+                          Command="{Binding ActiveDocument.SetSelectedNodeStyleAsKindDefaultCommand}"
+                          AutomationProperties.Name="設為此類型預設樣式"
+                          HorizontalAlignment="Stretch" />
+                  <Button Grid.Column="1"
+                          Content="重設預設"
+                          Command="{Binding ActiveDocument.ResetSelectedNodeStyleCommand}"
+                          AutomationProperties.Name="重設節點預設樣式"
+                          HorizontalAlignment="Stretch" />
+                </Grid>
+              </StackPanel>
+
+              <!-- Selected Transition Style Form -->
+              <StackPanel IsVisible="{Binding ActiveDocument.HasSelectedTransition, FallbackValue=False}" Spacing="6">
+                <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" />
+                <TextBlock Text="連線屬性與樣式" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
+                <TextBlock Foreground="{DynamicResource SmTextSecondary}" FontSize="11" TextWrapping="Wrap"
+                           Text="拖曳中段調整 X/Y、雙擊線段加轉折點，或拖曳起/終點把手吸附至節點 8 方位控制點。" />
+
+                <TextBlock x:Name="TransitionPortLabel" Text="Port / 標籤" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                <TextBox Text="{Binding ActiveDocument.SelectedTransitionPortName, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                         AutomationProperties.LabeledBy="{Binding #TransitionPortLabel}"
+                         AutomationProperties.Name="連線標籤名稱"
+                         PlaceholderText="留空＝Next" />
+
+                <TextBlock x:Name="TransitionColorLabel" Text="線條色彩" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                  <ColorPicker Grid.Column="0"
+                               Color="{Binding ActiveDocument.SelectedTransitionStrokeAvaloniaColor, Mode=TwoWay}"
+                               IsAlphaEnabled="False"
+                               AutomationProperties.Name="選擇連線色彩" />
+                  <TextBox Grid.Column="1"
+                           Text="{Binding ActiveDocument.SelectedTransitionStrokeColor, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                           AutomationProperties.LabeledBy="{Binding #TransitionColorLabel}"
+                           AutomationProperties.Name="連線色彩"
+                           PlaceholderText="預設 (Hex #RRGGBB)" />
+                </Grid>
+
+                <TextBlock x:Name="TransitionThicknessLabel" Text="線條粗細" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                <ComboBox ItemsSource="{x:Static vm:GraphDocumentViewModel.StrokeThicknessOptions}"
+                          SelectedItem="{Binding ActiveDocument.SelectedTransitionStrokeThickness, Mode=TwoWay}"
+                          AutomationProperties.LabeledBy="{Binding #TransitionThicknessLabel}"
+                          AutomationProperties.Name="連線線條粗細"
+                          HorizontalAlignment="Stretch" />
+
+                <TextBlock x:Name="TransitionCurveStyleLabel" Text="曲線類型" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                <ComboBox ItemsSource="{x:Static vm:GraphDocumentViewModel.CurveStyleOptions}"
+                          SelectedItem="{Binding ActiveDocument.SelectedTransitionCurveStyle, Mode=TwoWay}"
+                          AutomationProperties.LabeledBy="{Binding #TransitionCurveStyleLabel}"
+                          AutomationProperties.Name="連線曲線類型"
+                          HorizontalAlignment="Stretch" />
+
+                <TextBlock x:Name="TransitionLineStyleLabel" Text="線條樣式" Foreground="{DynamicResource SmTextSecondary}" FontSize="12" />
+                <ComboBox ItemsSource="{x:Static vm:GraphDocumentViewModel.LineStyleOptions}"
+                          SelectedItem="{Binding ActiveDocument.SelectedTransitionLineStyle, Mode=TwoWay}"
+                          AutomationProperties.LabeledBy="{Binding #TransitionLineStyleLabel}"
+                          AutomationProperties.Name="連線線條樣式"
+                          HorizontalAlignment="Stretch" />
+
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                  <Button Grid.Column="0"
+                          Content="重設樣式"
+                          Command="{Binding ActiveDocument.ResetSelectedTransitionStyleCommand}"
+                          AutomationProperties.Name="重設連線樣式"
+                          HorizontalAlignment="Stretch" />
+                  <Button Grid.Column="1"
+                          Content="重設自動路徑"
+                          Command="{Binding ActiveDocument.ResetSelectedTransitionWaypointsCommand}"
+                          AutomationProperties.Name="重設連線路徑"
+                          HorizontalAlignment="Stretch" />
+                </Grid>
               </StackPanel>
 
               <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" />

@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using StateMachine.Avalonia.Docking;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
@@ -28,6 +29,9 @@ public partial class StateMachineWorkspaceView : UserControl
         DockHost.DataTemplates.Add(WorkspaceDockFactory.CreateDocumentTemplate());
         DataContextChanged += OnDataContextChanged;
         AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Bubble, handledEventsToo: false);
+        ToolboxPanel.AddHandler(PointerPressedEvent, OnToolboxButtonPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        ToolboxPanel.AddHandler(PointerMovedEvent, OnToolboxButtonPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        ToolboxPanel.AddHandler(PointerReleasedEvent, OnToolboxButtonPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     private StateMachineWorkspaceViewModel? Workspace => DataContext as StateMachineWorkspaceViewModel;
@@ -86,9 +90,13 @@ public partial class StateMachineWorkspaceView : UserControl
 
     private void OnToolboxButtonPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is Button { Tag: string tag })
+        if (!e.GetCurrentPoint(ToolboxPanel).Properties.IsLeftButtonPressed)
+            return;
+
+        var button = (e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true);
+        if (button is { Tag: string tag })
         {
-            _toolboxDragStart = e.GetCurrentPoint((Control)sender!).Position;
+            _toolboxDragStart = e.GetCurrentPoint(ToolboxPanel).Position;
             _toolboxDragKind = tag;
             _toolboxDragInitiated = false;
             _toolboxDragStartPressedArgs = e;
@@ -99,10 +107,14 @@ public partial class StateMachineWorkspaceView : UserControl
     {
         if (_toolboxDragKind is null || _toolboxDragInitiated)
             return;
-        if (sender is not Button btn)
+        if (!e.GetCurrentPoint(ToolboxPanel).Properties.IsLeftButtonPressed)
+        {
+            _toolboxDragKind = null;
+            _toolboxDragStartPressedArgs = null;
             return;
+        }
 
-        var pos = e.GetCurrentPoint(btn).Position;
+        var pos = e.GetCurrentPoint(ToolboxPanel).Position;
         var delta = pos - _toolboxDragStart;
         if (Math.Abs(delta.X) < 4 && Math.Abs(delta.Y) < 4)
             return;
@@ -117,16 +129,30 @@ public partial class StateMachineWorkspaceView : UserControl
         item.SetText(kindString);
         data.Add(item);
 
-        // DoDragDropAsync requires PointerPressedEventArgs; since we're in PointerMoved
-        // we cannot use it directly. Use the lower-level approach:
-        // We store the original PointerPressedEventArgs to pass to DoDragDropAsync.
         if (_toolboxDragStartPressedArgs is { } pressedArgs)
         {
+            _toolboxDragStartPressedArgs = null;
+            e.Pointer.Capture(null);
             await DragDrop.DoDragDropAsync(pressedArgs, data, DragDropEffects.Copy);
         }
     }
 
+    private void OnToolboxButtonPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        _toolboxDragKind = null;
+        _toolboxDragStartPressedArgs = null;
+    }
+
     private async void OnSaveJsonClick(object? sender, RoutedEventArgs e) => await SaveActiveDocumentAsync();
+
+    private void OnNodeSwatchClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string hex } || Workspace?.ActiveDocument is not { } document)
+            return;
+
+        document.SelectedNodeFillColor = hex;
+        document.SelectedNodeBorderColor = hex;
+    }
 
     private async Task SaveActiveDocumentAsync()
     {

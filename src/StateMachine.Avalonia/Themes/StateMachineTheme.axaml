@@ -68,6 +68,9 @@
        host App guarantees by loading FluentTheme before including this file. -->
   <dock:DockFluentTheme />
 
+  <!-- Official Avalonia ColorPicker Fluent theme -->
+  <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
+
   <!-- Nodify base control themes (editor template, connectors, selection rectangle). -->
   <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
 
@@ -172,6 +175,7 @@
                                          TargetPosition="Top"
                                          Stroke="{Binding StrokeBrush}"
                                          StrokeThickness="{Binding StrokeThicknessPx}"
+                                         StrokeDashArray="{Binding StrokeDashArray}"
                                          Fill="Transparent"
                                          ArrowEnds="End"
                                          ArrowSize="10,10"
@@ -191,6 +195,10 @@
     <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
     <Setter Property="IsDraggable" Value="{Binding IsDraggable}" />
     <Setter Property="IsSelectable" Value="True" />
+  </Style>
+
+  <Style Selector="nodify|MinimapItem" x:DataType="vm:NodeViewModel">
+    <Setter Property="Location" Value="{Binding Location}" />
   </Style>
 
   <!-- ============================ Timeout bar ============================ -->

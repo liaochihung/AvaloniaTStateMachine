@@ -1,11 +1,21 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using Avalonia;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using StateMachine.Core;
 
 namespace StateMachine.Avalonia.ViewModels;
+
+public sealed record NodeStyleDefaults(
+    string? FillColor,
+    string? BorderColor,
+    string? TextColor,
+    LineStyle? BorderStyle,
+    double? FontSize,
+    bool? IsBold,
+    bool? IsItalic);
 
 public sealed partial class GraphDocumentViewModel : ObservableObject
 {
@@ -14,6 +24,7 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     private readonly ISubMachineResolver? _resolver;
     private readonly List<StateMachineDefinition> _undoStack = [];
     private readonly List<StateMachineDefinition> _redoStack = [];
+    private readonly Dictionary<NodeKind, NodeStyleDefaults> _kindDefaultStyles = [];
     private StateMachineDefinition? _pendingDragSnapshot;
 
     public event EventHandler? StructureChanged;
@@ -42,6 +53,22 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     public IRelayCommand DeleteSelectedCommand { get; }
     public IRelayCommand UndoCommand { get; }
     public IRelayCommand RedoCommand { get; }
+    public IRelayCommand ResetSelectedNodeStyleCommand { get; }
+    public IRelayCommand SetSelectedNodeStyleAsKindDefaultCommand { get; }
+    public IRelayCommand ResetSelectedTransitionWaypointsCommand { get; }
+    public IRelayCommand ResetSelectedTransitionStyleCommand { get; }
+
+    public static IReadOnlyList<LineStyle> LineStyleOptions { get; } =
+        [LineStyle.Solid, LineStyle.Dashed, LineStyle.Dotted];
+
+    public static IReadOnlyList<ConnectionCurveStyle> CurveStyleOptions { get; } =
+        [ConnectionCurveStyle.Orthogonal, ConnectionCurveStyle.Bezier, ConnectionCurveStyle.Straight];
+
+    public static IReadOnlyList<double> FontSizeOptions { get; } =
+        [10, 11, 12, 13, 14, 16, 18, 20];
+
+    public static IReadOnlyList<double> StrokeThicknessOptions { get; } =
+        [1.5, 2.0, 3.0, 4.0];
 
     public bool IsDesignMode => EditorMode == EditorMode.Design;
     public bool CanUndo => _undoStack.Count > 0;
@@ -104,6 +131,168 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         }
     }
 
+    public string? SelectedNodeFillColor
+    {
+        get => SelectedNode?.FillColor;
+        set
+        {
+            if (SelectedNode is { } node)
+                SetNodeColors(node, value, node.BorderColor, node.TextColor);
+        }
+    }
+
+    public string? SelectedNodeBorderColor
+    {
+        get => SelectedNode?.BorderColor;
+        set
+        {
+            if (SelectedNode is { } node)
+                SetNodeColors(node, node.FillColor, value, node.TextColor);
+        }
+    }
+
+    public string? SelectedNodeTextColor
+    {
+        get => SelectedNode?.TextColor;
+        set
+        {
+            if (SelectedNode is { } node)
+                SetNodeColors(node, node.FillColor, node.BorderColor, value);
+        }
+    }
+
+    public Color SelectedNodeFillAvaloniaColor
+    {
+        get => SelectedNode?.EffectiveFillColor ?? Colors.Transparent;
+        set
+        {
+            if (SelectedNode is { } node && value != node.EffectiveFillColor)
+                SetNodeColors(node, FormatHex(value), node.BorderColor, node.TextColor);
+        }
+    }
+
+    public Color SelectedNodeBorderAvaloniaColor
+    {
+        get => SelectedNode?.EffectiveBorderColor ?? Colors.Transparent;
+        set
+        {
+            if (SelectedNode is { } node && value != node.EffectiveBorderColor)
+                SetNodeColors(node, node.FillColor, FormatHex(value), node.TextColor);
+        }
+    }
+
+    public Color SelectedNodeTextAvaloniaColor
+    {
+        get => SelectedNode?.EffectiveTextColor ?? Colors.White;
+        set
+        {
+            if (SelectedNode is { } node && value != node.EffectiveTextColor)
+                SetNodeColors(node, node.FillColor, node.BorderColor, FormatHex(value));
+        }
+    }
+
+    public LineStyle SelectedNodeBorderStyle
+    {
+        get => SelectedNode?.EffectiveBorderStyle ?? LineStyle.Solid;
+        set
+        {
+            if (SelectedNode is { } node)
+                SetNodeBorderStyle(node, value);
+        }
+    }
+
+    public double SelectedNodeFontSize
+    {
+        get => SelectedNode?.EffectiveFontSize ?? 13.0;
+        set
+        {
+            if (SelectedNode is { } node && Math.Abs(value - node.EffectiveFontSize) > 0.01)
+                SetNodeFont(node, value, node.IsBold, node.IsItalic);
+        }
+    }
+
+    public bool SelectedNodeIsBold
+    {
+        get => SelectedNode?.EffectiveIsBold ?? true;
+        set
+        {
+            if (SelectedNode is { } node && value != node.EffectiveIsBold)
+                SetNodeFont(node, node.FontSize, value, node.IsItalic);
+        }
+    }
+
+    public bool SelectedNodeIsItalic
+    {
+        get => SelectedNode?.EffectiveIsItalic ?? false;
+        set
+        {
+            if (SelectedNode is { } node && value != node.EffectiveIsItalic)
+                SetNodeFont(node, node.FontSize, node.IsBold, value);
+        }
+    }
+
+    public bool HasSelectedTransition => SelectedTransition is not null;
+
+    public string? SelectedTransitionPortName
+    {
+        get => SelectedTransition?.PortName;
+        set
+        {
+            if (SelectedTransition is { } transition)
+                SetTransitionPortName(transition, value);
+        }
+    }
+
+    public LineStyle SelectedTransitionLineStyle
+    {
+        get => SelectedTransition?.LineStyle ?? LineStyle.Solid;
+        set
+        {
+            if (SelectedTransition is { } transition)
+                SetTransitionLineStyle(transition, value);
+        }
+    }
+
+    public ConnectionCurveStyle SelectedTransitionCurveStyle
+    {
+        get => SelectedTransition?.CurveStyle ?? ConnectionCurveStyle.Orthogonal;
+        set
+        {
+            if (SelectedTransition is { } transition)
+                SetTransitionCurveStyle(transition, value);
+        }
+    }
+
+    public string? SelectedTransitionStrokeColor
+    {
+        get => SelectedTransition?.StrokeColor;
+        set
+        {
+            if (SelectedTransition is { } transition)
+                SetTransitionStyle(transition, value, transition.CustomStrokeThickness, transition.LineStyle);
+        }
+    }
+
+    public Color SelectedTransitionStrokeAvaloniaColor
+    {
+        get => SelectedTransition?.EffectiveStrokeColor ?? Color.Parse("#9AA5B1");
+        set
+        {
+            if (SelectedTransition is { } transition && value != transition.EffectiveStrokeColor)
+                SetTransitionStyle(transition, FormatHex(value), transition.CustomStrokeThickness, transition.LineStyle);
+        }
+    }
+
+    public double SelectedTransitionStrokeThickness
+    {
+        get => SelectedTransition?.CustomStrokeThickness ?? 2.0;
+        set
+        {
+            if (SelectedTransition is { } transition && Math.Abs(value - (transition.CustomStrokeThickness ?? 2.0)) > 0.01)
+                SetTransitionStyle(transition, transition.StrokeColor, value, transition.LineStyle);
+        }
+    }
+
     partial void OnEditorModeChanged(EditorMode value)
     {
         foreach (var node in Nodes)
@@ -114,11 +303,23 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     partial void OnSelectedNodeChanged(NodeViewModel? value)
     {
         DeleteSelectedCommand.NotifyCanExecuteChanged();
+        ResetSelectedNodeStyleCommand.NotifyCanExecuteChanged();
+        SetSelectedNodeStyleAsKindDefaultCommand.NotifyCanExecuteChanged();
         NotifySelectedNodeInspectorProperties();
     }
 
-    partial void OnSelectedTransitionChanged(TransitionViewModel? value) =>
+    partial void OnSelectedTransitionChanged(TransitionViewModel? oldValue, TransitionViewModel? newValue)
+    {
+        if (oldValue is not null)
+            oldValue.IsSelected = false;
+        if (newValue is not null)
+            newValue.IsSelected = true;
+
         DeleteSelectedCommand.NotifyCanExecuteChanged();
+        ResetSelectedTransitionWaypointsCommand.NotifyCanExecuteChanged();
+        ResetSelectedTransitionStyleCommand.NotifyCanExecuteChanged();
+        NotifySelectedTransitionInspectorProperties();
+    }
 
     private GraphDocumentViewModel(ISubMachineResolver? resolver)
     {
@@ -126,6 +327,18 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         DeleteSelectedCommand = new RelayCommand(() => DeleteSelected(), () => SelectedNode is not null || SelectedTransition is not null);
         UndoCommand = new RelayCommand(Undo, () => CanUndo);
         RedoCommand = new RelayCommand(Redo, () => CanRedo);
+        ResetSelectedNodeStyleCommand = new RelayCommand(
+            () => { if (SelectedNode is { } node) ResetNodeColors(node); },
+            () => SelectedNode is not null);
+        SetSelectedNodeStyleAsKindDefaultCommand = new RelayCommand(
+            () => { if (SelectedNode is { } node) SetNodeStyleAsKindDefault(node); },
+            () => SelectedNode is not null);
+        ResetSelectedTransitionWaypointsCommand = new RelayCommand(
+            () => { if (SelectedTransition is { } t) SetTransitionWaypoints(t, null); },
+            () => SelectedTransition is not null);
+        ResetSelectedTransitionStyleCommand = new RelayCommand(
+            () => { if (SelectedTransition is { } t) ResetTransitionStyle(t); },
+            () => SelectedTransition is not null);
     }
 
     public static GraphDocumentViewModel FromDefinition(
@@ -159,12 +372,26 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
             SubMachineRef = n.SubMachineRef,
             LinkTarget = n.LinkTarget,
             StopOutcome = n.StopOutcome,
+            FillColor = n.FillColor,
+            BorderColor = n.BorderColor,
+            TextColor = n.TextColor,
+            BorderStyle = n.BorderStyle,
+            FontSize = n.FontSize,
+            IsBold = n.IsBold,
+            IsItalic = n.IsItalic,
         }).ToList(),
         Transitions = Transitions.Select(t => new TransitionDefinition
         {
             Source = t.SourcePort.NodeId,
             Port = t.PortName,
             Target = t.TargetPort.NodeId,
+            Waypoints = t.Waypoints,
+            LineStyle = t.LineStyle == LineStyle.Solid ? null : t.LineStyle,
+            CurveStyle = t.CurveStyle == ConnectionCurveStyle.Orthogonal ? null : t.CurveStyle,
+            StrokeColor = t.StrokeColor,
+            StrokeThickness = t.CustomStrokeThickness,
+            SourceAnchor = t.SourceAnchor,
+            TargetAnchor = t.TargetAnchor,
         }).ToList(),
     };
 
@@ -274,6 +501,91 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>
+    /// Rewires an existing transition to a different source and/or target node (draw.io-style
+    /// endpoint drag-and-drop). Passing <c>null</c> keeps the current source/target; when both
+    /// endpoints would stay unchanged nothing happens and no undo entry is recorded.
+    /// </summary>
+    public bool RewireTransition(
+        TransitionViewModel transition,
+        NodeViewModel? newSource,
+        string? newPort,
+        NodeViewModel? newTarget,
+        AnchorSide? sourceAnchor = null,
+        AnchorSide? targetAnchor = null)
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        if (!Transitions.Contains(transition))
+            return false;
+
+        var oldSource = FindNode(transition.SourcePort.NodeId);
+        var oldTarget = FindNode(transition.TargetPort.NodeId);
+        var source = newSource ?? oldSource;
+        var target = newTarget ?? oldTarget;
+        if (source is null || target is null || !Nodes.Contains(source) || !Nodes.Contains(target))
+            return false;
+
+        var effectivePort = newSource is not null ? newPort : (newPort ?? transition.PortName);
+        var effectiveSourceAnchor = sourceAnchor ?? (newSource is null ? transition.SourceAnchor : null);
+        var effectiveTargetAnchor = targetAnchor ?? (newTarget is null ? transition.TargetAnchor : null);
+
+        var sameSource = ReferenceEquals(source, oldSource)
+            && string.Equals(NormalizePort(effectivePort), NormalizePort(transition.PortName), StringComparison.Ordinal);
+        var sameTarget = ReferenceEquals(target, oldTarget);
+        var sameAnchors = effectiveSourceAnchor == transition.SourceAnchor
+            && effectiveTargetAnchor == transition.TargetAnchor;
+
+        if (sameSource && sameTarget && sameAnchors)
+            return false;
+
+        PushUndo();
+
+        var oldOutput = transition.SourcePort;
+        var oldLineStyle = transition.LineStyle;
+        var oldCurveStyle = transition.CurveStyle;
+        var oldStrokeColor = transition.StrokeColor;
+        var oldStrokeThickness = transition.CustomStrokeThickness;
+        Transitions.Remove(transition);
+        if (ReferenceEquals(SelectedTransition, transition))
+            SelectedTransition = null;
+
+        RecomputePortLabels(oldSource);
+        if (!Transitions.Any(t => ReferenceEquals(t.SourcePort, oldOutput)))
+            oldOutput.IsConnected = false;
+        if (!Transitions.Any(t => string.Equals(t.TargetPort.NodeId, oldTarget?.Id, StringComparison.Ordinal)))
+            if (oldTarget?.InputPort is { } oldInputPort)
+                oldInputPort.IsConnected = false;
+
+        var normalized = NormalizePort(effectivePort);
+        var output = source.OutputPorts.FirstOrDefault(p =>
+            string.Equals(p.Name, normalized, StringComparison.Ordinal))
+            ?? AddOutputPort(source, normalized);
+        var input = EnsureInputPort(target);
+
+        var rewired = new TransitionViewModel
+        {
+            SourcePort = output,
+            TargetPort = input,
+            PortName = effectivePort,
+            LineStyle = oldLineStyle,
+            CurveStyle = oldCurveStyle,
+            StrokeColor = oldStrokeColor,
+            CustomStrokeThickness = oldStrokeThickness,
+            SourceAnchor = effectiveSourceAnchor,
+            TargetAnchor = effectiveTargetAnchor,
+            SemanticTone = SemanticToneExtensions.FromPortName(normalized),
+        };
+        Transitions.Add(rewired);
+        output.IsConnected = true;
+        input.IsConnected = true;
+        RecomputePortLabels(source);
+        UpdatePortAnchors(source);
+        SelectedTransition = rewired;
+        RefreshDiagnostics();
+        StructureChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
     public bool AddTransitionById(string sourceId, string targetId, string? portName = null)
     {
         var source = FindNode(sourceId);
@@ -351,6 +663,176 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
 
     public void SetNodeLinkTarget(NodeViewModel node, string? linkTarget) =>
         ApplyNodePropertyEdit(node, node.LinkTarget, linkTarget, static (n, v) => n.LinkTarget = v, nameof(SelectedNodeLinkTarget));
+
+    public void SetNodeColors(NodeViewModel node, string? fillColor, string? borderColor, string? textColor)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (!Nodes.Contains(node)
+            || (string.Equals(fillColor, node.FillColor, StringComparison.Ordinal)
+                && string.Equals(borderColor, node.BorderColor, StringComparison.Ordinal)
+                && string.Equals(textColor, node.TextColor, StringComparison.Ordinal)))
+            return;
+
+        PushUndo();
+        node.FillColor = fillColor;
+        node.BorderColor = borderColor;
+        node.TextColor = textColor;
+        RefreshDiagnostics();
+        if (ReferenceEquals(SelectedNode, node))
+            NotifySelectedNodeInspectorProperties();
+    }
+
+    public void ResetNodeColors(NodeViewModel node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (!Nodes.Contains(node)
+            || (node.FillColor is null && node.BorderColor is null && node.TextColor is null
+                && node.BorderStyle is null && node.FontSize is null && node.IsBold is null && node.IsItalic is null))
+            return;
+
+        PushUndo();
+        node.FillColor = null;
+        node.BorderColor = null;
+        node.TextColor = null;
+        node.BorderStyle = null;
+        node.FontSize = null;
+        node.IsBold = null;
+        node.IsItalic = null;
+        RefreshDiagnostics();
+        if (ReferenceEquals(SelectedNode, node))
+            NotifySelectedNodeInspectorProperties();
+    }
+
+    public void SetNodeBorderStyle(NodeViewModel node, LineStyle borderStyle) =>
+        ApplyNodePropertyEdit(node, node.BorderStyle, (LineStyle?)borderStyle, static (n, v) => n.BorderStyle = v, nameof(SelectedNodeBorderStyle));
+
+    public void SetNodeFont(NodeViewModel node, double? fontSize, bool? isBold, bool? isItalic)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (!Nodes.Contains(node)
+            || (node.FontSize == fontSize && node.IsBold == isBold && node.IsItalic == isItalic))
+            return;
+
+        PushUndo();
+        node.FontSize = fontSize;
+        node.IsBold = isBold;
+        node.IsItalic = isItalic;
+        RefreshDiagnostics();
+        if (ReferenceEquals(SelectedNode, node))
+            NotifySelectedNodeInspectorProperties();
+    }
+
+    public NodeStyleDefaults? GetKindDefaultStyle(NodeKind kind) =>
+        _kindDefaultStyles.TryGetValue(kind, out var defaults) ? defaults : null;
+
+    public void SetNodeStyleAsKindDefault(NodeViewModel node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (!Nodes.Contains(node))
+            return;
+
+        var existing = GetKindDefaultStyle(node.Kind);
+        var preset = new NodeStyleDefaults(
+            FillColor: node.FillColor ?? existing?.FillColor,
+            BorderColor: node.BorderColor ?? existing?.BorderColor,
+            TextColor: node.TextColor ?? existing?.TextColor,
+            BorderStyle: node.BorderStyle ?? existing?.BorderStyle,
+            FontSize: node.FontSize ?? existing?.FontSize,
+            IsBold: node.IsBold ?? existing?.IsBold,
+            IsItalic: node.IsItalic ?? existing?.IsItalic);
+
+        _kindDefaultStyles[node.Kind] = preset;
+
+        // Clear per-node overrides on the source node so it cleanly inherits the kind default
+        node.FillColor = null;
+        node.BorderColor = null;
+        node.TextColor = null;
+        node.BorderStyle = null;
+        node.FontSize = null;
+        node.IsBold = null;
+        node.IsItalic = null;
+
+        foreach (var peer in Nodes)
+        {
+            if (peer.Kind == node.Kind)
+                peer.RaiseStylePropertiesChanged();
+        }
+
+        if (ReferenceEquals(SelectedNode, node))
+            NotifySelectedNodeInspectorProperties();
+    }
+
+    public void SetTransitionLineStyle(TransitionViewModel transition, LineStyle lineStyle) =>
+        SetTransitionStyle(transition, transition.StrokeColor, transition.CustomStrokeThickness, lineStyle, transition.CurveStyle);
+
+    public void SetTransitionCurveStyle(TransitionViewModel transition, ConnectionCurveStyle curveStyle) =>
+        SetTransitionStyle(transition, transition.StrokeColor, transition.CustomStrokeThickness, transition.LineStyle, curveStyle);
+
+    public void SetTransitionStyle(
+        TransitionViewModel transition,
+        string? strokeColor,
+        double? strokeThickness,
+        LineStyle lineStyle,
+        ConnectionCurveStyle? curveStyle = null)
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        var effectiveCurve = curveStyle ?? transition.CurveStyle;
+        if (!Transitions.Contains(transition)
+            || (string.Equals(transition.StrokeColor, strokeColor, StringComparison.Ordinal)
+                && transition.CustomStrokeThickness == strokeThickness
+                && transition.LineStyle == lineStyle
+                && transition.CurveStyle == effectiveCurve))
+            return;
+
+        PushUndo();
+        transition.StrokeColor = string.IsNullOrWhiteSpace(strokeColor) ? null : strokeColor;
+        transition.CustomStrokeThickness = strokeThickness;
+        transition.LineStyle = lineStyle;
+        transition.CurveStyle = effectiveCurve;
+        RefreshDiagnostics();
+        if (ReferenceEquals(SelectedTransition, transition))
+            NotifySelectedTransitionInspectorProperties();
+    }
+
+    public void ResetTransitionStyle(TransitionViewModel transition) =>
+        SetTransitionStyle(transition, null, null, LineStyle.Solid, ConnectionCurveStyle.Orthogonal);
+
+    public void SetTransitionPortName(TransitionViewModel transition, string? portName)
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        var normalized = string.IsNullOrWhiteSpace(portName) ? null : portName.Trim();
+        if (!Transitions.Contains(transition) || string.Equals(transition.PortName, normalized, StringComparison.Ordinal))
+            return;
+
+        PushUndo();
+        transition.PortName = normalized;
+        RefreshDiagnostics();
+        if (ReferenceEquals(SelectedTransition, transition))
+            NotifySelectedTransitionInspectorProperties();
+    }
+
+    private void NotifySelectedTransitionInspectorProperties()
+    {
+        OnPropertyChanged(nameof(HasSelectedTransition));
+        OnPropertyChanged(nameof(SelectedTransitionPortName));
+        OnPropertyChanged(nameof(SelectedTransitionLineStyle));
+        OnPropertyChanged(nameof(SelectedTransitionCurveStyle));
+        OnPropertyChanged(nameof(SelectedTransitionStrokeColor));
+        OnPropertyChanged(nameof(SelectedTransitionStrokeAvaloniaColor));
+        OnPropertyChanged(nameof(SelectedTransitionStrokeThickness));
+    }
+
+    public void SetTransitionWaypoints(TransitionViewModel transition, IReadOnlyList<RoutePoint>? waypoints)
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        if (!Transitions.Contains(transition)
+            || WaypointsEqual(transition.Waypoints, waypoints))
+            return;
+
+        PushUndo();
+        transition.Waypoints = waypoints;
+        RefreshDiagnostics();
+    }
 
     public void BeginNodeDrag() =>
         _pendingDragSnapshot = EditorMode == EditorMode.Design ? ToDefinition() : null;
@@ -554,6 +1036,13 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
                 StopOutcome = nodeDefinition.StopOutcome,
                 SubMachineRef = nodeDefinition.SubMachineRef,
                 LinkTarget = nodeDefinition.LinkTarget,
+                FillColor = nodeDefinition.FillColor,
+                BorderColor = nodeDefinition.BorderColor,
+                TextColor = nodeDefinition.TextColor,
+                BorderStyle = nodeDefinition.BorderStyle,
+                FontSize = nodeDefinition.FontSize,
+                IsBold = nodeDefinition.IsBold,
+                IsItalic = nodeDefinition.IsItalic,
                 Owner = this,
             };
             node.Location = new Point(nodeDefinition.X, nodeDefinition.Y);
@@ -580,6 +1069,13 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
                 SourcePort = outputPort,
                 TargetPort = inputPort,
                 PortName = transition.Port,
+                Waypoints = transition.Waypoints,
+                LineStyle = transition.LineStyle ?? LineStyle.Solid,
+                CurveStyle = transition.CurveStyle ?? ConnectionCurveStyle.Orthogonal,
+                StrokeColor = transition.StrokeColor,
+                CustomStrokeThickness = transition.StrokeThickness,
+                SourceAnchor = transition.SourceAnchor,
+                TargetAnchor = transition.TargetAnchor,
                 SemanticTone = SemanticToneExtensions.FromPortName(transition.Port),
             });
         }
@@ -631,6 +1127,16 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedNodeStopOutcome));
         OnPropertyChanged(nameof(SelectedNodeSubMachineRef));
         OnPropertyChanged(nameof(SelectedNodeLinkTarget));
+        OnPropertyChanged(nameof(SelectedNodeFillColor));
+        OnPropertyChanged(nameof(SelectedNodeBorderColor));
+        OnPropertyChanged(nameof(SelectedNodeTextColor));
+        OnPropertyChanged(nameof(SelectedNodeFillAvaloniaColor));
+        OnPropertyChanged(nameof(SelectedNodeBorderAvaloniaColor));
+        OnPropertyChanged(nameof(SelectedNodeTextAvaloniaColor));
+        OnPropertyChanged(nameof(SelectedNodeBorderStyle));
+        OnPropertyChanged(nameof(SelectedNodeFontSize));
+        OnPropertyChanged(nameof(SelectedNodeIsBold));
+        OnPropertyChanged(nameof(SelectedNodeIsItalic));
         OnPropertyChanged(nameof(HasSelectedNode));
         OnPropertyChanged(nameof(SelectedNodeSupportsTimeout));
         OnPropertyChanged(nameof(SelectedNodeIsStop));
@@ -746,6 +1252,7 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         UndoCommand.NotifyCanExecuteChanged();
         RedoCommand.NotifyCanExecuteChanged();
         DeleteSelectedCommand.NotifyCanExecuteChanged();
+        ResetSelectedNodeStyleCommand.NotifyCanExecuteChanged();
     }
 
     private void RefreshDiagnostics() => Diagnostics = [.. Validate().Diagnostics];
@@ -775,4 +1282,14 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
 
     internal static string NormalizePort(string? port) =>
         string.IsNullOrWhiteSpace(port) ? "Next" : port;
+
+    private static string FormatHex(Color c) =>
+        c.A == 255 ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+
+    private static bool WaypointsEqual(IReadOnlyList<RoutePoint>? a, IReadOnlyList<RoutePoint>? b)
+    {
+        if (a is null || b is null)
+            return a is null && b is null;
+        return a.Count == b.Count && a.Zip(b).All(p => p.First.X == p.Second.X && p.First.Y == p.Second.Y);
+    }
 }
