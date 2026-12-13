@@ -1,0 +1,18 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      // 按 F5 啟動除錯：建置並啟動 Avalonia Pizza Shop 示範應用
+      "name": "Launch Pizza Shop App (F5)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      // 主啟動專案
+      "program": "${workspaceFolder}/AvaloniaTStateMachine/bin/Debug/net10.0/AvaloniaTStateMachine.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/AvaloniaTStateMachine",
+      "stopAtEntry": false,
+      "console": "internalConsole"
+    }
+  ]
+}
