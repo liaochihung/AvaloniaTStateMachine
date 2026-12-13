@@ -20,7 +20,7 @@
   - 於 `MainViewModel` 實作 `HmiPage`（`Production` / `FlowMonitor` / `Alarms`）與 `SelectedPage`，維持 `Workspace.IsPollingPaused == (SelectedPage != HmiPage.FlowMonitor)` 不變量。
   - 補齊 `HmiDiagnosticExporter` 與分頁可見性聯動單元／行為測試。
 
-- [ ] **5. `MainWindow` 分頁式設備 HMI 殼層與 Headless UI 冒煙測試**
+- [x] **5. `MainWindow` 分頁式設備 HMI 殼層與 Headless UI 冒煙測試**
   - 重構 `MainWindow.axaml` 與 `MainWindow.axaml.cs`：頂部整機主控列（狀態徽章、模式切換、生命週期指令、警報計數徽章、匯出診斷、`E-STOP`）、命令回饋列、分頁內容區（生產主頁 / 唯讀流程監控 / 警報中心）與 `StorageProvider` 存檔處理。
   - 補齊 Headless UI 冒煙測試驗證分頁切換、內嵌 Workspace 唯讀工具列隱藏與 E-Stop 顯示。
 
