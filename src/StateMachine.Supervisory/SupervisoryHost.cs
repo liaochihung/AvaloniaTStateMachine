@@ -35,7 +35,8 @@ public sealed class SupervisoryHost : IAsyncDisposable
             _timeProvider.GetUtcNow());
 
         _actorSystem = new ActorSystem();
-        var rootProps = Props.FromProducer(() => new SupervisorRootActor())
+        var rootProps = Props.FromProducer(() =>
+                new SupervisorRootActor(_coordinator, _timeProvider, PublishSnapshot))
             .WithChildSupervisorStrategy(SupervisorRootActor.DefaultStrategy);
         _rootPid = _actorSystem.Root.Spawn(rootProps);
     }
@@ -49,61 +50,29 @@ public sealed class SupervisoryHost : IAsyncDisposable
         }
     }
 
-    public Task<SupervisorySnapshot> GetSnapshotAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        return Task.FromResult(Volatile.Read(ref _currentSnapshot));
-    }
+    public Task<SupervisorySnapshot> GetSnapshotAsync(CancellationToken ct = default) =>
+        RequestRootAsync<SupervisorySnapshot>(new GetSnapshotMsg(), ct);
 
-    public Task<CommandResult> StartAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> StartAsync(CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new StartCommandMsg(), ct);
 
-    public Task<CommandResult> PauseAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> PauseAsync(CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new PauseCommandMsg(), ct);
 
-    public Task<CommandResult> ResumeAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> ResumeAsync(CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new ResumeCommandMsg(), ct);
 
-    public Task<CommandResult> StepOnceAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> StepOnceAsync(CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new StepOnceCommandMsg(), ct);
 
-    public Task<CommandResult> StopAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> StopAsync(CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new StopCommandMsg(), ct);
 
-    public Task<CommandResult> ResetAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> ResetAsync(CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new ResetCommandMsg(), ct);
 
-    public Task<CommandResult> SetModeAsync(SystemMode mode, CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> SetModeAsync(SystemMode mode, CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new SetModeCommandMsg(mode), ct);
 
     public Task<CommandResult> TriggerEmergencyStopAsync(string reason, CancellationToken ct = default)
     {
@@ -181,6 +150,18 @@ public sealed class SupervisoryHost : IAsyncDisposable
         await _actorSystem.Root.StopAsync(_rootPid).ConfigureAwait(false);
         await _actorSystem.ShutdownAsync().ConfigureAwait(false);
     }
+
+    private async Task<T> RequestRootAsync<T>(object message, CancellationToken ct)
+    {
+        ThrowIfDisposed();
+        ct.ThrowIfCancellationRequested();
+
+        using var timeoutCts = new CancellationTokenSource(_options.CommandTimeout);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+        return await _actorSystem.Root.RequestAsync<T>(_rootPid, message, linkedCts.Token).ConfigureAwait(false);
+    }
+
+    private void PublishSnapshot(SupervisorySnapshot snapshot) => Volatile.Write(ref _currentSnapshot, snapshot);
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 }

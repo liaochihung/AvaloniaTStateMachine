@@ -7,7 +7,7 @@
   - 定義公開契約型別（`SystemState`、`SystemMode`、`FaultPolicy`、`AlarmSeverity`、`AlarmState`、`CommandResult`、`AlarmRecord`、`SupervisorySnapshot`、`SupervisoryEvent`、`SupervisoryOptions`）與 `SupervisoryHost` 骨架（內部啟動／優雅關閉 `ActorSystem`、重複 `DisposeAsync()` 冪等、已釋放後呼叫拋 `ObjectDisposedException`）。
   - 新增 `SupervisoryLeakScanner` 反射測試，驗證 `StateMachine.Supervisory` 所有 `public` 型別與成員簽章零洩漏 `Proto.*` 型別。
 
-- [ ] **2. 實作通用整機主控生命週期（`Standby` / `Running` / `Paused` / `Completed`）與模式切換**
+- [x] **2. 實作通用整機主控生命週期（`Standby` / `Running` / `Paused` / `Completed`）與模式切換**
   - 實作純函式 `SupervisoryStateMachine` 與 `SystemControlActor`，串接 `StartAsync`、`PauseAsync`、`ResumeAsync`、`StepOnceAsync`、`StopAsync`、`ResetAsync`、`SetModeAsync` 與 `GetSnapshotAsync` / `CurrentSnapshot`。
   - 確保非 `Standby` 禁止切換 `SystemMode`、`Auto` 模式禁止 `StepOnceAsync`、空站別清單禁止 `StartAsync`、多執行緒並發控制指令經 Actor Mailbox 序列化且不產生競態。
   - 當 `ScanCoordinator` 內所有站別均抵達 `Completed` 時，自動將系統狀態轉換為 `Completed`。
