@@ -66,6 +66,20 @@ internal static class GeneratedCodeEmitter
                 sb.AppendLine($"                    LinkTarget = {Quote(node.LinkTarget)},");
             if (node.StopOutcome is not null)
                 sb.AppendLine($"                    StopOutcome = {Quote(node.StopOutcome)},");
+            if (node.FillColor is not null)
+                sb.AppendLine($"                    FillColor = {Quote(node.FillColor)},");
+            if (node.BorderColor is not null)
+                sb.AppendLine($"                    BorderColor = {Quote(node.BorderColor)},");
+            if (node.TextColor is not null)
+                sb.AppendLine($"                    TextColor = {Quote(node.TextColor)},");
+            if (node.BorderStyle is not null)
+                sb.AppendLine($"                    BorderStyle = global::StateMachine.Core.LineStyle.{node.BorderStyle},");
+            if (node.FontSize is double fontSize)
+                sb.AppendLine($"                    FontSize = {FormatDouble(fontSize)},");
+            if (node.IsBold is bool isBold)
+                sb.AppendLine($"                    IsBold = {(isBold ? "true" : "false")},");
+            if (node.IsItalic is bool isItalic)
+                sb.AppendLine($"                    IsItalic = {(isItalic ? "true" : "false")},");
             sb.AppendLine("                },");
         }
         sb.AppendLine("            },");
@@ -76,6 +90,28 @@ internal static class GeneratedCodeEmitter
             sb.Append($"                new global::StateMachine.Core.TransitionDefinition {{ Source = {Quote(t.Source)}, Target = {Quote(t.Target)}");
             if (t.Port is not null)
                 sb.Append($", Port = {Quote(t.Port)}");
+            if (t.Waypoints is { Count: > 0 } waypoints)
+            {
+                sb.Append(", Waypoints = new global::StateMachine.Core.RoutePoint[] { ");
+                for (var wi = 0; wi < waypoints.Count; wi++)
+                {
+                    if (wi > 0) sb.Append(", ");
+                    sb.Append($"new global::StateMachine.Core.RoutePoint({FormatDouble(waypoints[wi].X)}, {FormatDouble(waypoints[wi].Y)})");
+                }
+                sb.Append(" }");
+            }
+            if (t.LineStyle is not null)
+                sb.Append($", LineStyle = global::StateMachine.Core.LineStyle.{t.LineStyle}");
+            if (t.CurveStyle is not null)
+                sb.Append($", CurveStyle = global::StateMachine.Core.ConnectionCurveStyle.{t.CurveStyle}");
+            if (t.StrokeColor is not null)
+                sb.Append($", StrokeColor = {Quote(t.StrokeColor)}");
+            if (t.StrokeThickness is double strokeThickness)
+                sb.Append($", StrokeThickness = {FormatDouble(strokeThickness)}");
+            if (t.SourceAnchor is not null)
+                sb.Append($", SourceAnchor = global::StateMachine.Core.AnchorSide.{t.SourceAnchor}");
+            if (t.TargetAnchor is not null)
+                sb.Append($", TargetAnchor = global::StateMachine.Core.AnchorSide.{t.TargetAnchor}");
             sb.AppendLine(" },");
         }
         sb.AppendLine("            },");

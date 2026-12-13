@@ -46,13 +46,13 @@
                          SelectedConnection="{Binding #CanvasRoot.GraphDocument.SelectedTransition}">
     <nodify:NodifyEditor.DataTemplates>
       <DataTemplate DataType="{x:Type vm:NodeViewModel}">
-        <Border Width="{Binding NodeWidth}"
-                Height="{Binding NodeHeight}"
-                Background="{Binding NodeBackground}"
-                BorderBrush="{Binding NodeBorderBrush}"
-                BorderThickness="{Binding CardBorderThickness}"
-                CornerRadius="{Binding NodeCornerRadius}">
-          <Panel>
+        <Panel Width="{Binding NodeWidth}"
+               Height="{Binding NodeHeight}">
+          <Border Background="{Binding NodeBackground}"
+                  BorderBrush="{Binding NodeBorderBrush}"
+                  BorderThickness="{Binding CardBorderThickness}"
+                  CornerRadius="{Binding NodeCornerRadius}">
+            <Panel>
             <Rectangle Stroke="{Binding NodeBorderBrush}"
                        StrokeThickness="{Binding BorderStrokeThickness}"
                        StrokeDashArray="{Binding BorderDashArray}"
@@ -153,43 +153,45 @@
                     BorderThickness="{Binding HighlightThickness}"
                     CornerRadius="{Binding NodeCornerRadius}"
                     IsHitTestVisible="False" />
-
-            <ItemsControl ItemsSource="{Binding AllPorts}"
-                          Focusable="False">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <Canvas />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <!-- Canvas only honours Canvas.Left/Top on direct children (the generated ContentPresenter). -->
-              <ItemsControl.ItemContainerTheme>
-                <ControlTheme TargetType="ContentPresenter" x:DataType="vm:PortViewModel">
-                  <Setter Property="Canvas.Left" Value="{Binding MarkerLeft}" />
-                  <Setter Property="Canvas.Top" Value="{Binding MarkerTop}" />
-                </ControlTheme>
-              </ItemsControl.ItemContainerTheme>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="{x:Type vm:PortViewModel}">
-                  <nodifyc:Connector Anchor="{Binding Anchor, Mode=TwoWay}"
-                                     Width="12" Height="12"
-                                     IsHitTestVisible="{Binding #CanvasRoot.GraphDocument.IsDesignMode}" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <!-- 8-point connection anchor handles (shown while dragging a wire endpoint) -->
-            <Panel Margin="-5" IsHitTestVisible="False" IsVisible="{Binding ShowAnchorPoints}">
-              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Top" />
-              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Center" VerticalAlignment="Top" />
-              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Top" />
-              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Center" />
-              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
-              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" />
-              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
-              <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Center" />
             </Panel>
+          </Border>
+
+          <ItemsControl ItemsSource="{Binding AllPorts}"
+                        Focusable="False"
+                        ClipToBounds="False">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <Canvas />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <!-- Canvas only honours Canvas.Left/Top on direct children (the generated ContentPresenter). -->
+            <ItemsControl.ItemContainerTheme>
+              <ControlTheme TargetType="ContentPresenter" x:DataType="vm:PortViewModel">
+                <Setter Property="Canvas.Left" Value="{Binding MarkerLeft}" />
+                <Setter Property="Canvas.Top" Value="{Binding MarkerTop}" />
+              </ControlTheme>
+            </ItemsControl.ItemContainerTheme>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type vm:PortViewModel}">
+                <nodifyc:Connector Anchor="{Binding Anchor, Mode=TwoWay}"
+                                   Width="12" Height="12"
+                                   IsHitTestVisible="{Binding #CanvasRoot.GraphDocument.IsDesignMode}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- 8-point connection anchor handles (shown while dragging a wire endpoint) -->
+          <Panel Margin="-5" IsHitTestVisible="False" IsVisible="{Binding ShowAnchorPoints}">
+            <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Top" />
+            <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Center" VerticalAlignment="Top" />
+            <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Top" />
+            <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Center" />
+            <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+            <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" />
+            <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" />
+            <Ellipse Width="10" Height="10" Fill="#F8FAFC" Stroke="#0284C7" StrokeThickness="2" HorizontalAlignment="Left" VerticalAlignment="Center" />
           </Panel>
-        </Border>
+        </Panel>
       </DataTemplate>
     </nodify:NodifyEditor.DataTemplates>
     </nodify:NodifyEditor>

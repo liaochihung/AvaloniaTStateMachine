@@ -473,4 +473,89 @@ public class SourceGeneratorTests
         Assert.Empty(runResult.Diagnostics);
         Assert.Contains(runResult.GeneratedTrees, t => t.FilePath.EndsWith("SchemaFlow.g.cs", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void JsonWithVisualMetadata_PreservesNodeStyleAndTransitionRoutingInGeneratedDefinition()
+    {
+        var json = """
+        {
+          "name": "StyledFlow",
+          "namespace": "TestMachines",
+          "version": 1,
+          "nodes": [
+            { "id": "start", "kind": "Start", "x": 10, "y": 20 },
+            {
+              "id": "work",
+              "kind": "Step",
+              "x": 100,
+              "y": 120,
+              "fillColor": "#1E293B",
+              "borderColor": "#38BDF8",
+              "textColor": "#F8FAFC",
+              "borderStyle": "Dashed",
+              "fontSize": 15,
+              "isBold": true,
+              "isItalic": true
+            },
+            { "id": "end", "kind": "Stop", "x": 200, "y": 220 }
+          ],
+          "transitions": [
+            { "source": "start", "target": "work" },
+            {
+              "source": "work",
+              "target": "end",
+              "waypoints": [ { "x": 150, "y": 210 }, { "x": 250, "y": 210 } ],
+              "lineStyle": "Dotted",
+              "curveStyle": "Bezier",
+              "strokeColor": "#F59E0B",
+              "strokeThickness": 3.5,
+              "sourceAnchor": "Right",
+              "targetAnchor": "Left"
+            }
+          ]
+        }
+        """;
+        var compilation = GeneratorTestHelper.CreateBaseCompilation();
+        var runResult = GeneratorTestHelper.RunGenerator(compilation, ("StyledFlow.sm.json", json));
+
+        Assert.Empty(runResult.Diagnostics);
+        var updated = compilation.AddSyntaxTrees(runResult.GeneratedTrees);
+        using var stream = new MemoryStream();
+        var emit = updated.Emit(stream);
+        Assert.True(emit.Success, string.Join("; ", emit.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Error).Select(d => d.ToString())));
+
+        stream.Position = 0;
+        var alc = new AssemblyLoadContext("StyledFlowTest", isCollectible: true);
+        try
+        {
+            var assembly = alc.LoadFromStream(stream);
+            var baseType = assembly.GetType("TestMachines.StyledFlowMachineBase")!;
+            var def = (StateMachineDefinition)baseType.GetProperty("Definition")!.GetValue(null)!;
+
+            var work = def.NodeById("work")!;
+            Assert.Equal("#1E293B", work.FillColor);
+            Assert.Equal("#38BDF8", work.BorderColor);
+            Assert.Equal("#F8FAFC", work.TextColor);
+            Assert.Equal(LineStyle.Dashed, work.BorderStyle);
+            Assert.Equal(15, work.FontSize);
+            Assert.True(work.IsBold);
+            Assert.True(work.IsItalic);
+
+            var edge = def.Transitions.Single(t => t.Source == "work" && t.Target == "end");
+            Assert.NotNull(edge.Waypoints);
+            Assert.Equal(2, edge.Waypoints!.Count);
+            Assert.Equal(new RoutePoint(150, 210), edge.Waypoints[0]);
+            Assert.Equal(new RoutePoint(250, 210), edge.Waypoints[1]);
+            Assert.Equal(LineStyle.Dotted, edge.LineStyle);
+            Assert.Equal(ConnectionCurveStyle.Bezier, edge.CurveStyle);
+            Assert.Equal("#F59E0B", edge.StrokeColor);
+            Assert.Equal(3.5, edge.StrokeThickness);
+            Assert.Equal(AnchorSide.Right, edge.SourceAnchor);
+            Assert.Equal(AnchorSide.Left, edge.TargetAnchor);
+        }
+        finally
+        {
+            alc.Unload();
+        }
+    }
 }

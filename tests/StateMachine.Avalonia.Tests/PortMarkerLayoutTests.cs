@@ -112,4 +112,47 @@ public class PortMarkerLayoutTests(HeadlessSessionFixture fixture) : IClassFixtu
             }
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task PortMarkers_AreNotClippedByNodeAncestors()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var document = CreateDocument();
+            var canvas = new StateMachineCanvas { GraphDocument = document };
+            var window = new Window { Width = 800, Height = 450, Content = canvas };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+
+                var work = document.Nodes.Single(n => n.Id == "Work");
+                var input = FindConnectorByPort(canvas, work.InputPort!);
+                var output = FindConnectorByPort(canvas, work.OutputPorts.Single());
+
+                var clippingAncestors = input.GetVisualAncestors()
+                    .TakeWhile(v => v.GetType().Name != "NodifyEditor")
+                    .Where(v => v.ClipToBounds)
+                    .Select(v => $"{v.GetType().Name}(Name={v.Name}, Bounds={v.Bounds})")
+                    .ToList();
+
+                Assert.Empty(clippingAncestors);
+
+                var nodeRoot = input.GetVisualAncestors()
+                    .OfType<Panel>()
+                    .First(p => p.Width == work.NodeWidth && p.Height == work.NodeHeight);
+                var inputInNode = input.TranslatePoint(default, nodeRoot)!.Value;
+                var outputInNode = output.TranslatePoint(default, nodeRoot)!.Value;
+
+                Assert.Equal(work.NodeWidth / 2 - 6, inputInNode.X, 0.5);
+                Assert.Equal(-6, inputInNode.Y, 0.5);
+                Assert.Equal(work.NodeWidth / 2 - 6, outputInNode.X, 0.5);
+                Assert.Equal(work.NodeHeight - 6, outputInNode.Y, 0.5);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
 }

@@ -24,15 +24,31 @@ internal sealed class SmNode
     public string? SubMachineRef { get; init; }
     public string? LinkTarget { get; init; }
     public string? StopOutcome { get; init; }
+    public string? FillColor { get; init; }
+    public string? BorderColor { get; init; }
+    public string? TextColor { get; init; }
+    public string? BorderStyle { get; init; }
+    public double? FontSize { get; init; }
+    public bool? IsBold { get; init; }
+    public bool? IsItalic { get; init; }
     public TextRange Span { get; init; }
     public TextRange? IdSpan { get; init; }
 }
+
+internal sealed record SmRoutePoint(double X, double Y);
 
 internal sealed class SmTransition
 {
     public required string Source { get; init; }
     public string? Port { get; init; }
     public required string Target { get; init; }
+    public IReadOnlyList<SmRoutePoint>? Waypoints { get; init; }
+    public string? LineStyle { get; init; }
+    public string? CurveStyle { get; init; }
+    public string? StrokeColor { get; init; }
+    public double? StrokeThickness { get; init; }
+    public string? SourceAnchor { get; init; }
+    public string? TargetAnchor { get; init; }
     public TextRange Span { get; init; }
 }
 
@@ -157,6 +173,13 @@ internal static class SmDocumentParser
                 SubMachineRef = TryOptionalString(node, "subMachineRef", out var subRef, out _) ? subRef : null,
                 LinkTarget = TryOptionalString(node, "linkTarget", out var linkTarget, out _) ? linkTarget : null,
                 StopOutcome = TryOptionalString(node, "stopOutcome", out var stopOutcome, out _) ? stopOutcome : null,
+                FillColor = TryOptionalString(node, "fillColor", out var fillColor, out _) ? fillColor : null,
+                BorderColor = TryOptionalString(node, "borderColor", out var borderColor, out _) ? borderColor : null,
+                TextColor = TryOptionalString(node, "textColor", out var textColor, out _) ? textColor : null,
+                BorderStyle = TryOptionalLineStyle(node, "borderStyle", out var borderStyle) ? borderStyle : null,
+                FontSize = TryOptionalNumber(node, "fontSize", out var fontSize) ? fontSize : null,
+                IsBold = TryOptionalBool(node, "isBold", out var isBold) ? isBold : null,
+                IsItalic = TryOptionalBool(node, "isItalic", out var isItalic) ? isItalic : null,
                 Span = item.Span,
                 IdSpan = idSpan,
             };
@@ -200,6 +223,13 @@ internal static class SmDocumentParser
                 Source = source,
                 Port = TryOptionalString(transition, "port", out var port, out _) ? port : null,
                 Target = target,
+                Waypoints = ParseWaypoints(transition),
+                LineStyle = TryOptionalLineStyle(transition, "lineStyle", out var lineStyle) ? lineStyle : null,
+                CurveStyle = TryOptionalCurveStyle(transition, "curveStyle", out var curveStyle) ? curveStyle : null,
+                StrokeColor = TryOptionalString(transition, "strokeColor", out var strokeColor, out _) ? strokeColor : null,
+                StrokeThickness = TryOptionalNumber(transition, "strokeThickness", out var strokeThickness) ? strokeThickness : null,
+                SourceAnchor = TryOptionalAnchorSide(transition, "sourceAnchor", out var sourceAnchor) ? sourceAnchor : null,
+                TargetAnchor = TryOptionalAnchorSide(transition, "targetAnchor", out var targetAnchor) ? targetAnchor : null,
                 Span = item.Span,
             });
         }
@@ -270,6 +300,85 @@ internal static class SmDocumentParser
         }
 
         value = 0;
+        return false;
+    }
+
+    private static bool TryOptionalBool(Dictionary<string, JsonValue> fields, string key, out bool value)
+    {
+        if (fields.TryGetValue(key, out var v))
+        {
+            if (v.Kind == JsonKind.True) { value = true; return true; }
+            if (v.Kind == JsonKind.False) { value = false; return true; }
+        }
+        value = false;
+        return false;
+    }
+
+    private static IReadOnlyList<SmRoutePoint>? ParseWaypoints(Dictionary<string, JsonValue> transition)
+    {
+        if (!transition.TryGetValue("waypoints", out var wpVal) || !wpVal.TryGetArray(out var items) || items.Count == 0)
+            return null;
+
+        var pts = new List<SmRoutePoint>(items.Count);
+        foreach (var item in items)
+        {
+            if (item.TryGetObject(out var obj)
+                && TryOptionalNumber(obj, "x", out var x)
+                && TryOptionalNumber(obj, "y", out var y))
+            {
+                pts.Add(new SmRoutePoint(x, y));
+            }
+        }
+        return pts.Count > 0 ? pts : null;
+    }
+
+    private static bool TryOptionalLineStyle(Dictionary<string, JsonValue> fields, string key, out string value)
+    {
+        if (TryOptionalString(fields, key, out var raw, out _))
+        {
+            switch (raw.Trim().ToLowerInvariant())
+            {
+                case "solid": value = "Solid"; return true;
+                case "dashed": value = "Dashed"; return true;
+                case "dotted": value = "Dotted"; return true;
+            }
+        }
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryOptionalCurveStyle(Dictionary<string, JsonValue> fields, string key, out string value)
+    {
+        if (TryOptionalString(fields, key, out var raw, out _))
+        {
+            switch (raw.Trim().ToLowerInvariant())
+            {
+                case "orthogonal": value = "Orthogonal"; return true;
+                case "bezier": value = "Bezier"; return true;
+                case "straight": value = "Straight"; return true;
+            }
+        }
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryOptionalAnchorSide(Dictionary<string, JsonValue> fields, string key, out string value)
+    {
+        if (TryOptionalString(fields, key, out var raw, out _))
+        {
+            switch (raw.Trim().ToLowerInvariant())
+            {
+                case "topleft": value = "TopLeft"; return true;
+                case "top": value = "Top"; return true;
+                case "topright": value = "TopRight"; return true;
+                case "right": value = "Right"; return true;
+                case "bottomright": value = "BottomRight"; return true;
+                case "bottom": value = "Bottom"; return true;
+                case "bottomleft": value = "BottomLeft"; return true;
+                case "left": value = "Left"; return true;
+            }
+        }
+        value = string.Empty;
         return false;
     }
 }
