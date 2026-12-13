@@ -22,7 +22,7 @@
   - 實作同 `(Source, Code)` 活躍警報去重（更新 `LastOccurredAt` 與累加 `OccurrenceCount`）、有界歷史緩衝區（`MaxAlarmHistory`）與狀態變更發布。
   - 整合 `SystemControlActor` 互鎖：存在任何 `Error` / `Critical` 活躍警報時拒絕 `StartAsync`。
 
-- [ ] **5. 實作故障聯動、急停（E-Stop）零延遲攔截與兩段式安全復機**
+- [x] **5. 實作故障聯動、急停（E-Stop）零延遲攔截與兩段式安全復機**
   - 實作任一站別進入 `Faulted` 時，依 `SupervisoryOptions.FaultPolicy`（`AbortOtherStations` / `PauseOtherStations` / `ContinueOtherStations`）對其餘站別聯動處置，升起 `Error` 警報並將系統轉為 `Faulted`。
   - 實作 `TriggerEmergencyStopAsync` 立即無鎖呼叫 `ScanCoordinator.TriggerInterrupt(InterruptSignal.EStop)`，以及外部硬體直接觸發中斷時經由 `OnSafetyAbort` 非阻塞上報，升起 `Critical` 警報並轉為 `EmergencyStopped`。
   - 實作兩段式復機互鎖：存在未確認（`ActiveUnacknowledged`）阻擋警報時拒絕 `ResetAsync`；確認並清除後，`ResetAsync` 同步呼叫 `ScanCoordinator.ResetAll()` 重置全站與中斷回到 `Standby`。

@@ -46,6 +46,7 @@ internal sealed class SupervisorRootActor : IActor
                     new SystemControlActor(
                         _coordinator,
                         _alarmManagerPid,
+                        _options.FaultPolicy,
                         _timeProvider,
                         _getDroppedEventCount,
                         _publishSnapshot));
@@ -53,10 +54,10 @@ internal sealed class SupervisorRootActor : IActor
                 break;
 
             case StartCommandMsg or PauseCommandMsg or ResumeCommandMsg or StepOnceCommandMsg
-                or StopCommandMsg or ResetCommandMsg or SetModeCommandMsg or GetSnapshotMsg
-                or RaiseAlarmInternalMsg or AcknowledgeAlarmInternalMsg or AcknowledgeAllAlarmsInternalMsg
-                or ClearAlarmInternalMsg or ControlCycleObservedMsg or SafetyAbortedObservedMsg
-                or PublishSupervisoryEventMsg or FlushBarrierMsg:
+                or StopCommandMsg or ResetCommandMsg or SetModeCommandMsg or EmergencyStopCommandMsg
+                or GetSnapshotMsg or RaiseAlarmInternalMsg or AcknowledgeAlarmInternalMsg
+                or AcknowledgeAllAlarmsInternalMsg or ClearAlarmInternalMsg or ControlCycleObservedMsg
+                or SafetyAbortedObservedMsg or PublishSupervisoryEventMsg or FlushBarrierMsg:
                 if (_systemControlPid is not null)
                     context.Forward(_systemControlPid);
                 break;

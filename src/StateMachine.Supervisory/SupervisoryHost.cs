@@ -49,6 +49,7 @@ public sealed class SupervisoryHost : IAsyncDisposable
         _bridge = new ControlPlaneBridge(
             _coordinator,
             _options.EventChannelCapacity,
+            _options.FaultPolicy,
             _timeProvider,
             SendToRoot);
     }
@@ -89,8 +90,11 @@ public sealed class SupervisoryHost : IAsyncDisposable
     public Task<CommandResult> TriggerEmergencyStopAsync(string reason, CancellationToken ct = default)
     {
         ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
+
+        _coordinator.TriggerInterrupt(InterruptSignal.EStop);
+        return RequestRootAsync<CommandResult>(new EmergencyStopCommandMsg(reason), ct);
     }
 
     public void EnqueueControlAction(Action action)

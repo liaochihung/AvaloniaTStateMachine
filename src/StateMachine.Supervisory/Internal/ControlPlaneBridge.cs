@@ -8,6 +8,7 @@ namespace StateMachine.Supervisory.Internal;
 internal sealed class ControlPlaneBridge : IAsyncDisposable
 {
     private readonly ScanCoordinator _coordinator;
+    private readonly FaultPolicy _faultPolicy;
     private readonly TimeProvider _timeProvider;
     private readonly Action<object> _sendToSupervisor;
     private readonly Channel<BridgeEnvelope> _channel;
@@ -27,10 +28,12 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
     public ControlPlaneBridge(
         ScanCoordinator coordinator,
         int channelCapacity,
+        FaultPolicy faultPolicy,
         TimeProvider timeProvider,
         Action<object> sendToSupervisor)
     {
         _coordinator = coordinator;
+        _faultPolicy = faultPolicy;
         _timeProvider = timeProvider;
         _sendToSupervisor = sendToSupervisor;
 
@@ -109,6 +112,27 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
         }
     }
 
+    public static void ApplyFaultPolicyToPeers(
+        IReadOnlyList<StateMachineInstance> stations,
+        StateMachineInstance faultedStation,
+        FaultPolicy policy)
+    {
+        if (policy == FaultPolicy.ContinueOtherStations)
+            return;
+
+        for (var i = 0; i < stations.Count; i++)
+        {
+            var peer = stations[i];
+            if (ReferenceEquals(peer, faultedStation))
+                continue;
+
+            if (policy == FaultPolicy.AbortOtherStations)
+                peer.Abort($"SystemFault:{faultedStation.Name}");
+            else if (policy == FaultPolicy.PauseOtherStations)
+                peer.Pause();
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
@@ -142,6 +166,17 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
 
         lock (_stationCacheGate)
         {
+            for (var i = 0; i < stations.Count; i++)
+            {
+                var station = stations[i];
+                if (station.State == MachineRunState.Faulted &&
+                    (!_lastStates.TryGetValue(station, out var prev) || prev.State != MachineRunState.Faulted))
+                {
+                    ApplyFaultPolicyToPeers(stations, station, _faultPolicy);
+                    break;
+                }
+            }
+
             for (var i = 0; i < stations.Count; i++)
             {
                 var station = stations[i];

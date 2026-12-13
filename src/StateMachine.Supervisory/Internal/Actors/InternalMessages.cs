@@ -16,6 +16,8 @@ internal sealed record ResetCommandMsg;
 
 internal sealed record SetModeCommandMsg(SystemMode Mode);
 
+internal sealed record EmergencyStopCommandMsg(string Reason);
+
 internal sealed record GetSnapshotMsg;
 
 internal sealed record RaiseAlarmInternalMsg(
