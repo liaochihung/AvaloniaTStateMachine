@@ -7,24 +7,25 @@ public sealed class AddressVerificationMachine : AddressVerificationMachineBase
 {
     private const int MaxRetries = 2;
 
-    private readonly PizzaShopContext _context;
+    private readonly IShopControlStatus _shopStatus;
     private int _retries;
 
-    public AddressVerificationMachine(PizzaShopContext context, TimeProvider? timeProvider = null)
+    public AddressVerificationMachine(IShopControlStatus shopStatus, TimeProvider? timeProvider = null)
         : base(timeProvider: timeProvider)
     {
-        _context = context;
+        ArgumentNullException.ThrowIfNull(shopStatus);
+        _shopStatus = shopStatus;
     }
 
     protected override StepOutcome OnGetStreetTick(StepContext context) => Dwell(context);
 
     protected override string EvaluateStreetValid(DecisionContext context) =>
-        _context.AddressValid ? StreetValidPorts.True : StreetValidPorts.False;
+        _shopStatus.AddressValid ? StreetValidPorts.True : StreetValidPorts.False;
 
     protected override StepOutcome OnGetNumberTick(StepContext context) => Dwell(context);
 
     protected override string EvaluateNumberValid(DecisionContext context) =>
-        _context.AddressValid ? NumberValidPorts.True : NumberValidPorts.False;
+        _shopStatus.AddressValid ? NumberValidPorts.True : NumberValidPorts.False;
 
     protected override StepOutcome OnRejectStreetTick(StepContext context)
     {
@@ -42,5 +43,5 @@ public sealed class AddressVerificationMachine : AddressVerificationMachineBase
         _retries < MaxRetries ? RetryCheckPorts.Retry : RetryCheckPorts.Fail;
 
     private StepOutcome Dwell(StepContext context) =>
-        _context.DwellElapsed(context) ? StepOutcome.Next : StepOutcome.Stay;
+        _shopStatus.DwellElapsed(context) ? StepOutcome.Next : StepOutcome.Stay;
 }

@@ -38,7 +38,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private long _pizzasBaked;
 
     [ObservableProperty]
-    private string _kitchenQueueText = "Kitchen Queue: Empty";
+    private string _kitchenHandshakeText = "Handshake: Idle | Oven: Busy/Off";
 
     [ObservableProperty]
     private string _stationStateText = "Idle";
@@ -49,15 +49,15 @@ public sealed partial class MainViewModel : ViewModelBase
         Workspace = BuildWorkspace();
     }
 
-    partial void OnMorePizzaChanged(bool value) => Simulation.Context.MorePizza = value;
-    partial void OnAddressValidChanged(bool value) => Simulation.Context.AddressValid = value;
-    partial void OnConfirmOrderChanged(bool value) => Simulation.Context.ConfirmOrder = value;
-    partial void OnSimulateTimeoutChanged(bool value) => Simulation.Context.SimulateTimeout = value;
+    partial void OnMorePizzaChanged(bool value) => Simulation.SetMorePizza(value);
+    partial void OnAddressValidChanged(bool value) => Simulation.SetAddressValid(value);
+    partial void OnConfirmOrderChanged(bool value) => Simulation.SetConfirmOrder(value);
+    partial void OnSimulateTimeoutChanged(bool value) => Simulation.SetSimulateTimeout(value);
 
     partial void OnSelectedSpeedIndexChanged(int value)
     {
         if (value >= 0 && value < SpeedDwellMs.Length)
-            Simulation.Context.StepDwellMs = SpeedDwellMs[value];
+            Simulation.SetStepDwellMs(SpeedDwellMs[value]);
     }
 
     [RelayCommand]
@@ -75,12 +75,11 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void RefreshTelemetry()
     {
-        var context = Simulation.Context;
-        OrdersSaved = context.OrdersSaved;
-        PizzasBaked = context.PizzasBaked;
-        KitchenQueueText = context.KitchenQueueCount > 0
-            ? $"Kitchen Queue: {context.KitchenQueueCount}"
-            : "Kitchen Queue: Empty";
+        var telemetry = Simulation.CurrentTelemetry;
+        OrdersSaved = telemetry.OrdersSaved;
+        PizzasBaked = telemetry.PizzasBaked;
+        KitchenHandshakeText =
+            $"Handshake: {telemetry.KitchenHandshakeState} | Oven: {(telemetry.IsOvenReady ? "Ready" : "Busy/Off")}";
 
         var interrupt = Simulation.Coordinator.ActiveInterrupt;
         StationStateText = interrupt != InterruptSignal.None
@@ -90,9 +89,9 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void Shutdown()
     {
-        Simulation.Context.RequestShutdown();
+        Simulation.RequestShutdown();
         Simulation.Coordinator.StopLoop();
-        Simulation.Coordinator.Dispose();
+        Simulation.Dispose();
         Workspace.Dispose();
     }
 
@@ -105,7 +104,7 @@ public sealed partial class MainViewModel : ViewModelBase
         var addressDoc = GraphDocumentViewModel.FromDefinition(
             AddressVerificationMachineBase.Definition);
         var kitchenDoc = GraphDocumentViewModel.FromDefinition(
-            new KitchenStationMachine(Simulation.Context).BuildDefinition());
+            Simulation.KitchenDefinition);
 
         workspace.RegisterDocument(pizzaDoc);
         workspace.RegisterDocument(addressDoc);

@@ -6,15 +6,15 @@ using Xunit;
 namespace StateMachine.Avalonia.Tests;
 
 /// <summary>
-/// Task 8 端對端行為測試：以 FakeTimeProvider + ScanCoordinator.ExecuteSingleCycle()
-/// 確定性驗證 PizzaOrder 雙層流程、KitchenStation 並跑互鎖、超時、E-Stop 與復機。
+/// PizzaShop 端對端行為測試：以 FakeTimeProvider + ScanCoordinator.ExecuteSingleCycle()
+/// 確定性驗證 Single-Writer 互鎖、StationHandshake 1-to-1 交接、Command Queue、超時、E-Stop 與 OnReset 復機。
 /// </summary>
 public sealed class PizzaShopEndToEndTests
 {
     private static PizzaShopSimulation CreateSimulation(FakeTimeProvider time)
     {
         var simulation = new PizzaShopSimulation(time);
-        simulation.Context.StepDwellMs = 0;
+        simulation.SetStepDwellMs(0);
         return simulation;
     }
 
@@ -39,18 +39,22 @@ public sealed class PizzaShopEndToEndTests
         simulation.MakeCall();
         Assert.Equal(MachineRunState.Running, simulation.PizzaOrder.State);
 
-        RunUntil(() => simulation.Context.OrdersSaved == 1, simulation.Coordinator);
-        Assert.Equal(1, simulation.Context.OrdersSaved);
+        RunUntil(() => simulation.OrderStatus.OrdersSaved == 1, simulation.Coordinator);
+        Assert.Equal(1, simulation.OrderStatus.OrdersSaved);
 
-        RunUntil(() => simulation.Context.PizzasBaked == 1, simulation.Coordinator);
-        Assert.Equal(1, simulation.Context.PizzasBaked);
-        Assert.Equal(0, simulation.Context.KitchenQueueCount);
+        RunUntil(
+            () => simulation.KitchenStatus.PizzasBaked == 1 && simulation.KitchenHandshake.State == HandshakeState.Idle,
+            simulation.Coordinator);
+        Assert.Equal(1, simulation.KitchenStatus.PizzasBaked);
+        Assert.Equal(HandshakeState.Idle, simulation.KitchenHandshake.State);
+        Assert.Equal("Pizza #1 baked", simulation.CurrentTelemetry.LastBakedReceipt);
+        Assert.True(simulation.CurrentTelemetry.IsOvenReady);
 
         // 兩站皆持續迴圈運轉（Link 回到 Initialize / WaitOrder），不會誤入終態。
         Assert.Equal(MachineRunState.Running, simulation.PizzaOrder.State);
         Assert.Equal(MachineRunState.Running, simulation.KitchenStation.State);
 
-        // 第二層子狀態機确实走過完整驗證並由父層收斂到 SaveOrder。
+        // 第二層子狀態機確實走過完整驗證並由父層收斂到 SaveOrder。
         Assert.True(HasTransition(simulation.PizzaOrder, "CollectAddress"));
         Assert.True(HasTransition(simulation.PizzaOrder, "SaveOrder"));
         Assert.Contains(
@@ -59,11 +63,11 @@ public sealed class PizzaShopEndToEndTests
     }
 
     [Fact]
-    public void 地址驗證失敗_第二層重試後父層取消點餐_Kitchen不动火()
+    public void 地址驗證失敗_第二層重試後父層取消點餐_Kitchen不動火()
     {
         var time = new FakeTimeProvider();
         using var simulation = CreateSimulation(time);
-        simulation.Context.AddressValid = false;
+        simulation.SetAddressValid(false);
 
         simulation.MakeCall();
         RunUntil(() => HasTransition(simulation.PizzaOrder, "GoodbyeNoOrder"), simulation.Coordinator);
@@ -71,9 +75,9 @@ public sealed class PizzaShopEndToEndTests
         Assert.True(HasTransition(simulation.PizzaOrder, "CancelOrder"));
         Assert.True(HasTransition(simulation.PizzaOrder, "GoodbyeNoOrder"));
         Assert.False(HasTransition(simulation.PizzaOrder, "SaveOrder"));
-        Assert.Equal(0, simulation.Context.OrdersSaved);
-        Assert.Equal(0, simulation.Context.PizzasBaked);
-        Assert.Equal(0, simulation.Context.KitchenQueueCount);
+        Assert.Equal(0, simulation.OrderStatus.OrdersSaved);
+        Assert.Equal(0, simulation.KitchenStatus.PizzasBaked);
+        Assert.Equal(HandshakeState.Idle, simulation.KitchenHandshake.State);
 
         // 取消後回到迴圈，站機仍可在下一通電話續跑。
         Assert.Equal(MachineRunState.Running, simulation.PizzaOrder.State);
@@ -84,7 +88,7 @@ public sealed class PizzaShopEndToEndTests
     {
         var time = new FakeTimeProvider();
         using var simulation = CreateSimulation(time);
-        simulation.Context.SimulateTimeout = true;
+        simulation.SetSimulateTimeout(true);
 
         simulation.MakeCall();
         RunUntil(() => simulation.PizzaOrder.CurrentNodeId == "PromptPizza", simulation.Coordinator);
@@ -101,8 +105,8 @@ public sealed class PizzaShopEndToEndTests
         Assert.Equal("GoodbyeNoOrder", simulation.PizzaOrder.CurrentNodeId);
 
         RunCycles(simulation.Coordinator, 6);
-        Assert.Equal(0, simulation.Context.OrdersSaved);
-        Assert.Equal(0, simulation.Context.PizzasBaked);
+        Assert.Equal(0, simulation.OrderStatus.OrdersSaved);
+        Assert.Equal(0, simulation.KitchenStatus.PizzasBaked);
     }
 
     [Fact]
@@ -120,8 +124,9 @@ public sealed class PizzaShopEndToEndTests
         Assert.Equal(InterruptSignal.EStop, simulation.Coordinator.ActiveInterrupt);
         Assert.Equal(MachineRunState.Aborted, simulation.PizzaOrder.State);
         Assert.Equal(MachineRunState.Aborted, simulation.KitchenStation.State);
+        Assert.False(simulation.KitchenStatus.IsOvenReady);
 
-        // 中斷锁存期間：再多的 Scan 週期也不得推進任何站別。
+        // 中斷鎖存期間：再多的 Scan 週期也不得推進任何站別。
         var frozenNode = simulation.PizzaOrder.CurrentNodeId;
         RunCycles(simulation.Coordinator, 5);
         Assert.Equal(frozenNode, simulation.PizzaOrder.CurrentNodeId);
@@ -131,6 +136,7 @@ public sealed class PizzaShopEndToEndTests
         Assert.Equal(MachineRunState.Idle, simulation.PizzaOrder.State);
         Assert.Equal(MachineRunState.Idle, simulation.KitchenStation.State);
         Assert.Equal(InterruptSignal.None, simulation.Coordinator.ActiveInterrupt);
+        Assert.Equal(HandshakeState.Idle, simulation.KitchenHandshake.State);
 
         Assert.Equal(2, simulation.Coordinator.StartAll());
         Assert.Equal(MachineRunState.Running, simulation.PizzaOrder.State);
@@ -138,26 +144,57 @@ public sealed class PizzaShopEndToEndTests
     }
 
     [Fact]
+    public void EStop於烘烤握手期間發生_CoordinatorResetAll透過OnReset清理Handshake與Interlock後可再次接單()
+    {
+        var time = new FakeTimeProvider();
+        using var simulation = CreateSimulation(time);
+
+        simulation.MakeCall();
+        RunUntil(() => simulation.KitchenHandshake.State == HandshakeState.Busy, simulation.Coordinator);
+        Assert.Equal(HandshakeState.Busy, simulation.KitchenHandshake.State);
+
+        simulation.EStop();
+        simulation.Coordinator.ExecuteSingleCycle();
+        Assert.Equal(MachineRunState.Aborted, simulation.PizzaOrder.State);
+        Assert.Equal(MachineRunState.Aborted, simulation.KitchenStation.State);
+        Assert.False(simulation.KitchenStatus.IsOvenReady);
+
+        // 直接透過 Coordinator.ResetAll() 觸發 OnReset，確保不經由 simulation.Reset() 也能完整復歸。
+        simulation.Coordinator.ResetAll();
+        Assert.Equal(HandshakeState.Idle, simulation.KitchenHandshake.State);
+        Assert.False(simulation.KitchenStatus.IsOvenReady);
+
+        Assert.Equal(2, simulation.Coordinator.StartAll());
+        simulation.MakeCall();
+        RunUntil(
+            () => simulation.KitchenStatus.PizzasBaked == 1 && simulation.KitchenHandshake.State == HandshakeState.Idle,
+            simulation.Coordinator);
+
+        Assert.Equal(1, simulation.KitchenStatus.PizzasBaked);
+        Assert.Equal(HandshakeState.Idle, simulation.KitchenHandshake.State);
+    }
+
+    [Fact]
     public void Dwell節奏_未達StepDwellMs不轉移_推進TimeProvider後才前進()
     {
         var time = new FakeTimeProvider();
         using var simulation = new PizzaShopSimulation(time);
-        Assert.Equal(PizzaShopContext.DefaultStepDwellMs, simulation.Context.StepDwellMs);
+        Assert.Equal(ShopControlInterlock.DefaultStepDwellMs, simulation.ShopStatus.StepDwellMs);
 
         simulation.Start();
 
-        // Initialize 停留中：dwell 未_elapsed 前任何 Tick 都不轉移。
+        // Initialize 停留中：dwell 未達前任何 Tick 都不轉移。
         RunCycles(simulation.Coordinator, 3);
         Assert.Equal("Initialize", simulation.PizzaOrder.CurrentNodeId);
 
-        time.Advance(TimeSpan.FromMilliseconds(simulation.Context.StepDwellMs));
+        time.Advance(TimeSpan.FromMilliseconds(simulation.ShopStatus.StepDwellMs));
         simulation.Coordinator.ExecuteSingleCycle();
         Assert.Equal("WaitForCall", simulation.PizzaOrder.CurrentNodeId);
 
         // 未點餐：WaitForCall 持續 Stay，Kitchen 也待命。
         RunCycles(simulation.Coordinator, 5);
         Assert.Equal("WaitForCall", simulation.PizzaOrder.CurrentNodeId);
-        Assert.Equal(0, simulation.Context.OrdersSaved);
+        Assert.Equal(0, simulation.OrderStatus.OrdersSaved);
     }
 
     [Fact]
@@ -169,7 +206,7 @@ public sealed class PizzaShopEndToEndTests
         simulation.Start();
         RunUntil(() => simulation.PizzaOrder.CurrentNodeId == "WaitForCall", simulation.Coordinator);
 
-        simulation.Context.RequestShutdown();
+        simulation.RequestShutdown();
         RunUntil(() => simulation.PizzaOrder.State == MachineRunState.Completed, simulation.Coordinator);
 
         Assert.Equal("Shutdown", simulation.PizzaOrder.FinalOutcome);
@@ -177,6 +214,25 @@ public sealed class PizzaShopEndToEndTests
 
         RunUntil(() => simulation.KitchenStation.State == MachineRunState.Completed, simulation.Coordinator);
         Assert.Equal("Done", simulation.KitchenStation.FinalOutcome);
+        Assert.False(simulation.KitchenStatus.IsOvenReady);
+    }
+
+    [Fact]
+    public void UI指令透過CommandQueue於OnBeforeScan生效_Scan前不改動ControlPlane狀態()
+    {
+        var time = new FakeTimeProvider();
+        using var simulation = new PizzaShopSimulation(time);
+
+        simulation.SetAddressValid(false);
+        simulation.SetStepDwellMs(120);
+
+        Assert.True(simulation.ShopStatus.AddressValid);
+        Assert.Equal(ShopControlInterlock.DefaultStepDwellMs, simulation.ShopStatus.StepDwellMs);
+
+        simulation.Coordinator.ExecuteSingleCycle();
+
+        Assert.False(simulation.ShopStatus.AddressValid);
+        Assert.Equal(120, simulation.ShopStatus.StepDwellMs);
     }
 
     private static bool HasTransition(StateMachineInstance machine, string nodeId) =>
