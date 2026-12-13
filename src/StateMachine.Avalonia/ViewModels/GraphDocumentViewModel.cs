@@ -14,6 +14,9 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     private readonly ISubMachineResolver? _resolver;
     private readonly List<StateMachineDefinition> _undoStack = [];
     private readonly List<StateMachineDefinition> _redoStack = [];
+    private StateMachineDefinition? _pendingDragSnapshot;
+
+    public event EventHandler? StructureChanged;
 
     public required string Name { get; init; }
     public string? GraphNamespace { get; init; }
@@ -44,12 +47,71 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     public bool CanUndo => _undoStack.Count > 0;
     public bool CanRedo => _redoStack.Count > 0;
 
+    public string? SelectedNodeTitle
+    {
+        get => SelectedNode?.Title;
+        set
+        {
+            if (SelectedNode is { } node)
+                SetNodeTitle(node, value);
+        }
+    }
+
+    public int? SelectedNodeTimeoutMs
+    {
+        get => SelectedNode?.TimeoutMs;
+        set
+        {
+            if (SelectedNode is { } node)
+                SetNodeTimeoutMs(node, value);
+        }
+    }
+
+    public string? SelectedNodeStopOutcome
+    {
+        get => SelectedNode?.StopOutcome;
+        set
+        {
+            if (SelectedNode is { } node)
+                SetNodeStopOutcome(node, value);
+        }
+    }
+
+    public string? SelectedNodeSubMachineRef
+    {
+        get => SelectedNode?.SubMachineRef;
+        set
+        {
+            if (SelectedNode is { } node)
+                SetNodeSubMachineRef(node, value);
+        }
+    }
+
+    public string? SelectedNodeLinkTarget
+    {
+        get => SelectedNode?.LinkTarget;
+        set
+        {
+            if (SelectedNode is { } node)
+                SetNodeLinkTarget(node, value);
+        }
+    }
+
     partial void OnEditorModeChanged(EditorMode value)
     {
         foreach (var node in Nodes)
             node.RaiseDraggabilityChanged();
         OnPropertyChanged(nameof(IsDesignMode));
     }
+
+    partial void OnSelectedNodeChanged(NodeViewModel? value)
+    {
+        DeleteSelectedCommand.NotifyCanExecuteChanged();
+        NotifySelectedNodeInspectorProperties();
+    }
+
+    partial void OnSelectedTransitionChanged(TransitionViewModel? value) =>
+        DeleteSelectedCommand.NotifyCanExecuteChanged();
 
     private GraphDocumentViewModel(ISubMachineResolver? resolver)
     {
@@ -126,6 +188,7 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         UpdatePortAnchors(node);
         SelectedNode = node;
         RefreshDiagnostics();
+        StructureChanged?.Invoke(this, EventArgs.Empty);
         return node;
     }
 
@@ -154,6 +217,7 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         node.OutputPorts.Clear();
         node.AllPorts.Clear();
         RefreshDiagnostics();
+        StructureChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
 
@@ -227,6 +291,9 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         if (!Nodes.Contains(node))
             return;
 
+        var subRefChanged = subMachineRef is not null
+            && !string.Equals(node.SubMachineRef, subMachineRef, StringComparison.Ordinal);
+
         PushUndo();
         if (title is not null)
             node.Title = title;
@@ -239,6 +306,47 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         if (linkTarget is not null)
             node.LinkTarget = linkTarget;
         RefreshDiagnostics();
+        if (ReferenceEquals(SelectedNode, node))
+            NotifySelectedNodeInspectorProperties();
+        if (subRefChanged)
+            StructureChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetNodeTitle(NodeViewModel node, string? title) =>
+        ApplyNodePropertyEdit(node, node.Title, title, static (n, v) => n.Title = v, nameof(SelectedNodeTitle));
+
+    public void SetNodeTimeoutMs(NodeViewModel node, int? timeoutMs) =>
+        ApplyNodePropertyEdit(node, node.TimeoutMs, timeoutMs, static (n, v) => n.TimeoutMs = v, nameof(SelectedNodeTimeoutMs));
+
+    public void SetNodeStopOutcome(NodeViewModel node, string? stopOutcome) =>
+        ApplyNodePropertyEdit(node, node.StopOutcome, stopOutcome, static (n, v) => n.StopOutcome = v, nameof(SelectedNodeStopOutcome));
+
+    public void SetNodeSubMachineRef(NodeViewModel node, string? subMachineRef)
+    {
+        if (ApplyNodePropertyEdit(node, node.SubMachineRef, subMachineRef, static (n, v) => n.SubMachineRef = v, nameof(SelectedNodeSubMachineRef)))
+            StructureChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetNodeLinkTarget(NodeViewModel node, string? linkTarget) =>
+        ApplyNodePropertyEdit(node, node.LinkTarget, linkTarget, static (n, v) => n.LinkTarget = v, nameof(SelectedNodeLinkTarget));
+
+    public void BeginNodeDrag() =>
+        _pendingDragSnapshot = EditorMode == EditorMode.Design ? ToDefinition() : null;
+
+    public bool CommitNodeDrag()
+    {
+        if (_pendingDragSnapshot is not { } before)
+            return false;
+
+        _pendingDragSnapshot = null;
+        if (!HasNodePositionsChanged(before))
+            return false;
+
+        _undoStack.Add(before);
+        Trim(_undoStack);
+        _redoStack.Clear();
+        RaiseHistoryChanged();
+        return true;
     }
 
     public bool DeleteSelected()
@@ -451,6 +559,54 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         BuildGraph(definition);
         SelectedNode = null;
         SelectedTransition = null;
+        NotifySelectedNodeInspectorProperties();
+        StructureChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool ApplyNodePropertyEdit<T>(
+        NodeViewModel node,
+        T currentValue,
+        T newValue,
+        Action<NodeViewModel, T> assign,
+        string proxyPropertyName)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        if (!Nodes.Contains(node) || EqualityComparer<T>.Default.Equals(currentValue, newValue))
+            return false;
+
+        PushUndo();
+        assign(node, newValue);
+        RefreshDiagnostics();
+        if (ReferenceEquals(SelectedNode, node))
+            OnPropertyChanged(proxyPropertyName);
+        return true;
+    }
+
+    private void NotifySelectedNodeInspectorProperties()
+    {
+        OnPropertyChanged(nameof(SelectedNodeTitle));
+        OnPropertyChanged(nameof(SelectedNodeTimeoutMs));
+        OnPropertyChanged(nameof(SelectedNodeStopOutcome));
+        OnPropertyChanged(nameof(SelectedNodeSubMachineRef));
+        OnPropertyChanged(nameof(SelectedNodeLinkTarget));
+    }
+
+    private bool HasNodePositionsChanged(StateMachineDefinition before)
+    {
+        if (before.Nodes.Count != Nodes.Count)
+            return true;
+
+        for (var i = 0; i < Nodes.Count; i++)
+        {
+            var current = Nodes[i];
+            var prev = before.Nodes[i];
+            if (!string.Equals(current.Id, prev.Id, StringComparison.Ordinal)
+                || current.X != prev.X
+                || current.Y != prev.Y)
+                return true;
+        }
+
+        return false;
     }
 
     private PortViewModel EnsureInputPort(NodeViewModel node)

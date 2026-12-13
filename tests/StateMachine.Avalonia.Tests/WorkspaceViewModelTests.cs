@@ -383,6 +383,32 @@ public class WorkspaceViewModelTests
         Assert.Same(docA, workspace.ActiveDocument);
     }
 
+    [Fact]
+    public void SubMachineRef_EditThroughDocument_RebuildsWorkspaceTree_AndSupportsUndo()
+    {
+        var parentDef = new StateMachineBuilder("Parent")
+            .Start("start")
+            .SubMachine("child", "Unassigned")
+            .Stop("stop")
+            .Transition("start", "child")
+            .Transition("child", "stop")
+            .BuildDefinition();
+        var parent = GraphDocumentViewModel.FromDefinition(parentDef);
+        var child = MakeDocument("ChildMachine", ("start", "work"), ("work", "stop"));
+
+        using var workspace = CreateWorkspace(parent, child);
+        Assert.Equal(0, TreeItem(workspace, "ChildMachine").Depth);
+
+        parent.SelectedNode = parent.Nodes.Single(n => n.Id == "child");
+        parent.SelectedNodeSubMachineRef = "ChildMachine";
+
+        Assert.Equal(1, TreeItem(workspace, "ChildMachine").Depth);
+        Assert.Contains(TreeItem(workspace, "Parent").Children, c => c.Name == "ChildMachine");
+
+        parent.Undo();
+        Assert.Equal(0, TreeItem(workspace, "ChildMachine").Depth);
+    }
+
     private static MachineTreeItemViewModel TreeItem(StateMachineWorkspaceViewModel workspace, string name) =>
         workspace.TreeItems.Single(i => i.Name == name);
 

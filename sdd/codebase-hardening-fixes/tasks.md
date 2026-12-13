@@ -24,7 +24,7 @@
   - 於 `SystemRuntimeSnapshot` 末端新增帶預設值 `long OverrunCount = 0`，於 `ScanCoordinator.Loop` 累計超時週期數並改以 EMA 計算近期 `AvgScanTimeMs`。
   - 為 `GraphDiagnostic` 導入 `GraphDiagnosticSeverity`（`Error` / `Warning`），保持 `IsValid` 僅受 `Error` 影響，並新增 `UnreachableNode`、`DeadEndNode`、`LinkCycle` 三項 `Warning` 靜態檢查與對應測試。
 
-- [ ] **6. `StateMachine.Avalonia`：Inspector 屬性編輯與節點拖曳接入 Undo、即時診斷與 Tree 連動**
+- [x] **6. `StateMachine.Avalonia`：Inspector 屬性編輯與節點拖曳接入 Undo、即時診斷與 Tree 連動**
   - 將 `StateMachineWorkspaceView` 的 Inspector 屬性編輯改走 `GraphDocumentViewModel` 受控編輯路徑（含同值不入棧、即時 `RefreshDiagnostics()`、修改 `SubMachineRef` 時連動更新 `StateMachineWorkspaceViewModel` 左側 Tree）。
   - 為畫布節點拖曳補上起始／結束合併單筆 Undo 紀錄（確保無多餘 Undo 項目並可 Undo/Redo 還原位置）。
 

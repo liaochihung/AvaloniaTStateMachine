@@ -155,15 +155,15 @@
                          Text="{Binding ActiveDocument.SelectedNode.Id}" />
 
               <TextBlock Text="Title" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNode.Title, Mode=TwoWay}" PlaceholderText="Title" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNodeTitle, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="Title" />
               <TextBlock Text="Timeout (ms)" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNode.TimeoutMs, Converter={StaticResource NullableInt}, Mode=TwoWay}" PlaceholderText="Timeout" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNodeTimeoutMs, Converter={StaticResource NullableInt}, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="Timeout" />
               <TextBlock Text="Stop Outcome" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNode.StopOutcome, Mode=TwoWay}" PlaceholderText="StopOutcome" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNodeStopOutcome, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="StopOutcome" />
               <TextBlock Text="SubMachine Ref" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNode.SubMachineRef, Mode=TwoWay}" PlaceholderText="SubMachineRef" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNodeSubMachineRef, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="SubMachineRef" />
               <TextBlock Text="Link Target" Foreground="#8FA3B8" />
-              <TextBox Text="{Binding ActiveDocument.SelectedNode.LinkTarget, Mode=TwoWay}" PlaceholderText="LinkTarget" />
+              <TextBox Text="{Binding ActiveDocument.SelectedNodeLinkTarget, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" PlaceholderText="LinkTarget" />
 
               <Rectangle Height="1" Fill="#2A3442" />
               <TextBlock Text="新增連線" Foreground="#8FA3B8" FontWeight="Bold" />

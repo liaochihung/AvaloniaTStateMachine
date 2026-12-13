@@ -30,6 +30,8 @@ public partial class StateMachineCanvas : UserControl
     {
         InitializeComponent();
         Editor.ConnectionCompletedCommand = new DelegateCommand(OnConnectionCompleted);
+        Editor.ItemsDragStartedCommand = new DelegateCommand(_ => GraphDocument?.BeginNodeDrag());
+        Editor.ItemsDragCompletedCommand = new DelegateCommand(_ => GraphDocument?.CommitNodeDrag());
         AddHandler(PointerPressedEvent, OnCanvasPointerPressed, RoutingStrategies.Tunnel, true);
         AddHandler(KeyDownEvent, OnCanvasKeyDown, RoutingStrategies.Tunnel, true);
     }

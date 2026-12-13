@@ -218,6 +218,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
         Documents.Add(document);
         document.EditorMode = EditorMode;
+        document.StructureChanged += OnDocumentStructureChanged;
         _poller?.AddDocument(document);
         BuildTree();
         return true;
@@ -763,6 +764,8 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         document.AddTransition(ConnectionSource, ConnectionTarget, ConnectionPort);
     }
 
+    private void OnDocumentStructureChanged(object? sender, EventArgs e) => BuildTree();
+
     [RelayCommand]
     private void OpenTreeItem(MachineTreeItemViewModel? item) => OpenDocument(item?.Name);
 
@@ -776,6 +779,9 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         _disposed = true;
 
         AttachCoordinator(null);
+
+        foreach (var document in Documents)
+            document.StructureChanged -= OnDocumentStructureChanged;
 
         DockFactory.SuppressSync = true;
         try
