@@ -77,10 +77,23 @@ public partial class StateMachineCanvas : UserControl
     {
         if (GraphDocument is not { } document || document.EditorMode != EditorMode.Design)
             return;
-        if (e.Key is not (Key.Delete or Key.Back))
+        if (e.Key is Key.Delete or Key.Back)
+        {
+            if (document.DeleteSelected())
+                e.Handled = true;
             return;
+        }
 
-        if (document.DeleteSelected())
+        var step = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 20d : 10d;
+        var delta = e.Key switch
+        {
+            Key.Left => (-step, 0d),
+            Key.Right => (step, 0d),
+            Key.Up => (0d, -step),
+            Key.Down => (0d, step),
+            _ => (0d, 0d),
+        };
+        if (delta != (0d, 0d) && document.NudgeSelectedNode(delta.Item1, delta.Item2))
             e.Handled = true;
     }
 

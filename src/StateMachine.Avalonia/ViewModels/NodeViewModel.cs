@@ -132,20 +132,29 @@ public sealed partial class NodeViewModel : ObservableObject
     internal void RaiseDraggabilityChanged() => OnPropertyChanged(nameof(IsDraggable));
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness))]
+    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness), nameof(RuntimeStatusBadge), nameof(HasRuntimeStatusBadge))]
     private bool _isActive;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness))]
+    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness), nameof(RuntimeStatusBadge), nameof(HasRuntimeStatusBadge))]
     private bool _isPaused;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness))]
+    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness), nameof(RuntimeStatusBadge), nameof(HasRuntimeStatusBadge))]
     private bool _isFaulted;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness))]
+    [NotifyPropertyChangedFor(nameof(HighlightBrush), nameof(HighlightThickness), nameof(RuntimeStatusBadge), nameof(HasRuntimeStatusBadge))]
     private bool _isAborted;
+
+    public string? RuntimeStatusBadge =>
+        IsAborted ? "ABORT"
+        : IsFaulted ? "FAULT"
+        : IsPaused ? "PAUSED"
+        : IsActive ? "ACTIVE"
+        : null;
+
+    public bool HasRuntimeStatusBadge => RuntimeStatusBadge is not null;
 
     public IBrush? HighlightBrush =>
         IsAborted ? AbortedHighlight

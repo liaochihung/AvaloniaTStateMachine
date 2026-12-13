@@ -443,6 +443,73 @@ public class WorkspaceViewModelTests
         Assert.Equal("stop", workspace.RecentTransitions[1].ToNodeId);
     }
 
+    [Fact]
+    public void ControlCommands_UpdateCanExecute_AndInterruptBannerPropertiesAcrossLifecycle()
+    {
+        using var workspace = CreateWorkspace();
+        Assert.False(workspace.StartCommand.CanExecute(null));
+        Assert.False(workspace.PauseCommand.CanExecute(null));
+        Assert.False(workspace.ResumeCommand.CanExecute(null));
+        Assert.False(workspace.SingleStepCommand.CanExecute(null));
+        Assert.False(workspace.ResetCommand.CanExecute(null));
+        Assert.False(workspace.TriggerEStopCommand.CanExecute(null));
+        Assert.False(workspace.IsInterruptActive);
+
+        using var coordinator = new ScanCoordinator();
+        var station = new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("work", onTick: _ => StepOutcome.Stay)
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop")
+            .BuildInstance();
+        coordinator.AddStation(station);
+
+        workspace.AttachCoordinator(coordinator);
+        Assert.True(workspace.StartCommand.CanExecute(null));
+        Assert.False(workspace.PauseCommand.CanExecute(null));
+        Assert.False(workspace.ResetCommand.CanExecute(null));
+        Assert.True(workspace.TriggerEStopCommand.CanExecute(null));
+
+        workspace.StartCommand.Execute(null);
+        Assert.False(workspace.StartCommand.CanExecute(null));
+        Assert.True(workspace.PauseCommand.CanExecute(null));
+        Assert.True(workspace.ResetCommand.CanExecute(null));
+
+        workspace.PauseCommand.Execute(null);
+        Assert.False(workspace.PauseCommand.CanExecute(null));
+        Assert.True(workspace.ResumeCommand.CanExecute(null));
+        Assert.True(workspace.SingleStepCommand.CanExecute(null));
+
+        workspace.TriggerEStopCommand.Execute(null);
+        Assert.True(workspace.IsInterruptActive);
+        Assert.Contains("E-STOP", workspace.InterruptBannerMessage);
+        Assert.False(workspace.StartCommand.CanExecute(null));
+        Assert.False(workspace.TriggerEStopCommand.CanExecute(null));
+        Assert.True(workspace.ResetCommand.CanExecute(null));
+
+        workspace.ApplySystemSnapshot(new SystemRuntimeSnapshot([], 10, 0.5, 1.2, 0.7, InterruptSignal.EStop, OverrunCount: 3));
+        Assert.True(workspace.HasOverruns);
+        Assert.Equal("3", workspace.OverrunCountText);
+    }
+
+    [Fact]
+    public void SelectDiagnosticCommand_SelectsReferencedNode_AndIgnoresMissingNode()
+    {
+        var document = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateWorkspace(document);
+        workspace.OpenDocument("FlowA");
+        Assert.Null(document.SelectedNode);
+
+        workspace.SelectDiagnosticCommand.Execute(new GraphDiagnostic(
+            GraphIssue.DeadEndNode, "Dead end", NodeId: "work", Severity: GraphDiagnosticSeverity.Warning));
+        Assert.Equal("work", document.SelectedNode?.Id);
+
+        workspace.SelectDiagnosticCommand.Execute(new GraphDiagnostic(
+            GraphIssue.MissingStart, "Global", NodeId: null));
+        Assert.Equal("work", document.SelectedNode?.Id);
+    }
+
     private static MachineTreeItemViewModel TreeItem(StateMachineWorkspaceViewModel workspace, string name) =>
         workspace.TreeItems.Single(i => i.Name == name);
 

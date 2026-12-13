@@ -5,6 +5,62 @@
         xmlns:dock="clr-namespace:Dock.Avalonia.Themes.Fluent;assembly=Dock.Avalonia.Themes.Fluent"
         xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels">
 
+  <Styles.Resources>
+    <ResourceDictionary>
+      <FontFamily x:Key="SmMonoFontFamily">JetBrains Mono, Fira Code, Cascadia Mono, Consolas, Menlo, monospace</FontFamily>
+
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="SmSurfaceCanvas" Color="#020617" />
+          <SolidColorBrush x:Key="SmSurfaceToolbar" Color="#0F172A" />
+          <SolidColorBrush x:Key="SmSurfacePanel" Color="#0B1220" />
+          <SolidColorBrush x:Key="SmSurfaceElevated" Color="#1E293B" />
+          <SolidColorBrush x:Key="SmSurfaceBannerDanger" Color="#450A0A" />
+          <SolidColorBrush x:Key="SmBorderSubtle" Color="#1E293B" />
+          <SolidColorBrush x:Key="SmBorderStrong" Color="#334155" />
+          <SolidColorBrush x:Key="SmBorderDanger" Color="#EF4444" />
+          <SolidColorBrush x:Key="SmTextPrimary" Color="#F8FAFC" />
+          <SolidColorBrush x:Key="SmTextSecondary" Color="#94A3B8" />
+          <SolidColorBrush x:Key="SmTextMuted" Color="#94A3B8" />
+          <SolidColorBrush x:Key="SmTextOnDanger" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SmAccentPrimary" Color="#38BDF8" />
+          <SolidColorBrush x:Key="SmStatusRunning" Color="#22C55E" />
+          <SolidColorBrush x:Key="SmStatusCompleted" Color="#38BDF8" />
+          <SolidColorBrush x:Key="SmStatusPaused" Color="#F59E0B" />
+          <SolidColorBrush x:Key="SmStatusError" Color="#EF4444" />
+          <SolidColorBrush x:Key="SmStatusAborted" Color="#F43F5E" />
+          <SolidColorBrush x:Key="SmStatusIdle" Color="#94A3B8" />
+          <SolidColorBrush x:Key="SmDangerFill" Color="#DC2626" />
+          <SolidColorBrush x:Key="SmDangerHoverFill" Color="#B91C1C" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="SmSurfaceCanvas" Color="#F8FAFC" />
+          <SolidColorBrush x:Key="SmSurfaceToolbar" Color="#F1F5F9" />
+          <SolidColorBrush x:Key="SmSurfacePanel" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SmSurfaceElevated" Color="#E2E8F0" />
+          <SolidColorBrush x:Key="SmSurfaceBannerDanger" Color="#FEE2E2" />
+          <SolidColorBrush x:Key="SmBorderSubtle" Color="#CBD5E1" />
+          <SolidColorBrush x:Key="SmBorderStrong" Color="#94A3B8" />
+          <SolidColorBrush x:Key="SmBorderDanger" Color="#DC2626" />
+          <SolidColorBrush x:Key="SmTextPrimary" Color="#0F172A" />
+          <SolidColorBrush x:Key="SmTextSecondary" Color="#334155" />
+          <SolidColorBrush x:Key="SmTextMuted" Color="#475569" />
+          <SolidColorBrush x:Key="SmTextOnDanger" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SmAccentPrimary" Color="#0284C7" />
+          <SolidColorBrush x:Key="SmStatusRunning" Color="#16A34A" />
+          <SolidColorBrush x:Key="SmStatusCompleted" Color="#0284C7" />
+          <SolidColorBrush x:Key="SmStatusPaused" Color="#D97706" />
+          <SolidColorBrush x:Key="SmStatusError" Color="#DC2626" />
+          <SolidColorBrush x:Key="SmStatusAborted" Color="#E11D48" />
+          <SolidColorBrush x:Key="SmStatusIdle" Color="#64748B" />
+          <SolidColorBrush x:Key="SmDangerFill" Color="#DC2626" />
+          <SolidColorBrush x:Key="SmDangerHoverFill" Color="#B91C1C" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+
   <!-- Dock.Avalonia control theme (dock control templates, drag targets, floating windows).
        DockFluentTheme is a Styles-derived theme class (same pattern as FluentTheme), so it is
        instantiated directly here. It relies on FluentTheme resources being present, which the
@@ -13,6 +69,93 @@
 
   <!-- Nodify base control themes (editor template, connectors, selection rectangle). -->
   <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
+
+  <!-- ============================ Control styles ============================ -->
+
+  <Style Selector="Button.toolbar">
+    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <Style Selector="Button.toolbarIcon">
+    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="MinWidth" Value="28" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="CornerRadius" Value="5" />
+  </Style>
+
+  <Style Selector="Button.estop">
+    <Setter Property="Background" Value="{DynamicResource SmDangerFill}" />
+    <Setter Property="Foreground" Value="{DynamicResource SmTextOnDanger}" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="Padding" Value="12,4" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="CornerRadius" Value="5" />
+  </Style>
+
+  <Style Selector="Button.estop:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SmDangerHoverFill}" />
+  </Style>
+
+  <Style Selector="Button.estop:disabled">
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+
+  <Style Selector="Border.metricPill">
+    <Setter Property="Background" Value="{DynamicResource SmSurfaceElevated}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SmBorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Padding" Value="7,3" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="TextBlock.metricLabel">
+    <Setter Property="Foreground" Value="{DynamicResource SmTextSecondary}" />
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="TextBlock.metricValue">
+    <Setter Property="Foreground" Value="{DynamicResource SmTextPrimary}" />
+    <Setter Property="FontFamily" Value="{StaticResource SmMonoFontFamily}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Border.estopBanner">
+    <Setter Property="Background" Value="{DynamicResource SmSurfaceBannerDanger}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SmBorderDanger}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="Padding" Value="12,6" />
+  </Style>
+
+  <Style Selector="Button.treeRow">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,3" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+
+  <Style Selector="Button.diagRow">
+    <Setter Property="Background" Value="{DynamicResource SmSurfaceElevated}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SmBorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="8,6" />
+    <Setter Property="Margin" Value="0,2" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
 
   <!-- ============================ Connections ============================ -->
   <!-- Orthogonal step connection; stroke color/thickness come from the transition VM

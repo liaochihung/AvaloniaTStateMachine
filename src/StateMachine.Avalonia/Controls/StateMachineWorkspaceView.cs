@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using StateMachine.Avalonia.Docking;
@@ -19,6 +20,7 @@ public partial class StateMachineWorkspaceView : UserControl
         InitializeComponent();
         DockHost.DataTemplates.Add(WorkspaceDockFactory.CreateDocumentTemplate());
         DataContextChanged += OnDataContextChanged;
+        AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Bubble, handledEventsToo: false);
     }
 
     private StateMachineWorkspaceViewModel? Workspace => DataContext as StateMachineWorkspaceViewModel;
@@ -69,7 +71,9 @@ public partial class StateMachineWorkspaceView : UserControl
             document.AddNode(kind);
     }
 
-    private async void OnSaveJsonClick(object? sender, RoutedEventArgs e)
+    private async void OnSaveJsonClick(object? sender, RoutedEventArgs e) => await SaveActiveDocumentAsync();
+
+    private async Task SaveActiveDocumentAsync()
     {
         if (Workspace?.ActiveDocument is not { } document)
             return;
@@ -88,5 +92,47 @@ public partial class StateMachineWorkspaceView : UserControl
         });
         if (file is not null)
             document.SaveToFile(file.Path.LocalPath);
+    }
+
+    private async void OnWorkspaceKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Workspace is not { } workspace)
+            return;
+
+        if (e.Key == Key.F10 && workspace.SingleStepCommand.CanExecute(null))
+        {
+            workspace.SingleStepCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            return;
+
+        if (e.Key == Key.S && workspace.IsDesignMode)
+        {
+            e.Handled = true;
+            await SaveActiveDocumentAsync();
+            return;
+        }
+
+        if (e.Source is TextBox || workspace.ActiveDocument is not { } document || !workspace.IsDesignMode)
+            return;
+
+        if (e.Key == Key.Z && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && document.RedoCommand.CanExecute(null))
+        {
+            document.RedoCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Z && document.UndoCommand.CanExecute(null))
+        {
+            document.UndoCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Y && document.RedoCommand.CanExecute(null))
+        {
+            document.RedoCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 }

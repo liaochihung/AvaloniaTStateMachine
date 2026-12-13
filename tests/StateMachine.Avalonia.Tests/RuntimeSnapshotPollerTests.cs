@@ -144,6 +144,51 @@ public class RuntimeHighlightTests
         Assert.Same(a.NodeBorderBrush, b.NodeBorderBrush);
         Assert.Same(a.HighlightBrush, b.HighlightBrush);
     }
+
+    [Fact]
+    public void MachineTreeItem_DifferentiatesRunningAndCompleted_AndExposesBadgeText()
+    {
+        var item = new MachineTreeItemViewModel { Name = "StationA", RunState = MachineRunState.Running };
+        var runningBrush = item.StateBrush;
+        Assert.Equal("RUN", item.StateBadgeText);
+
+        item.RunState = MachineRunState.Completed;
+        var completedBrush = item.StateBrush;
+        Assert.Equal("DONE", item.StateBadgeText);
+        Assert.NotEqual(
+            Assert.IsAssignableFrom<ISolidColorBrush>(runningBrush).Color,
+            Assert.IsAssignableFrom<ISolidColorBrush>(completedBrush).Color);
+
+        item.RunState = MachineRunState.Paused;
+        Assert.Equal("PAUSE", item.StateBadgeText);
+        item.RunState = MachineRunState.Faulted;
+        Assert.Equal("FAULT", item.StateBadgeText);
+        item.RunState = MachineRunState.Aborted;
+        Assert.Equal("ABORT", item.StateBadgeText);
+        item.RunState = MachineRunState.Idle;
+        Assert.Equal("IDLE", item.StateBadgeText);
+    }
+
+    [Fact]
+    public void NodeViewModel_ExposesNonColorRuntimeStatusBadge()
+    {
+        var node = new NodeViewModel { Id = "Work", Kind = NodeKind.Step };
+        Assert.False(node.HasRuntimeStatusBadge);
+        Assert.Null(node.RuntimeStatusBadge);
+
+        node.IsActive = true;
+        Assert.True(node.HasRuntimeStatusBadge);
+        Assert.Equal("ACTIVE", node.RuntimeStatusBadge);
+
+        node.IsPaused = true;
+        Assert.Equal("PAUSED", node.RuntimeStatusBadge);
+
+        node.IsFaulted = true;
+        Assert.Equal("FAULT", node.RuntimeStatusBadge);
+
+        node.IsAborted = true;
+        Assert.Equal("ABORT", node.RuntimeStatusBadge);
+    }
 }
 
 internal sealed class ChildResolver(StateMachineDefinition child) : ISubMachineResolver

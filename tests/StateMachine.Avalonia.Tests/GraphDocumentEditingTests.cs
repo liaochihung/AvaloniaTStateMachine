@@ -339,6 +339,64 @@ public class GraphDocumentEditingTests : IDisposable
         Assert.False(document.CanUndo);
     }
 
+    [Fact]
+    public void SelectedNodeContextFlags_TrackNodeKind_AndInlineTimeoutValidation()
+    {
+        var document = CreateDocument();
+        Assert.False(document.HasSelectedNode);
+        Assert.False(document.SelectedNodeSupportsTimeout);
+
+        var work = Node(document, "Work");
+        document.SelectedNode = work;
+        Assert.True(document.HasSelectedNode);
+        Assert.True(document.SelectedNodeSupportsTimeout);
+        Assert.False(document.SelectedNodeIsStop);
+        Assert.False(document.SelectedNodeIsSubMachine);
+        Assert.False(document.SelectedNodeIsLink);
+        Assert.False(document.HasInvalidSelectedTimeout);
+
+        document.SelectedNodeTimeoutMs = 0;
+        Assert.True(document.HasInvalidSelectedTimeout);
+        document.Undo();
+        Assert.False(document.HasInvalidSelectedTimeout);
+
+        var stop = Node(document, "Done");
+        document.SelectedNode = stop;
+        Assert.True(document.SelectedNodeIsStop);
+        Assert.False(document.SelectedNodeSupportsTimeout);
+
+        var sub = document.AddNode(NodeKind.SubMachine);
+        Assert.True(document.SelectedNodeIsSubMachine);
+        Assert.True(document.SelectedNodeSupportsTimeout);
+
+        var link = document.AddNode(NodeKind.Link);
+        Assert.True(document.SelectedNodeIsLink);
+        Assert.False(document.SelectedNodeSupportsTimeout);
+    }
+
+    [Fact]
+    public void NudgeSelectedNode_MovesInDesignModeOnly_AndSupportsUndoRedo()
+    {
+        var document = CreateDocument();
+        var work = Node(document, "Work");
+        document.SelectedNode = work;
+        var origin = work.Location;
+
+        Assert.False(document.NudgeSelectedNode(10, 0));
+        Assert.Equal(origin, work.Location);
+
+        document.EditorMode = EditorMode.Design;
+        Assert.True(document.NudgeSelectedNode(10, -20));
+        Assert.Equal(origin + new Vector(10, -20), work.Location);
+        Assert.True(document.CanUndo);
+
+        document.Undo();
+        Assert.Equal(origin, Node(document, "Work").Location);
+
+        document.Redo();
+        Assert.Equal(origin + new Vector(10, -20), Node(document, "Work").Location);
+    }
+
     public void Dispose()
     {
         foreach (var path in _tempFiles)

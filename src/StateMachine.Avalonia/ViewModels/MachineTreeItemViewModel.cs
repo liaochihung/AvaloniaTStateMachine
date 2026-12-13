@@ -20,10 +20,20 @@ public sealed partial class MachineTreeItemViewModel : ObservableObject
     public Thickness Indent => new(8 + Depth * 18, 2, 4, 2);
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StateBrush), nameof(StateText))]
+    [NotifyPropertyChangedFor(nameof(StateBrush), nameof(StateText), nameof(StateBadgeText))]
     private MachineRunState _runState;
 
     public string StateText => RunState.ToString();
+
+    public string StateBadgeText => RunState switch
+    {
+        MachineRunState.Running => "RUN",
+        MachineRunState.Paused => "PAUSE",
+        MachineRunState.Faulted => "FAULT",
+        MachineRunState.Aborted => "ABORT",
+        MachineRunState.Completed => "DONE",
+        _ => "IDLE",
+    };
 
     public IBrush StateBrush => RunState switch
     {
@@ -35,12 +45,12 @@ public sealed partial class MachineTreeItemViewModel : ObservableObject
         _ => IdleBrush,
     };
 
-    private static readonly IBrush RunningBrush = Frozen("#34C77B");
-    private static readonly IBrush PausedBrush = Frozen("#F5A623");
-    private static readonly IBrush FaultedBrush = Frozen("#E74C3C");
-    private static readonly IBrush AbortedBrush = Frozen("#FF2D55");
-    private static readonly IBrush CompletedBrush = Frozen("#35D07F");
-    private static readonly IBrush IdleBrush = Frozen("#8899AA");
+    private static readonly IBrush RunningBrush = Frozen("#22C55E");
+    private static readonly IBrush PausedBrush = Frozen("#F59E0B");
+    private static readonly IBrush FaultedBrush = Frozen("#EF4444");
+    private static readonly IBrush AbortedBrush = Frozen("#F43F5E");
+    private static readonly IBrush CompletedBrush = Frozen("#38BDF8");
+    private static readonly IBrush IdleBrush = Frozen("#94A3B8");
 
     private static IBrush Frozen(string hex) => new ImmutableSolidColorBrush(Color.Parse(hex));
 }
