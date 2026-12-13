@@ -15,7 +15,7 @@
   - 驗證 `ResourceArbiterSnapshot` 在每次轉換皆即時更新 `IsBusy`、`ActiveRequestId`、`ActiveRequesterId`、`QueuedCount`、`UnconsumedResultCount` 與 `Capacity`。
   - 新增 3 個請求站共用 1 個資源工作站的 `ScanCoordinator` 端對端整合測試，涵蓋高優先權插隊、故障結果回傳，以及 E-Stop 後 `ResetAll()` 乾淨復歸。
 
-- [ ] **4. 更新 `docs/inter-machine-communication.md` 文件**
+- [x] **4. 更新 `docs/inter-machine-communication.md` 文件**
   - 補充 `StateMachine.Core` 已內建 `ResourceArbiter<TReq, TRes>` 的完整架構說明、API 範例與選型速查表。
 
 ---
