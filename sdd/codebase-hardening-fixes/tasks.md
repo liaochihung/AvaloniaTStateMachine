@@ -20,7 +20,7 @@
   - 強化 `Abort()` / `Reset()` 清理契約：停止計時、對當前 Step 執行例外隔離的 `OnStepExit`，並新增 `OnAbort` / `OnReset`（含 `MachineStepHandlers` 選用委派）。
   - 補齊 `SubMachine` 節點 `TimeoutMs` 檢查與 `Start()` 同步完成／故障處理；修正 `StateMachineBuilder.SubMachine` 優先以 `node.Id` 索引 factory（fallback `subMachineRef`）。
 
-- [ ] **5. `StateMachine.Core`：`ScanCoordinator` 滑動統計／`OverrunCount` 與 `GraphValidator` Warning 層級靜態檢查**
+- [x] **5. `StateMachine.Core`：`ScanCoordinator` 滑動統計／`OverrunCount` 與 `GraphValidator` Warning 層級靜態檢查**
   - 於 `SystemRuntimeSnapshot` 末端新增帶預設值 `long OverrunCount = 0`，於 `ScanCoordinator.Loop` 累計超時週期數並改以 EMA 計算近期 `AvgScanTimeMs`。
   - 為 `GraphDiagnostic` 導入 `GraphDiagnosticSeverity`（`Error` / `Warning`），保持 `IsValid` 僅受 `Error` 影響，並新增 `UnreachableNode`、`DeadEndNode`、`LinkCycle` 三項 `Warning` 靜態檢查與對應測試。
 

@@ -437,6 +437,85 @@ public class GraphValidatorTests
         Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.UnresolvedSubMachine);
     }
 
+    [Fact]
+    public void UnreachableNode_ReportsWarning_AndKeepsIsValidTrue()
+    {
+        var minimal = Fixture.MinimalMachine();
+        var def = minimal with
+        {
+            Nodes = [.. minimal.Nodes, new NodeDefinition { Id = "orphan", Kind = NodeKind.Step }],
+            Transitions = [.. minimal.Transitions, new TransitionDefinition { Source = "orphan", Target = "stop" }],
+        };
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.True(result.IsValid);
+        Assert.True(result.HasWarnings);
+        Assert.Contains(result.Diagnostics, d =>
+            d.Issue == GraphIssue.UnreachableNode
+            && d.Severity == GraphDiagnosticSeverity.Warning
+            && d.NodeId == "orphan");
+    }
+
+    [Fact]
+    public void DeadEndStep_ReportsWarning_AndKeepsIsValidTrue()
+    {
+        var def = new StateMachineDefinition
+        {
+            Name = "DeadEndFlow",
+            Nodes =
+            [
+                new NodeDefinition { Id = "start", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "branch", Kind = NodeKind.Decision },
+                new NodeDefinition { Id = "deadEnd", Kind = NodeKind.Step },
+                new NodeDefinition { Id = "stop", Kind = NodeKind.Stop },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "start", Target = "branch" },
+                new TransitionDefinition { Source = "branch", Port = "A", Target = "stop" },
+                new TransitionDefinition { Source = "branch", Port = "B", Target = "deadEnd" },
+            ],
+        };
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.True(result.IsValid);
+        Assert.True(result.HasWarnings);
+        Assert.Contains(result.Diagnostics, d =>
+            d.Issue == GraphIssue.DeadEndNode
+            && d.Severity == GraphDiagnosticSeverity.Warning
+            && d.NodeId == "deadEnd");
+    }
+
+    [Fact]
+    public void LinkCycle_ReportsWarning_AndKeepsIsValidTrue()
+    {
+        var def = new StateMachineDefinition
+        {
+            Name = "LinkCycleFlow",
+            Nodes =
+            [
+                new NodeDefinition { Id = "start", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "linkA", Kind = NodeKind.Link, LinkTarget = "linkB" },
+                new NodeDefinition { Id = "linkB", Kind = NodeKind.Link, LinkTarget = "linkA" },
+                new NodeDefinition { Id = "stop", Kind = NodeKind.Stop },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "start", Target = "linkA" },
+            ],
+        };
+
+        var result = GraphValidator.Validate(def);
+
+        Assert.True(result.IsValid);
+        Assert.True(result.HasWarnings);
+        Assert.Contains(result.Diagnostics, d =>
+            d.Issue == GraphIssue.LinkCycle
+            && d.Severity == GraphDiagnosticSeverity.Warning);
+    }
+
     private sealed class DictResolver(Dictionary<string, StateMachineDefinition> map) : ISubMachineResolver
     {
         public StateMachineDefinition? Resolve(string name) =>

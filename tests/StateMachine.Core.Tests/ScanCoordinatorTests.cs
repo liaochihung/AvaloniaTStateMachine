@@ -342,6 +342,37 @@ public class ScanCoordinatorTests
         Assert.False(handshake.Complete(reqId, "Late"));
     }
 
+    [Fact]
+    public void StartLoop_OverrunCycle_IncrementsOverrunCount_AndTracksEma()
+    {
+        var machine = Machine("M");
+        var coordinator = new ScanCoordinator();
+        coordinator.AddStation(machine);
+        var slowCycles = 3;
+        coordinator.OnBeforeScan = () =>
+        {
+            if (Interlocked.Decrement(ref slowCycles) >= 0)
+                Thread.Sleep(12);
+        };
+        coordinator.StartAll();
+
+        coordinator.StartLoop(4);
+        try
+        {
+            Assert.True(SpinWait(() => coordinator.TickCount >= 10, TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            coordinator.StopLoop();
+        }
+
+        Assert.True(coordinator.OverrunCount >= 3);
+        var snapshot = coordinator.CurrentSnapshot!;
+        Assert.Equal(coordinator.OverrunCount, snapshot.OverrunCount);
+        Assert.True(snapshot.AvgScanTimeMs >= 0);
+        Assert.True(snapshot.AvgScanTimeMs < snapshot.MaxScanTimeMs);
+    }
+
     private static bool SpinWait(Func<bool> condition, TimeSpan timeout)
     {
         var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;

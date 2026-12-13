@@ -15,7 +15,8 @@ public sealed record SystemRuntimeSnapshot(
     double LastScanTimeMs,
     double MaxScanTimeMs,
     double AvgScanTimeMs,
-    InterruptSignal ActiveInterrupt);
+    InterruptSignal ActiveInterrupt,
+    long OverrunCount = 0);
 
 /// <summary>
 /// PLC 風格單執行緒 Scan 協調器：單一高優先權 Scan Thread 依序 Tick 多張站別狀態機，
@@ -23,6 +24,8 @@ public sealed record SystemRuntimeSnapshot(
 /// </summary>
 public sealed class ScanCoordinator : IDisposable
 {
+    private const double EmaAlpha = 0.1;
+
     private readonly List<StateMachineInstance> _stations = [];
     private readonly object _gate = new();
     private readonly object _cycleGate = new();
@@ -30,6 +33,7 @@ public sealed class ScanCoordinator : IDisposable
     private volatile bool _stopRequested;
     private int _interrupt;
     private long _tickCount;
+    private long _overrunCount;
     private double _lastScanTimeMs;
     private double _maxScanTimeMs;
     private double _avgScanTimeMs;
@@ -49,6 +53,8 @@ public sealed class ScanCoordinator : IDisposable
     public InterruptSignal ActiveInterrupt => (InterruptSignal)Volatile.Read(ref _interrupt);
 
     public long TickCount => Volatile.Read(ref _tickCount);
+
+    public long OverrunCount => Volatile.Read(ref _overrunCount);
 
     public SystemRuntimeSnapshot? CurrentSnapshot => Volatile.Read(ref _snapshot);
 
@@ -210,7 +216,7 @@ public sealed class ScanCoordinator : IDisposable
         while (!_stopRequested)
         {
             var cycleStart = Stopwatch.GetTimestamp();
-            RunCycle();
+            RunCycle(targetCycleMs);
             if (_stopRequested)
                 break;
 
@@ -220,7 +226,7 @@ public sealed class ScanCoordinator : IDisposable
         }
     }
 
-    private void RunCycle()
+    private void RunCycle(double? targetCycleMs = null)
     {
         lock (_cycleGate)
         {
@@ -249,11 +255,16 @@ public sealed class ScanCoordinator : IDisposable
                 OnAfterScan?.Invoke();
             }
 
-            Interlocked.Increment(ref _tickCount);
+            var ticks = Interlocked.Increment(ref _tickCount);
 
             _lastScanTimeMs = Stopwatch.GetElapsedTime(cycleStart).TotalMilliseconds;
             _maxScanTimeMs = Math.Max(_maxScanTimeMs, _lastScanTimeMs);
-            _avgScanTimeMs += (_lastScanTimeMs - _avgScanTimeMs) / Math.Max(1, Volatile.Read(ref _tickCount));
+            _avgScanTimeMs = ticks == 1
+                ? _lastScanTimeMs
+                : _avgScanTimeMs + EmaAlpha * (_lastScanTimeMs - _avgScanTimeMs);
+
+            if (targetCycleMs is > 0 && _lastScanTimeMs > targetCycleMs.Value)
+                Interlocked.Increment(ref _overrunCount);
 
             PublishCurrentSnapshot(signal);
         }
@@ -266,7 +277,8 @@ public sealed class ScanCoordinator : IDisposable
             _lastScanTimeMs,
             _maxScanTimeMs,
             _avgScanTimeMs,
-            signal));
+            signal,
+            Volatile.Read(ref _overrunCount)));
 
     private InterruptSignal LatchInterrupt()
     {
