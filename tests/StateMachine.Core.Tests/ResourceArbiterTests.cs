@@ -258,4 +258,176 @@ public class ResourceArbiterTests
         Assert.True(responder.TryAccept(out var accepted3, out var who3, out var cmd3));
         Assert.Equal((id3, "A", "A2"), (accepted3, who3, cmd3));
     }
+
+    [Fact]
+    public void CurrentSnapshot_TracksBusyActiveQueuedAndUnconsumedAcrossTransitions()
+    {
+        var arbiter = new ResourceArbiter<string, int>(capacity: 6, maxPendingPerRequester: 2);
+        var reqA = arbiter.CreateRequester("A");
+        var reqB = arbiter.CreateRequester("B");
+        IResourceResponder<string, int> responder = arbiter;
+
+        Assert.Equal(new ResourceArbiterSnapshot(false, null, null, 0, 0, 6), arbiter.CurrentSnapshot);
+
+        Assert.True(reqA.TryRequest("Cmd1", out var idA));
+        Assert.True(reqB.TryRequest("Cmd2", out var idB));
+        Assert.Equal(new ResourceArbiterSnapshot(false, null, null, 2, 0, 6), arbiter.CurrentSnapshot);
+
+        Assert.True(responder.TryAccept(out _, out _, out _));
+        Assert.Equal(new ResourceArbiterSnapshot(true, idA, "A", 1, 0, 6), arbiter.CurrentSnapshot);
+
+        Assert.True(responder.Complete(idA, 1));
+        Assert.Equal(new ResourceArbiterSnapshot(false, null, null, 1, 1, 6), arbiter.CurrentSnapshot);
+
+        Assert.True(reqA.TryTakeResult(idA, out _));
+        Assert.Equal(new ResourceArbiterSnapshot(false, null, null, 1, 0, 6), arbiter.CurrentSnapshot);
+
+        Assert.True(responder.TryAccept(out _, out _, out _));
+        Assert.Equal(new ResourceArbiterSnapshot(true, idB, "B", 0, 0, 6), arbiter.CurrentSnapshot);
+
+        arbiter.Reset();
+        Assert.Equal(new ResourceArbiterSnapshot(false, null, null, 0, 0, 6), arbiter.CurrentSnapshot);
+    }
+
+    [Fact]
+    public void ScanCoordinator_ThreeRequestersSharingOneWorker_SupportsPriorityFaultAndEStopRecovery()
+    {
+        var arbiter = new ResourceArbiter<string, string>(
+            capacity: 6,
+            maxPendingPerRequester: 1,
+            ArbitrationPolicy.PriorityFifo);
+
+        var completionOrder = new List<string>();
+        var bayResults = new Dictionary<string, ResourceOutcome<string>>();
+        var bayReqIds = new Dictionary<string, long>();
+
+        StateMachineInstance BuildBay(string name, int priority)
+        {
+            var requester = arbiter.CreateRequester(name);
+            return new StateMachineBuilder(name)
+                .Start("start")
+                .Step("request", onTick: _ =>
+                {
+                    if (!bayReqIds.ContainsKey(name))
+                    {
+                        if (requester.TryRequest($"Pick:{name}", out var id, priority))
+                            bayReqIds[name] = id;
+                        return StepOutcome.Stay;
+                    }
+
+                    if (requester.TryTakeResult(bayReqIds[name], out var outcome))
+                    {
+                        bayResults[name] = outcome;
+                        if (outcome.IsSuccess)
+                        {
+                            completionOrder.Add(name);
+                            return StepOutcome.Next;
+                        }
+                        return StepOutcome.Fault("ROBOT_FAIL", outcome.Error ?? "fail");
+                    }
+
+                    return StepOutcome.Stay;
+                })
+                .Stop("done")
+                .Transition("start", "request")
+                .Transition("request", "done")
+                .BuildInstance();
+        }
+
+        IResourceResponder<string, string> responder = arbiter;
+        long activeRobotReq = 0;
+        string? activeRobotWho = null;
+        var robotTicksRemaining = 0;
+        var shutdownRobot = false;
+
+        var robotStation = new StateMachineBuilder("RobotArm")
+            .Start("start")
+            .Step("idle", onTick: _ =>
+            {
+                if (shutdownRobot)
+                    return StepOutcome.To("Shutdown");
+
+                if (responder.TryAccept(out var reqId, out var who, out string? _))
+                {
+                    activeRobotReq = reqId;
+                    activeRobotWho = who;
+                    robotTicksRemaining = 1;
+                    return StepOutcome.Next;
+                }
+
+                return StepOutcome.Stay;
+            })
+            .Step("working", onTick: _ =>
+            {
+                if (robotTicksRemaining-- > 0)
+                    return StepOutcome.Stay;
+
+                if (activeRobotWho == "BayB")
+                    responder.Fail(activeRobotReq, "PICK_FAIL");
+                else
+                    responder.Complete(activeRobotReq, $"DONE:{activeRobotWho}");
+
+                activeRobotReq = 0;
+                activeRobotWho = null;
+                return StepOutcome.Next;
+            })
+            .Link("loop", "idle")
+            .Stop("stop")
+            .Transition("start", "idle")
+            .Transition("idle", "working")
+            .Transition("idle", "stop", "Shutdown")
+            .Transition("working", "loop")
+            .BuildInstance();
+
+        var bayA = BuildBay("BayA", priority: 0);
+        var bayB = BuildBay("BayB", priority: 0);
+        var bayC = BuildBay("BayC", priority: 10);
+
+        using var coordinator = new ScanCoordinator();
+        coordinator.AddStation(bayA);
+        coordinator.AddStation(bayB);
+        coordinator.AddStation(bayC);
+        coordinator.AddStation(robotStation);
+        coordinator.OnReset = () =>
+        {
+            arbiter.Reset();
+            bayReqIds.Clear();
+            bayResults.Clear();
+            completionOrder.Clear();
+            activeRobotReq = 0;
+            activeRobotWho = null;
+            shutdownRobot = false;
+        };
+
+        coordinator.StartAll();
+        for (var i = 0; i < 20 && (bayA.State == MachineRunState.Running || bayB.State == MachineRunState.Running || bayC.State == MachineRunState.Running); i++)
+            coordinator.ExecuteSingleCycle();
+
+        Assert.Equal(MachineRunState.Completed, bayC.State);
+        Assert.Equal(MachineRunState.Faulted, bayB.State);
+        Assert.Equal("PICK_FAIL", bayB.FaultMessage);
+        Assert.Equal(MachineRunState.Completed, bayA.State);
+        // BayC (priority 10) 必須比同優先權的 BayA 先完成（BayA 在第一個週期同時送出並與 BayC 並列於第 2 週期被接收前排序）
+        Assert.Equal("BayC", completionOrder[0]);
+        Assert.Equal("DONE:BayC", bayResults["BayC"].Result);
+        Assert.Equal("DONE:BayA", bayResults["BayA"].Result);
+
+        // 驗證急停中斷 + ResetAll 復歸後可重新運轉
+        coordinator.ResetAll();
+        coordinator.StartAll();
+        coordinator.ExecuteSingleCycle();
+        Assert.True(arbiter.CurrentSnapshot.IsBusy || arbiter.CurrentSnapshot.QueuedCount > 0);
+
+        coordinator.TriggerInterrupt(InterruptSignal.EStop);
+        coordinator.ExecuteSingleCycle();
+        Assert.Equal(MachineRunState.Aborted, robotStation.State);
+
+        coordinator.ResetAll();
+        Assert.Equal(new ResourceArbiterSnapshot(false, null, null, 0, 0, 6), arbiter.CurrentSnapshot);
+
+        coordinator.StartAll();
+        for (var i = 0; i < 20 && bayC.State == MachineRunState.Running; i++)
+            coordinator.ExecuteSingleCycle();
+        Assert.Equal(MachineRunState.Completed, bayC.State);
+    }
 }

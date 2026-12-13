@@ -11,7 +11,7 @@
   - 驗證並完善 `ArbitrationPolicy.FairRoundRobin` 在多站持續送單下的無飢餓輪詢與最高優先權規則。
   - 驗證並完善 `Cancel(expectedRequestId)` 於 `Queued` / `Busy` / `Completed` / `Faulted` 四種狀態的行為、`IsRequestActive(requestId)` 與遲到 `Complete`/`Fail` 免疫，以及 `Reset()` 後序號單調遞增與既有用戶端句柄復用。
 
-- [ ] **3. 補齊 `CurrentSnapshot` 即時快照與多站 `ScanCoordinator` 端對端整合測試**
+- [x] **3. 補齊 `CurrentSnapshot` 即時快照與多站 `ScanCoordinator` 端對端整合測試**
   - 驗證 `ResourceArbiterSnapshot` 在每次轉換皆即時更新 `IsBusy`、`ActiveRequestId`、`ActiveRequesterId`、`QueuedCount`、`UnconsumedResultCount` 與 `Capacity`。
   - 新增 3 個請求站共用 1 個資源工作站的 `ScanCoordinator` 端對端整合測試，涵蓋高優先權插隊、故障結果回傳，以及 E-Stop 後 `ResetAll()` 乾淨復歸。
 
