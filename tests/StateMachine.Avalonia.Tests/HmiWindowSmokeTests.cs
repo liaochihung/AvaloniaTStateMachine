@@ -13,8 +13,8 @@ using Xunit;
 namespace StateMachine.Avalonia.Tests;
 
 /// <summary>
-/// Headless UI 冒煙測試：驗證分頁式設備 HMI 殼層（MainWindow）的三頁籤切換、
-/// 內嵌唯讀 Workspace 工具列隱藏、E-STOP 顯示與生命週期乾淨關閉。
+/// Headless UI 冒煙測試：驗證分頁式設備 HMI 殼層（MainWindow）的兩頁籤切換、
+/// 同屏模擬控制與內嵌唯讀 Workspace 工具列隱藏、E-STOP 顯示與生命週期乾淨關閉。
 /// </summary>
 public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture<HeadlessSessionFixture>
 {
@@ -42,7 +42,7 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
             .FirstOrDefault(c => AutomationProperties.GetName(c) == name);
 
     [Fact]
-    public async Task MainWindow_StartsOnProductionPage_WithPollingPaused()
+    public async Task MainWindow_StartsOnFlowMonitorPage_WithPollingActiveAndInlineControlsVisible()
     {
         await fixture.Session.Dispatch(async () =>
         {
@@ -54,17 +54,26 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
 
-                Assert.Equal(HmiPage.Production, vm.SelectedPage);
-                Assert.True(vm.IsProductionPage);
-                Assert.True(vm.Workspace.IsPollingPaused);
+                Assert.Equal(HmiPage.FlowMonitor, vm.SelectedPage);
+                Assert.True(vm.IsFlowMonitorPage);
+                Assert.False(vm.Workspace.IsPollingPaused);
 
-                // 生產主頁控制與產能指標卡可見。
+                // 同屏模擬控制與流程監控畫布於啟動即同時可見。
                 Assert.True(FindByName(window, "Make a Call")!.IsEffectivelyVisible);
                 Assert.True(FindByName(window, "Simulation Speed")!.IsEffectivelyVisible);
-                Assert.True(FindByName(window, "Production Page Content")!.IsEffectivelyVisible);
+                Assert.True(FindByName(window, "Inject Kitchen Fault")!.IsEffectivelyVisible);
+                Assert.True(FindByName(window, "Flow Monitor Page Content")!.IsEffectivelyVisible);
 
-                // 其他分頁內容不可見。
-                Assert.False(FindByName(window, "Flow Monitor Page Content")!.IsEffectivelyVisible);
+                var workspaceView = window.GetVisualDescendants()
+                    .OfType<StateMachineWorkspaceView>().Single();
+                Assert.True(workspaceView.IsEffectivelyVisible);
+
+                // 頂部即時 KPI 摘要標籤可見。
+                var texts = window.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+                foreach (var label in new[] { "ORDERS", "PIZZAS", "KITCHEN", "LAST" })
+                    Assert.Contains(label, texts);
+
+                // 警報中心分頁內容不可見。
                 Assert.False(FindByName(window, "Alarms Page Content")!.IsEffectivelyVisible);
 
                 window.Close();
@@ -78,7 +87,7 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task FlowMonitorPage_ResumesPolling_AndEmbeddedWorkspaceHidesExecutionControls()
+    public async Task FlowMonitorPage_EmbeddedWorkspaceHidesExecutionControls()
     {
         await fixture.Session.Dispatch(async () =>
         {
@@ -87,11 +96,6 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
             {
                 var window = new MainWindow { DataContext = vm };
                 window.Show();
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-
-                // 切換至 FlowMonitor 頁。
-                vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
 
@@ -134,7 +138,7 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task AlarmsPage_ResumesPollingPaused_AndShowsAlarmCenter()
+    public async Task AlarmsPage_PausesPolling_AndShowsAlarmCenter()
     {
         await fixture.Session.Dispatch(async () =>
         {
@@ -152,6 +156,7 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
 
                 Assert.True(vm.IsAlarmsPage);
                 Assert.True(vm.Workspace.IsPollingPaused);
+                Assert.False(FindByName(window, "Flow Monitor Page Content")!.IsEffectivelyVisible);
                 Assert.True(FindByName(window, "Alarms Page Content")!.IsEffectivelyVisible);
                 Assert.True(FindByName(window, "Raise Warning")!.IsEffectivelyVisible);
                 Assert.True(FindByName(window, "Raise Blocking Error")!.IsEffectivelyVisible);
@@ -198,7 +203,7 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task ModeAndPageButtons_InitiallyActiveClasses_OnAutoModeAndProductionPage()
+    public async Task ModeAndPageButtons_InitiallyActiveClasses_OnAutoModeAndFlowMonitorPage()
     {
         await fixture.Session.Dispatch(async () =>
         {
@@ -212,12 +217,11 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
 
                 Button Button(string name) => (Button)FindByName(window, name)!;
 
-                // 初始：Auto Mode 與 Production Page 為 active，其餘模式／分頁按鈕非 active。
+                // 初始：Auto Mode 與 Flow Monitor Page 為 active，其餘模式／分頁按鈕非 active。
                 Assert.Contains("active", Button("Auto Mode").Classes);
-                Assert.Contains("active", Button("Production Page").Classes);
+                Assert.Contains("active", Button("Flow Monitor Page").Classes);
                 Assert.DoesNotContain("active", Button("Manual Mode").Classes);
                 Assert.DoesNotContain("active", Button("Maintenance Mode").Classes);
-                Assert.DoesNotContain("active", Button("Flow Monitor Page").Classes);
                 Assert.DoesNotContain("active", Button("Alarms Page").Classes);
 
                 window.Close();
@@ -254,15 +258,6 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
                 Assert.DoesNotContain("active", Button("Auto Mode").Classes);
                 Assert.DoesNotContain("active", Button("Maintenance Mode").Classes);
 
-                // 切換分頁至 FlowMonitor：分頁 active 類別同步切換且互斥。
-                vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-
-                Assert.Contains("active", Button("Flow Monitor Page").Classes);
-                Assert.DoesNotContain("active", Button("Production Page").Classes);
-                Assert.DoesNotContain("active", Button("Alarms Page").Classes);
-
                 // 切換分頁至 Alarms：僅 Alarms Page 為 active。
                 vm.SelectPageCommand.Execute(HmiPage.Alarms);
                 Dispatcher.UIThread.RunJobs();
@@ -270,7 +265,14 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
 
                 Assert.Contains("active", Button("Alarms Page").Classes);
                 Assert.DoesNotContain("active", Button("Flow Monitor Page").Classes);
-                Assert.DoesNotContain("active", Button("Production Page").Classes);
+
+                // 切回 FlowMonitor：僅 Flow Monitor Page 為 active。
+                vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Assert.Contains("active", Button("Flow Monitor Page").Classes);
+                Assert.DoesNotContain("active", Button("Alarms Page").Classes);
 
                 window.Close();
             }
@@ -282,7 +284,7 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task ProductionPage_CardOverview_ExposesKeyControls_AndInjectionShortcuts()
+    public async Task AlarmCountBadge_SwitchesToAlarmsPage_WithActiveClass()
     {
         await fixture.Session.Dispatch(async () =>
         {
@@ -294,50 +296,16 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
 
-                // 卡片區關鍵控制項可見。
-                foreach (var name in new[] { "Make a Call", "Simulation Speed", "Inject Kitchen Fault", "Open Flow Monitor" })
-                {
-                    var control = FindByName(window, name);
-                    Assert.NotNull(control);
-                    Assert.True(control.IsEffectivelyVisible, $"'{name}' 應於 Production 頁卡片區可見。");
-                }
-
-                // KPI 卡片標題存在。
-                var texts = window.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
-                foreach (var label in new[] { "ORDERS SAVED", "PIZZAS BAKED", "KITCHEN HANDSHAKE", "SYSTEM STATE & MODE" })
-                    Assert.Contains(label, texts);
-
-                window.Close();
-            }
-            finally
-            {
-                await vm.ShutdownAsync();
-            }
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task OpenFlowMonitorButton_SwitchesToFlowMonitorPage_WithActiveClass()
-    {
-        await fixture.Session.Dispatch(async () =>
-        {
-            var vm = new MainViewModel(new FakeTimeProvider());
-            try
-            {
-                var window = new MainWindow { DataContext = vm };
-                window.Show();
+                var alarmBadge = (Button)FindByName(window, "Alarm Count Badge")!;
+                alarmBadge.Command!.Execute(alarmBadge.CommandParameter);
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
 
-                var openButton = (Button)FindByName(window, "Open Flow Monitor")!;
-                openButton.Command!.Execute(null);
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-
-                Assert.Equal(HmiPage.FlowMonitor, vm.SelectedPage);
-                Assert.True(FindByName(window, "Flow Monitor Page Content")!.IsEffectivelyVisible);
-                Assert.Contains("active", ((Button)FindByName(window, "Flow Monitor Page")!).Classes);
-                Assert.DoesNotContain("active", ((Button)FindByName(window, "Production Page")!).Classes);
+                Assert.Equal(HmiPage.Alarms, vm.SelectedPage);
+                Assert.True(vm.Workspace.IsPollingPaused);
+                Assert.True(FindByName(window, "Alarms Page Content")!.IsEffectivelyVisible);
+                Assert.Contains("active", ((Button)FindByName(window, "Alarms Page")!).Classes);
+                Assert.DoesNotContain("active", ((Button)FindByName(window, "Flow Monitor Page")!).Classes);
 
                 window.Close();
             }
@@ -360,7 +328,7 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
             window.UpdateLayout();
 
             // 切頁並升起警報後關閉，確保計時器／Scan 迴圈／SupervisoryHost 均乾淨釋放。
-            vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
+            vm.SelectPageCommand.Execute(HmiPage.Alarms);
             vm.RaiseWarningAlarmCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
 
@@ -368,7 +336,7 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
             Dispatcher.UIThread.RunJobs();
 
             // 關閉流程未拋例外即通過；VM 仍保持可觀察的最終分頁狀態。
-            Assert.Equal(HmiPage.FlowMonitor, vm.SelectedPage);
+            Assert.Equal(HmiPage.Alarms, vm.SelectedPage);
         }, CancellationToken.None);
     }
 }

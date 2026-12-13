@@ -237,17 +237,20 @@ public class WorkspaceDockingTests(HeadlessSessionFixture fixture) : IClassFixtu
     }
 
     [Fact]
-    public void MainViewModel_StartsWithThreePanesAndAllPizzaShopMachines()
+    public void MainViewModel_StartsWithSinglePanePizzaOrder_AndRegistersAllMachines()
     {
         var vm = new MainViewModel();
         try
         {
-            Assert.Equal(WorkspaceLayoutMode.ThreePane, vm.Workspace.LayoutMode);
-            Assert.Equal(3, vm.Workspace.Panes.Count);
+            Assert.Equal(WorkspaceLayoutMode.Single, vm.Workspace.LayoutMode);
+            Assert.Single(vm.Workspace.Panes);
             Assert.Equal("PizzaOrder", vm.Workspace.Panes[0].ActiveTab?.Name);
-            Assert.Equal("AddressVerification", vm.Workspace.Panes[1].ActiveTab?.Name);
-            Assert.Equal("KitchenStation", vm.Workspace.Panes[2].ActiveTab?.Name);
             Assert.Equal("PizzaOrder", vm.Workspace.ActiveDocument?.Name);
+
+            var registeredNames = vm.Workspace.Documents.Select(d => d.Name).ToArray();
+            Assert.Contains("PizzaOrder", registeredNames);
+            Assert.Contains("AddressVerification", registeredNames);
+            Assert.Contains("KitchenStation", registeredNames);
         }
         finally
         {
