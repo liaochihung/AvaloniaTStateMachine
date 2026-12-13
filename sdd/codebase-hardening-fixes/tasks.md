@@ -32,7 +32,7 @@
   - 將 `NodeViewModel` 的 13 個 `ImmutableSolidColorBrush` 欄位改為 `static readonly` 共享實例。
   - 在 `RuntimeSnapshotPoller` 與 `StateMachineWorkspaceViewModel` 之間共用單次建立的快照字典，並讓 `UpdateRecentTransitions` 偵測變化才增量更新，避免 30fps 全量重建集合；確保 `NodifyLeakScanner` 通過。
 
-- [ ] **8. `StateMachine.Generators`：與 Core 共用驗證核心、建構參數透傳與精準 JSON 行列診斷位置**
+- [x] **8. `StateMachine.Generators`：與 Core 共用驗證核心、建構參數透傳與精準 JSON 行列診斷位置**
   - 透過 `<Compile Include>` 共用 `StateMachine.Core` 圖表驗證核心，消除 `SmValidator` 規則重複並補齊 `UnresolvedSubMachine` 檢查。
   - 生成的 `*MachineBase` 建構子透傳選用 `linkHopLimit` 與 `historyCapacity` 參數。
   - 擴充 `MinimalJson` 追蹤字元區間與行列位置，使 `StateMachineSourceGenerator` 回報 `.sm.json` 錯誤時附帶精準 `Location`，並補齊 Generator 測試。

@@ -89,8 +89,10 @@ internal static class GeneratedCodeEmitter
         sb.AppendLine("            global::StateMachine.Core.MachineStepHandlers? handlers = null,");
         sb.AppendLine("            global::System.TimeProvider? timeProvider = null,");
         sb.AppendLine("            global::StateMachine.Core.SubMachineFactory? subMachineFactory = null,");
-        sb.AppendLine("            global::StateMachine.Core.ISubMachineResolver? subMachineResolver = null)");
-        sb.AppendLine("            : base(Definition, handlers, timeProvider, subMachineFactory, subMachineResolver)");
+        sb.AppendLine("            global::StateMachine.Core.ISubMachineResolver? subMachineResolver = null,");
+        sb.AppendLine("            int linkHopLimit = global::StateMachine.Core.StateMachineInstance.DefaultLinkHopLimit,");
+        sb.AppendLine("            int historyCapacity = global::StateMachine.Core.StateMachineInstance.DefaultHistoryCapacity)");
+        sb.AppendLine("            : base(Definition, handlers, timeProvider, subMachineFactory, subMachineResolver, linkHopLimit, historyCapacity)");
         sb.AppendLine("        {");
         sb.AppendLine("        }");
         sb.AppendLine();
