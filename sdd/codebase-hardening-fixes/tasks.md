@@ -11,7 +11,7 @@
   - 將 `HandleAfterScan` 的 `AllCompleted` 通知改為邊緣觸發，並於 `ResetObservedStates()` 重設旗標，消除全站完成後每週期洗版。
   - 在 `FlushEventsAsync` 釋放 `CancellationTokenRegistration`，消除長生命週期 Token 洩漏並補上行為測試。
 
-- [ ] **3. `StateMachine.Supervisory`：修正 `StepOnce` 多站故障事件與 Actor 重啟狀態對齊／快照新鮮度**
+- [x] **3. `StateMachine.Supervisory`：修正 `StepOnce` 多站故障事件與 Actor 重啟狀態對齊／快照新鮮度**
   - 修正 `SystemControlActor.HandleStepOnceAsync` 在單步多站變更或同時 Fault 時，補發各站 `StationStateChanged` 事件並為所有故障站升起警報。
   - 於 `SystemControlActor` 啟動／重啟時依 `ScanCoordinator` 現況對齊系統狀態，並確保快照查詢整合最新 `ControlSnapshot`，補上對應行為測試與維持 `SupervisoryLeakScanner` 零洩漏。
 

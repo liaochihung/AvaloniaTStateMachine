@@ -39,11 +39,7 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
         _timeProvider = timeProvider;
         _sendToSupervisor = sendToSupervisor;
 
-        lock (_stationCacheGate)
-        {
-            foreach (var station in coordinator.Stations)
-                _lastStates[station] = new(station.State, station.FaultCode, station.FaultMessage);
-        }
+        SyncObservedStates();
 
         _controlChannel = Channel.CreateUnbounded<BridgeEnvelope>(
             new UnboundedChannelOptions

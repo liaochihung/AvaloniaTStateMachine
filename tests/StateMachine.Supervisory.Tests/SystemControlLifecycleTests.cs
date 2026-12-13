@@ -114,4 +114,52 @@ public sealed class SystemControlLifecycleTests
         Assert.Equal(15, results.Count(r => !r.IsAccepted && r.RejectionCode == "INVALID_STATE"));
         Assert.Equal(SystemState.Running, (await host.GetSnapshotAsync()).State);
     }
+
+    [Fact]
+    public async Task CurrentSnapshot_ReflectsLiveCoordinatorTickCount_WithoutSupervisoryTransition()
+    {
+        using var coordinator = new ScanCoordinator();
+        var station = new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("hold", onTick: _ => StepOutcome.Stay)
+            .Stop("stop")
+            .Transition("start", "hold")
+            .Transition("hold", "stop")
+            .BuildInstance();
+        coordinator.AddStation(station);
+
+        await using var host = new SupervisoryHost(coordinator);
+        Assert.True((await host.StartAsync()).IsAccepted);
+
+        for (var i = 0; i < 5; i++)
+            coordinator.ExecuteSingleCycle();
+
+        var live = host.CurrentSnapshot;
+        Assert.NotNull(live.ControlSnapshot);
+        Assert.Equal(5, live.ControlSnapshot!.TickCount);
+    }
+
+    [Fact]
+    public async Task HostCreatedOnPreActiveCoordinator_AlignsInitialSystemState()
+    {
+        using var coordinator = new ScanCoordinator();
+        var station = new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("hold", onTick: _ => StepOutcome.Stay)
+            .Stop("stop")
+            .Transition("start", "hold")
+            .Transition("hold", "stop")
+            .BuildInstance();
+        coordinator.AddStation(station);
+        coordinator.StartAll();
+
+        await using var host = new SupervisoryHost(coordinator);
+        var snap = await host.GetSnapshotAsync();
+        Assert.Equal(SystemState.Running, snap.State);
+
+        coordinator.TriggerInterrupt(InterruptSignal.EStop);
+        await using var eStopHost = new SupervisoryHost(coordinator);
+        var eStopSnap = await eStopHost.GetSnapshotAsync();
+        Assert.Equal(SystemState.EmergencyStopped, eStopSnap.State);
+    }
 }
