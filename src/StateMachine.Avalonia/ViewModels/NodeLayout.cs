@@ -15,7 +15,7 @@ internal static class NodeLayout
         NodeKind.Step => new Size(172, 76),
         NodeKind.Decision => new Size(168, 104),
         NodeKind.SubMachine => new Size(192, 88),
-        NodeKind.Link => new Size(48, 48),
+        NodeKind.Link => new Size(116, 36),
         _ => new Size(160, 64),
     };
 }

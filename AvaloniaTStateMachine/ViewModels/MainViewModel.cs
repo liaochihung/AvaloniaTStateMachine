@@ -9,10 +9,9 @@ using StateMachine.Supervisory;
 
 namespace AvaloniaTStateMachine.ViewModels;
 
-/// <summary>HMI 殼層分頁：生產主頁／流程監控／警報中心。</summary>
+/// <summary>HMI 殼層分頁：流程監控與模擬控制／警報中心。</summary>
 public enum HmiPage
 {
-    Production,
     FlowMonitor,
     Alarms,
 }
@@ -112,15 +111,12 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>目前為 Maintenance 模式。</summary>
     public bool IsMaintenanceMode => SystemMode == SystemMode.Maintenance;
 
-    /// <summary>目前選取的 HMI 分頁；預設生產主頁。僅 FlowMonitor 頁允許背景輪詢。</summary>
+    /// <summary>目前選取的 HMI 分頁；預設流程監控主頁。僅 FlowMonitor 頁允許背景輪詢。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsProductionPage), nameof(IsFlowMonitorPage), nameof(IsAlarmsPage))]
-    private HmiPage _selectedPage = HmiPage.Production;
+    [NotifyPropertyChangedFor(nameof(IsFlowMonitorPage), nameof(IsAlarmsPage))]
+    private HmiPage _selectedPage = HmiPage.FlowMonitor;
 
-    /// <summary>目前為生產主頁。</summary>
-    public bool IsProductionPage => SelectedPage == HmiPage.Production;
-
-    /// <summary>目前為流程監控頁（內嵌唯讀狀態機監控）。</summary>
+    /// <summary>目前為流程監控主頁（同屏模擬控制 + 內嵌唯讀狀態機監控）。</summary>
     public bool IsFlowMonitorPage => SelectedPage == HmiPage.FlowMonitor;
 
     /// <summary>目前為警報中心頁。</summary>
@@ -147,7 +143,7 @@ public sealed partial class MainViewModel : ViewModelBase
             });
         Workspace = BuildWorkspace();
 
-        // 不變量：非流程監控頁暫停輪詢（預設 Production 頁於建構後即為暫停）。
+        // 不變量：非流程監控頁暫停輪詢（預設 FlowMonitor 頁於建構後即啟動輪詢）。
         Workspace.IsPollingPaused = SelectedPage != HmiPage.FlowMonitor;
         RefreshTelemetry();
     }
@@ -459,12 +455,11 @@ public sealed partial class MainViewModel : ViewModelBase
         workspace.RegisterDocument(addressDoc);
         workspace.RegisterDocument(kitchenDoc);
 
-        workspace.LayoutMode = WorkspaceLayoutMode.ThreePane;
+        workspace.LayoutMode = WorkspaceLayoutMode.Single;
         workspace.Panes[0].OpenTab(pizzaDoc);
-        workspace.Panes[1].OpenTab(addressDoc);
-        workspace.Panes[2].OpenTab(kitchenDoc);
         workspace.ActiveDocument = pizzaDoc;
-        workspace.IsReadOnlyMonitor = true;
+        workspace.IsReadOnlyMonitor = false;
+        workspace.IsExecutionToolbarVisible = false;
         workspace.EditorMode = EditorMode.Monitor;
         workspace.AttachCoordinator(Simulation.Coordinator);
         return workspace;

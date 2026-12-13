@@ -98,7 +98,14 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     /// <summary>唯讀監控模式：鎖定 EditorMode.Monitor 並隱藏模式切換與直連 ScanCoordinator 的执行控制。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowModeAndExecutionToolbar))]
+    [NotifyPropertyChangedFor(nameof(ShowModeToolbar))]
+    [NotifyPropertyChangedFor(nameof(ShowExecutionControls))]
     private bool _isReadOnlyMonitor;
+
+    /// <summary>是否顯示內建執行控制列（Start/Pause/Resume/Step/Reset/E-STOP）；外部宿主已有主控列時可設為 false。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowExecutionControls))]
+    private bool _isExecutionToolbarVisible = true;
 
     /// <summary>暫停內部的 RuntimeSnapshotPoller（隱藏分頁不空燒背景刷新）。</summary>
     [ObservableProperty]
@@ -107,6 +114,8 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     public bool IsDesignMode => EditorMode == EditorMode.Design;
     public bool IsMonitorMode => EditorMode == EditorMode.Monitor;
     public bool ShowModeAndExecutionToolbar => !IsReadOnlyMonitor;
+    public bool ShowModeToolbar => !IsReadOnlyMonitor;
+    public bool ShowExecutionControls => !IsReadOnlyMonitor && IsExecutionToolbarVisible;
     public bool IsPollingActive => _poller?.IsRunning == true;
     public WorkspacePaneViewModel? Pane0 => Panes.Count > 0 ? Panes[0] : null;
     public WorkspacePaneViewModel? Pane1 => Panes.Count > 1 ? Panes[1] : null;

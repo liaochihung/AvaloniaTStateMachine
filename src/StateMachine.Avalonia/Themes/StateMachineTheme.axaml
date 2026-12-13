@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:nodify="clr-namespace:Nodify.Avalonia;assembly=Nodify.Avalonia"
         xmlns:connections="clr-namespace:Nodify.Avalonia.Connections;assembly=Nodify.Avalonia"
+        xmlns:controls="clr-namespace:StateMachine.Avalonia.Controls"
         xmlns:dock="clr-namespace:Dock.Avalonia.Themes.Fluent;assembly=Dock.Avalonia.Themes.Fluent"
         xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels">
 
@@ -66,6 +67,9 @@
        instantiated directly here. It relies on FluentTheme resources being present, which the
        host App guarantees by loading FluentTheme before including this file. -->
   <dock:DockFluentTheme />
+
+  <!-- Official Avalonia ColorPicker Fluent theme -->
+  <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
 
   <!-- Nodify base control themes (editor template, connectors, selection rectangle). -->
   <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
@@ -165,15 +169,21 @@
     <Setter Property="ConnectionTemplate">
       <Setter.Value>
         <DataTemplate DataType="{x:Type vm:TransitionViewModel}">
-          <connections:StepConnection Source="{Binding SourcePort.Anchor}"
-                                      Target="{Binding TargetPort.Anchor}"
-                                      SourcePosition="Bottom"
-                                      TargetPosition="Top"
-                                      Stroke="{Binding StrokeBrush}"
-                                      StrokeThickness="{Binding StrokeThicknessPx}"
-                                      Fill="Transparent"
-                                      ArrowEnds="End"
-                                      ArrowSize="10,10" />
+          <controls:RoutedStepConnection Source="{Binding SourcePort.Anchor}"
+                                         Target="{Binding TargetPort.Anchor}"
+                                         SourcePosition="Bottom"
+                                         TargetPosition="Top"
+                                         Stroke="{Binding StrokeBrush}"
+                                         StrokeThickness="{Binding StrokeThicknessPx}"
+                                         StrokeDashArray="{Binding StrokeDashArray}"
+                                         Fill="Transparent"
+                                         ArrowEnds="End"
+                                         ArrowSize="10,10"
+                                         Text="{Binding ConnectionLabel}"
+                                         TextBackground="{DynamicResource SmSurfacePanel}"
+                                         TextPadding="5,2"
+                                         TextCornerRadius="4"
+                                         Foreground="{DynamicResource SmTextPrimary}" />
         </DataTemplate>
       </Setter.Value>
     </Setter>
@@ -185,6 +195,10 @@
     <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
     <Setter Property="IsDraggable" Value="{Binding IsDraggable}" />
     <Setter Property="IsSelectable" Value="True" />
+  </Style>
+
+  <Style Selector="nodify|MinimapItem" x:DataType="vm:NodeViewModel">
+    <Setter Property="Location" Value="{Binding Location}" />
   </Style>
 
   <!-- ============================ Timeout bar ============================ -->

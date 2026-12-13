@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="AvaloniaTStateMachine.App"
              xmlns:local="using:AvaloniaTStateMachine"
-             RequestedThemeVariant="Dark">
+             RequestedThemeVariant="Light">
              <!-- Locked to OLED Dark theme for industrial control surface consistency. -->
 
     <Application.DataTemplates>

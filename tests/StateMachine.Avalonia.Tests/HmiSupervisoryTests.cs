@@ -574,20 +574,27 @@ public sealed class HmiSupervisoryTests
     }
 
     [Fact]
-    public async Task SelectedPage_ProducesAndAlarmsPausePolling_FlowMonitorResumesAndAppliesLatestSnapshot()
+    public async Task SelectedPage_StartsOnFlowMonitorWithPollingActive_AlarmsPausesAndReturnResumesSnapshot()
     {
         var vm = CreateViewModel(new FakeTimeProvider());
         try
         {
-            // 預設 Production 頁：輪詢暫停
-            Assert.Equal(HmiPage.Production, vm.SelectedPage);
-            Assert.True(vm.IsProductionPage);
-            Assert.False(vm.IsFlowMonitorPage);
+            // 預設 FlowMonitor 頁：輪詢啟動
+            Assert.Equal(HmiPage.FlowMonitor, vm.SelectedPage);
+            Assert.True(vm.IsFlowMonitorPage);
             Assert.False(vm.IsAlarmsPage);
+            Assert.False(vm.Workspace.IsPollingPaused);
+            Assert.True(vm.Workspace.IsPollingActive);
+
+            // 切至 Alarms：暫停輪詢
+            vm.SelectPageCommand.Execute(HmiPage.Alarms);
+            Assert.Equal(HmiPage.Alarms, vm.SelectedPage);
+            Assert.True(vm.IsAlarmsPage);
+            Assert.False(vm.IsFlowMonitorPage);
             Assert.True(vm.Workspace.IsPollingPaused);
             Assert.False(vm.Workspace.IsPollingActive);
 
-            // 將機台 Drive 至 Running 並發布一次快照，供切頁瞬間套用高亮
+            // 於暫停期間將機台 Drive 至 Running 並發布新快照，供切回瞬間套用高亮
             vm.Simulation.SetStepDwellMs(0);
             vm.Simulation.Coordinator.ExecuteSingleCycle();
             vm.StartCommand.Execute(null);
@@ -598,33 +605,21 @@ public sealed class HmiSupervisoryTests
                 .Single(s => s.MachineName == "PizzaOrder").CurrentNodeId;
             Assert.NotNull(currentNodeId);
 
-            // 切至 FlowMonitor：輪詢恢復、計時器運行，且立即套用最新快照高亮當前節點
+            // 切回 FlowMonitor：輪詢恢復、計時器運行，且立即套用最新快照高亮當前節點
             vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
             Assert.Equal(HmiPage.FlowMonitor, vm.SelectedPage);
             Assert.True(vm.IsFlowMonitorPage);
-            Assert.False(vm.IsProductionPage);
+            Assert.False(vm.IsAlarmsPage);
             Assert.False(vm.Workspace.IsPollingPaused);
             Assert.True(vm.Workspace.IsPollingActive);
 
             var pizzaDoc = vm.Workspace.Documents.Single(d => d.Name == "PizzaOrder");
             Assert.True(pizzaDoc.Nodes.Single(n => n.Id == currentNodeId).IsActive);
 
-            // 切至 Alarms：恢復暫停
-            vm.SelectPageCommand.Execute(HmiPage.Alarms);
-            Assert.Equal(HmiPage.Alarms, vm.SelectedPage);
-            Assert.True(vm.IsAlarmsPage);
-            Assert.True(vm.Workspace.IsPollingPaused);
-            Assert.False(vm.Workspace.IsPollingActive);
-
-            // 切回 Production：維持暫停；冪等：重複選取相同分頁不抛例外
-            vm.SelectPageCommand.Execute(HmiPage.Production);
-            Assert.True(vm.IsProductionPage);
-            Assert.True(vm.Workspace.IsPollingPaused);
-            Assert.False(vm.Workspace.IsPollingActive);
-
-            vm.SelectPageCommand.Execute(HmiPage.Production);
-            Assert.True(vm.Workspace.IsPollingPaused);
-            Assert.False(vm.Workspace.IsPollingActive);
+            // 冪等：重複選取相同分頁不拋例外且維持輪詢運行
+            vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
+            Assert.False(vm.Workspace.IsPollingPaused);
+            Assert.True(vm.Workspace.IsPollingActive);
         }
         finally
         {

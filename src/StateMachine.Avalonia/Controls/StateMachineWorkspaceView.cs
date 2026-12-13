@@ -1,8 +1,10 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using StateMachine.Avalonia.Docking;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
@@ -12,6 +14,12 @@ namespace StateMachine.Avalonia.Controls;
 public partial class StateMachineWorkspaceView : UserControl
 {
     private StateMachineWorkspaceViewModel? _attachedWorkspace;
+    private static readonly DataFormat<string> NodeKindFormat =
+        DataFormat.CreateStringApplicationFormat("nodify-node-kind");
+    private Point _toolboxDragStart;
+    private string? _toolboxDragKind;
+    private bool _toolboxDragInitiated;
+    private PointerPressedEventArgs? _toolboxDragStartPressedArgs;
 
     public event EventHandler<OpenCodeRequestedEventArgs>? OpenCodeRequested;
 
@@ -21,6 +29,9 @@ public partial class StateMachineWorkspaceView : UserControl
         DockHost.DataTemplates.Add(WorkspaceDockFactory.CreateDocumentTemplate());
         DataContextChanged += OnDataContextChanged;
         AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Bubble, handledEventsToo: false);
+        ToolboxPanel.AddHandler(PointerPressedEvent, OnToolboxButtonPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        ToolboxPanel.AddHandler(PointerMovedEvent, OnToolboxButtonPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        ToolboxPanel.AddHandler(PointerReleasedEvent, OnToolboxButtonPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     private StateMachineWorkspaceViewModel? Workspace => DataContext as StateMachineWorkspaceViewModel;
@@ -65,13 +76,83 @@ public partial class StateMachineWorkspaceView : UserControl
 
     private void OnAddNodeClick(object? sender, RoutedEventArgs e)
     {
+        if (_toolboxDragInitiated)
+        {
+            _toolboxDragInitiated = false;
+            e.Handled = true;
+            return;
+        }
         if (sender is not Button { Tag: string tag } || Workspace?.ActiveDocument is not { } document)
             return;
         if (Enum.TryParse<NodeKind>(tag, out var kind))
             document.AddNode(kind);
     }
 
+    private void OnToolboxButtonPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(ToolboxPanel).Properties.IsLeftButtonPressed)
+            return;
+
+        var button = (e.Source as Visual)?.FindAncestorOfType<Button>(includeSelf: true);
+        if (button is { Tag: string tag })
+        {
+            _toolboxDragStart = e.GetCurrentPoint(ToolboxPanel).Position;
+            _toolboxDragKind = tag;
+            _toolboxDragInitiated = false;
+            _toolboxDragStartPressedArgs = e;
+        }
+    }
+
+    private async void OnToolboxButtonPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_toolboxDragKind is null || _toolboxDragInitiated)
+            return;
+        if (!e.GetCurrentPoint(ToolboxPanel).Properties.IsLeftButtonPressed)
+        {
+            _toolboxDragKind = null;
+            _toolboxDragStartPressedArgs = null;
+            return;
+        }
+
+        var pos = e.GetCurrentPoint(ToolboxPanel).Position;
+        var delta = pos - _toolboxDragStart;
+        if (Math.Abs(delta.X) < 4 && Math.Abs(delta.Y) < 4)
+            return;
+
+        _toolboxDragInitiated = true;
+        var kindString = _toolboxDragKind;
+        _toolboxDragKind = null;
+
+        var data = new DataTransfer();
+        var item = new DataTransferItem();
+        item.Set(NodeKindFormat, kindString);
+        item.SetText(kindString);
+        data.Add(item);
+
+        if (_toolboxDragStartPressedArgs is { } pressedArgs)
+        {
+            _toolboxDragStartPressedArgs = null;
+            e.Pointer.Capture(null);
+            await DragDrop.DoDragDropAsync(pressedArgs, data, DragDropEffects.Copy);
+        }
+    }
+
+    private void OnToolboxButtonPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        _toolboxDragKind = null;
+        _toolboxDragStartPressedArgs = null;
+    }
+
     private async void OnSaveJsonClick(object? sender, RoutedEventArgs e) => await SaveActiveDocumentAsync();
+
+    private void OnNodeSwatchClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string hex } || Workspace?.ActiveDocument is not { } document)
+            return;
+
+        document.SelectedNodeFillColor = hex;
+        document.SelectedNodeBorderColor = hex;
+    }
 
     private async Task SaveActiveDocumentAsync()
     {

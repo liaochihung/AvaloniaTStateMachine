@@ -30,6 +30,18 @@
             <Setter Property="Foreground" Value="{DynamicResource SmSurfaceCanvas}" />
         </Style>
 
+        <!-- 主要操作按鈕（Make a Call） -->
+        <Style Selector="Button.toolbar.primary">
+            <Setter Property="Background" Value="{DynamicResource SmAccentPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SmAccentPrimary}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource SmSurfaceCanvas}" />
+        </Style>
+        <Style Selector="Button.toolbar.primary:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SmSurfaceElevated}" />
+            <Setter Property="Foreground" Value="{DynamicResource SmAccentPrimary}" />
+        </Style>
+
         <!-- 整機狀態徽章語意著色：Running 綠／Paused 琥珀／Faulted・E-STOP 紅 -->
         <Style Selector="Border.metricPill.statusRunning">
             <Setter Property="BorderBrush" Value="{DynamicResource SmStatusRunning}" />
@@ -193,126 +205,113 @@
             </Grid>
         </Border>
 
-        <!-- ==================== 分頁導覽列 ==================== -->
+        <!-- ==================== 分頁導覽列 + 即時 KPI 摘要列 ==================== -->
         <Border Grid.Row="2"
                 Padding="16,8"
                 Background="{DynamicResource SmSurfacePanel}"
                 BorderBrush="{DynamicResource SmBorderSubtle}"
                 BorderThickness="0,0,0,1">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="toolbar" Classes.active="{Binding IsProductionPage}"
-                        Content="Production"
-                        Command="{Binding SelectPageCommand}"
-                        CommandParameter="{x:Static vm:HmiPage.Production}"
-                        AutomationProperties.Name="Production Page" />
-                <Button Classes="toolbar" Classes.active="{Binding IsFlowMonitorPage}"
-                        Content="Flow Monitor"
-                        Command="{Binding SelectPageCommand}"
-                        CommandParameter="{x:Static vm:HmiPage.FlowMonitor}"
-                        AutomationProperties.Name="Flow Monitor Page" />
-                <Button Classes="toolbar" Classes.active="{Binding IsAlarmsPage}"
-                        Content="Alarms"
-                        Command="{Binding SelectPageCommand}"
-                        CommandParameter="{x:Static vm:HmiPage.Alarms}"
-                        AutomationProperties.Name="Alarms Page" />
-            </StackPanel>
+            <Grid ColumnDefinitions="Auto,*">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Classes="toolbar" Classes.active="{Binding IsFlowMonitorPage}"
+                            Content="Flow &amp; Control"
+                            Command="{Binding SelectPageCommand}"
+                            CommandParameter="{x:Static vm:HmiPage.FlowMonitor}"
+                            AutomationProperties.Name="Flow Monitor Page" />
+                    <Button Classes="toolbar" Classes.active="{Binding IsAlarmsPage}"
+                            Content="Alarms"
+                            Command="{Binding SelectPageCommand}"
+                            CommandParameter="{x:Static vm:HmiPage.Alarms}"
+                            AutomationProperties.Name="Alarms Page" />
+                </StackPanel>
+
+                <WrapPanel Grid.Column="1"
+                           Orientation="Horizontal"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center"
+                           Margin="16,0,0,0">
+                    <Border Classes="metricPill" Margin="0,2,6,2">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="ORDERS" />
+                            <TextBlock Classes="metricValue" Text="{Binding OrdersSaved}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="metricPill" Margin="0,2,6,2">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="PIZZAS" />
+                            <TextBlock Classes="metricValue" Text="{Binding PizzasBaked}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="metricPill" Margin="0,2,6,2">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="KITCHEN" />
+                            <TextBlock Classes="metricValue" Text="{Binding KitchenHandshakeText}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="metricPill" Margin="0,2,0,2">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="LAST" />
+                            <TextBlock Classes="metricValue" Text="{Binding LastBakedReceiptText}" />
+                        </StackPanel>
+                    </Border>
+                </WrapPanel>
+            </Grid>
         </Border>
 
-        <!-- ==================== 主內容區（三分頁） ==================== -->
+        <!-- ==================== 主內容區（兩分頁） ==================== -->
         <Grid Grid.Row="3">
 
-            <!-- Production：卡片式儀表總覽（4 張 KPI 卡 + 站別即時狀態卡 + 操作員模擬控制卡） -->
-            <Panel IsVisible="{Binding IsProductionPage}"
-                   AutomationProperties.Name="Production Page Content">
-                <Grid Margin="16" RowDefinitions="Auto,*">
-
-                    <!-- 頂部 KPI 卡片列 -->
-                    <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*">
-                        <Border Classes="hmiCard" Margin="0,0,8,0">
-                            <StackPanel Spacing="4">
-                                <TextBlock Classes="metricLabel" Text="ORDERS SAVED" />
-                                <TextBlock Classes="metricValue" FontSize="22" Text="{Binding OrdersSaved}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="1" Classes="hmiCard" Margin="4,0,4,0">
-                            <StackPanel Spacing="4">
-                                <TextBlock Classes="metricLabel" Text="PIZZAS BAKED" />
-                                <TextBlock Classes="metricValue" FontSize="22" Text="{Binding PizzasBaked}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="2" Classes="hmiCard" Margin="4,0,4,0">
-                            <StackPanel Spacing="4">
-                                <TextBlock Classes="metricLabel" Text="KITCHEN HANDSHAKE" />
-                                <TextBlock Classes="metricValue" TextWrapping="Wrap" Text="{Binding KitchenHandshakeText}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="3" Classes="hmiCard" Margin="8,0,0,0">
-                            <StackPanel Spacing="4">
-                                <TextBlock Classes="metricLabel" Text="SYSTEM STATE &amp; MODE" />
-                                <TextBlock Classes="metricValue" Text="{Binding SystemState}" />
-                                <TextBlock Classes="metricLabel" Text="{Binding SystemMode}" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-
-                    <!-- 下方左右雙欄 -->
-                    <Grid Grid.Row="1" ColumnDefinitions="*,*" Margin="0,16,0,0">
-
-                        <!-- 左欄：站別即時狀態卡 -->
-                        <Border Classes="hmiCard" Margin="0,0,8,0" VerticalAlignment="Stretch">
-                            <StackPanel Spacing="10">
-                                <TextBlock Classes="metricLabel" Text="STATION LIVE STATUS" />
-                                <TextBlock Classes="metricValue" TextWrapping="Wrap" Text="{Binding PizzaOrderStatusText}" />
-                                <TextBlock Classes="metricValue" TextWrapping="Wrap" Text="{Binding KitchenStatusText}" />
-                                <TextBlock Classes="metricValue" TextWrapping="Wrap" Text="{Binding LastBakedReceiptText}" />
-                                <TextBlock Classes="metricValue" TextWrapping="Wrap"
-                                           Foreground="{DynamicResource SmTextSecondary}"
-                                           Text="{Binding StationStateText}" />
-                                <Button Classes="toolbar" Content="Open Flow Monitor"
-                                        Command="{Binding SelectPageCommand}"
-                                        CommandParameter="{x:Static vm:HmiPage.FlowMonitor}"
-                                        AutomationProperties.Name="Open Flow Monitor"
-                                        HorizontalAlignment="Left"
-                                        Margin="0,6,0,0" />
-                            </StackPanel>
-                        </Border>
-
-                        <!-- 右欄：操作員模擬控制卡 -->
-                        <Border Grid.Column="1" Classes="hmiCard" Margin="8,0,0,0" VerticalAlignment="Stretch">
-                            <StackPanel Spacing="10">
-                                <TextBlock Classes="metricLabel" Text="OPERATOR SIMULATION CONTROL" />
-                                <Button Classes="toolbar" Content="Make a Call"
-                                        Command="{Binding MakeCallCommand}"
-                                        AutomationProperties.Name="Make a Call"
-                                        FontWeight="Bold"
-                                        Padding="14,7"
-                                        HorizontalAlignment="Left" />
-                                <CheckBox Content="More Pizza" IsChecked="{Binding MorePizza}" />
-                                <CheckBox Content="Address Valid" IsChecked="{Binding AddressValid}" />
-                                <CheckBox Content="Confirm Order" IsChecked="{Binding ConfirmOrder}" />
-                                <CheckBox Content="Simulate Timeout" IsChecked="{Binding SimulateTimeout}" />
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="Speed" VerticalAlignment="Center" Foreground="{DynamicResource SmTextSecondary}" />
-                                    <ComboBox Width="150"
-                                              AutomationProperties.Name="Simulation Speed"
-                                              ItemsSource="{Binding SpeedLabels}"
-                                              SelectedIndex="{Binding SelectedSpeedIndex}"
-                                              VerticalAlignment="Center" />
-                                </StackPanel>
-                                <Button Classes="toolbar" Content="Inject Kitchen Fault"
-                                        Command="{Binding InjectKitchenFaultCommand}"
-                                        AutomationProperties.Name="Inject Kitchen Fault"
-                                        HorizontalAlignment="Left" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-                </Grid>
-            </Panel>
-
-            <!-- FlowMonitor：唯讀流程監控（IsReadOnlyMonitor = true，於 VM 層設定） -->
+            <!-- FlowMonitor：同屏模擬控制列 + 唯讀流程監控（IsReadOnlyMonitor = true，於 VM 層設定） -->
             <Panel IsVisible="{Binding IsFlowMonitorPage}"
                    AutomationProperties.Name="Flow Monitor Page Content">
-                <sm:StateMachineWorkspaceView DataContext="{Binding Workspace}" />
+                <Grid RowDefinitions="Auto,*">
+
+                    <!-- 同屏操作員模擬控制列 -->
+                    <Border Grid.Row="0"
+                            Padding="16,8"
+                            Background="{DynamicResource SmSurfaceToolbar}"
+                            BorderBrush="{DynamicResource SmBorderSubtle}"
+                            BorderThickness="0,0,0,1">
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Classes="toolbar primary" Content="Make a Call"
+                                    Command="{Binding MakeCallCommand}"
+                                    AutomationProperties.Name="Make a Call"
+                                    FontWeight="Bold"
+                                    Margin="0,2,12,2" />
+
+                            <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
+
+                            <CheckBox Content="More Pizza" IsChecked="{Binding MorePizza}" VerticalAlignment="Center" Margin="0,2,12,2" />
+                            <CheckBox Content="Address Valid" IsChecked="{Binding AddressValid}" VerticalAlignment="Center" Margin="0,2,12,2" />
+                            <CheckBox Content="Confirm Order" IsChecked="{Binding ConfirmOrder}" VerticalAlignment="Center" Margin="0,2,12,2" />
+                            <CheckBox Content="Simulate Timeout" IsChecked="{Binding SimulateTimeout}" VerticalAlignment="Center" Margin="0,2,12,2" />
+
+                            <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
+
+                            <TextBlock Text="Speed" VerticalAlignment="Center" Foreground="{DynamicResource SmTextSecondary}" Margin="0,2,6,2" />
+                            <ComboBox Width="140"
+                                      AutomationProperties.Name="Simulation Speed"
+                                      ItemsSource="{Binding SpeedLabels}"
+                                      SelectedIndex="{Binding SelectedSpeedIndex}"
+                                      VerticalAlignment="Center"
+                                      Margin="0,2,12,2" />
+                            <Button Classes="toolbar" Content="Inject Kitchen Fault"
+                                    Command="{Binding InjectKitchenFaultCommand}"
+                                    AutomationProperties.Name="Inject Kitchen Fault"
+                                    Margin="0,2,12,2" />
+
+                            <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
+
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="0,2,0,2">
+                                <TextBlock Classes="metricValue" Foreground="{DynamicResource SmTextSecondary}" Text="{Binding PizzaOrderStatusText}" />
+                                <TextBlock Classes="metricValue" Foreground="{DynamicResource SmTextSecondary}" Text="{Binding KitchenStatusText}" />
+                            </StackPanel>
+                        </WrapPanel>
+                    </Border>
+
+                    <!-- 唯讀流程監控工作區 -->
+                    <sm:StateMachineWorkspaceView Grid.Row="1" DataContext="{Binding Workspace}" />
+                </Grid>
             </Panel>
 
             <!-- Alarms：警報中心 -->

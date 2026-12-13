@@ -1,5 +1,7 @@
 using System.IO;
 using Avalonia;
+using Avalonia.Media;
+using StateMachine.Avalonia.Controls;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
 using Xunit;
@@ -69,6 +71,47 @@ public class GraphDocumentEditingTests : IDisposable
     }
 
     [Fact]
+    public void AddNode_NewNodes_CarryDefaultOutputPorts()
+    {
+        var document = CreateDocument();
+
+        var step = document.AddNode(NodeKind.Step);
+        Assert.Equal("Next", Assert.Single(step.OutputPorts).Name);
+
+        var sub = document.AddNode(NodeKind.SubMachine);
+        Assert.Equal("Next", Assert.Single(sub.OutputPorts).Name);
+
+        var decision = document.AddNode(NodeKind.Decision);
+        Assert.Equal(["True", "False"], decision.OutputPorts.Select(p => p.Name));
+
+        // Stop / Link 無出口；Start 維持原本 "Next"
+        Assert.Empty(document.AddNode(NodeKind.Stop).OutputPorts);
+        Assert.Empty(document.AddNode(NodeKind.Link).OutputPorts);
+    }
+
+    [Fact]
+    public void AddTransition_FromPrebuiltDefaultPort_ReusesPortAndStaysDefinitionCompatible()
+    {
+        var document = CreateDocument();
+        var step = document.AddNode(NodeKind.Step);
+        var target = document.AddNode(NodeKind.Step);
+
+        Assert.True(document.AddTransition(step, target));
+
+        // 預建的 "Next" 出口被直接重用，不會多出一條同名出口
+        Assert.Equal("Next", Assert.Single(step.OutputPorts).Name);
+        Assert.True(step.OutputPorts.Single().IsConnected);
+
+        // ToDefinition 仍維持 "Next" 預設轉移相容（null/"Next" 皆視為預設出口）
+        var definition = document.ToDefinition();
+        var transition = Assert.Single(definition.Transitions,
+            t => t.Source == step.Id);
+        Assert.True(transition.Port is null or "Next");
+        Assert.Equal("Next", document.Transitions.Single(
+            t => t.SourcePort.NodeId == step.Id).DisplayPortName);
+    }
+
+    [Fact]
     public void AddNode_ConflictingId_KeepsIncrementing()
     {
         var document = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
@@ -105,7 +148,7 @@ public class GraphDocumentEditingTests : IDisposable
 
         Assert.True(document.AddTransition(decision, target, "True"));
 
-        var port = Assert.Single(decision.OutputPorts);
+        var port = decision.OutputPorts.Single(p => p.Name == "True");
         Assert.Equal("True", port.Name);
         Assert.True(port.IsConnected);
         Assert.True(port.ShowNameLabel);
@@ -395,6 +438,386 @@ public class GraphDocumentEditingTests : IDisposable
 
         document.Redo();
         Assert.Equal(origin + new Vector(10, -20), Node(document, "Work").Location);
+    }
+
+    [Fact]
+    public void SetNodeColors_UpdatesBrushes_AndSupportsUndoRedo()
+    {
+        var document = CreateDocument();
+        var work = Node(document, "Work");
+
+        document.SetNodeColors(work, "#123456", "#ABCDEF", "#FFEE00");
+        Assert.Equal("#123456", work.FillColor);
+        Assert.Equal("#ABCDEF", work.BorderColor);
+        Assert.Equal("#FFEE00", work.TextColor);
+        Assert.True(document.CanUndo);
+
+        var def = document.ToDefinition();
+        Assert.Equal("#123456", def.NodeById("Work")!.FillColor);
+
+        document.Undo();
+        Assert.Null(Node(document, "Work").FillColor);
+
+        document.Redo();
+        work = Node(document, "Work");
+        Assert.Equal("#123456", work.FillColor);
+
+        // ResetNodeColors 會產生新的 Undo 記錄；還原到最初始狀態
+        document.ResetNodeColors(work);
+        Assert.Null(work.FillColor);
+        Assert.Null(work.BorderColor);
+        Assert.Null(work.TextColor);
+    }
+
+    [Fact]
+    public void NodeColors_SurviveJsonRoundTrip()
+    {
+        var document = CreateDocument();
+        document.SetNodeColors(Node(document, "Work"), "#111111", "#222222", "#333333");
+        var json = document.ToJson();
+
+        var reloaded = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+        {
+            Name = "Empty",
+            Nodes = [],
+            Transitions = [],
+        });
+        reloaded.LoadFromJson(json);
+
+        var work = Node(reloaded, "Work");
+        Assert.Equal("#111111", work.FillColor);
+        Assert.Equal("#222222", work.BorderColor);
+        Assert.Equal("#333333", work.TextColor);
+        var reloadedJson = reloaded.ToJson();
+        Assert.Contains("#111111", reloadedJson);
+    }
+
+    [Fact]
+    public void SetTransitionWaypoints_SupportsUndoRedo_AndRefreshesState()
+    {
+        var document = CreateDocument();
+        var transition = document.Transitions.Single(t => t.SourcePort.NodeId == "Go");
+        Assert.Null(transition.Waypoints);
+        Assert.False(document.CanUndo);
+
+        IReadOnlyList<RoutePoint> points =
+        [
+            new RoutePoint(120, 80),
+            new RoutePoint(240, 160),
+        ];
+        document.SetTransitionWaypoints(transition, points);
+
+        Assert.Same(points, transition.Waypoints);
+        Assert.True(document.CanUndo);
+        Assert.Equal(points.Count, document.ToDefinition()
+            .Transitions.Single(t => t.Source == "Go").Waypoints!.Count);
+
+        // 相同內容不應該多壓一筆 Undo
+        document.SetTransitionWaypoints(transition, [new RoutePoint(120, 80), new RoutePoint(240, 160)]);
+        Assert.True(document.CanUndo);
+
+        document.Undo();
+        Assert.Null(document.Transitions.Single(t => t.SourcePort.NodeId == "Go").Waypoints);
+        Assert.False(document.CanUndo);
+
+        document.Redo();
+        Assert.Equal(2, document.Transitions.Single(t => t.SourcePort.NodeId == "Go").Waypoints!.Count);
+    }
+
+    [Fact]
+    public void TransitionWaypoints_SurviveJsonRoundTrip()
+    {
+        var document = CreateDocument();
+        IReadOnlyList<RoutePoint> points = [new RoutePoint(90, 40), new RoutePoint(310, 220)];
+        document.SetTransitionWaypoints(document.Transitions.First(), points);
+
+        var json = document.ToJson();
+        Assert.Contains("waypoints", json);
+
+        var reloaded = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+        {
+            Name = "EditFlow",
+            Nodes = [],
+            Transitions = [],
+        });
+        reloaded.LoadFromJson(json);
+
+        var transition = reloaded.Transitions.First();
+        Assert.NotNull(transition.Waypoints);
+        Assert.Equal(90, transition.Waypoints![0].X, 3);
+        Assert.Equal(40, transition.Waypoints[0].Y, 3);
+        Assert.Equal(310, transition.Waypoints[1].X, 3);
+        Assert.Equal(220, transition.Waypoints[1].Y, 3);
+        Assert.Equal(json, reloaded.ToJson());
+
+        // 未設定 Waypoints 的轉移不應在 JSON 中出現 waypoints 欄位
+        var clean = CreateDocument();
+        Assert.DoesNotContain("waypoints", clean.ToJson());
+    }
+
+    [Fact]
+    public void RewireTransition_ChangesTarget_UpdatesFlagsAndSupportsUndoRedo()
+    {
+        var document = CreateDocument();
+        var transition = document.Transitions.Single(t => t.SourcePort.NodeId == "Work");
+        var oldTarget = Node(document, "Done");
+        var newTarget = document.AddNode(NodeKind.Step);
+
+        Assert.True(document.RewireTransition(transition, newSource: null, null, newTarget));
+
+        var rewired = Assert.Single(document.Transitions,
+            t => t.SourcePort.NodeId == "Work" && t.TargetPort.NodeId == newTarget.Id);
+        Assert.NotSame(transition, rewired);
+        Assert.Null(rewired.Waypoints);
+        Assert.True(newTarget.InputPort!.IsConnected);
+        Assert.False(oldTarget.InputPort!.IsConnected);
+        Assert.True(rewired.SourcePort.IsConnected);
+        Assert.True(document.CanUndo);
+
+        document.Undo();
+        var undone = Assert.Single(document.Transitions,
+            t => t.SourcePort.NodeId == "Work");
+        Assert.Equal("Done", undone.TargetPort.NodeId);
+        Assert.True(Node(document, "Done").InputPort!.IsConnected);
+        Assert.True(document.CanRedo); // undo moved one entry; redo is now available
+
+        document.Redo();
+        Assert.Equal(newTarget.Id,
+            Assert.Single(document.Transitions, t => t.SourcePort.NodeId == "Work").TargetPort.NodeId);
+    }
+
+    [Fact]
+    public void RewireTransition_ChangesSource_KeepsOtherPortConnected()
+    {
+        var document = CreateDocument();
+        var transition = document.Transitions.Single(t => t.SourcePort.NodeId == "Go");
+        var newSource = document.AddNode(NodeKind.Step);
+
+        Assert.True(document.RewireTransition(transition, newSource, null, newTarget: null));
+
+        var rewired = Assert.Single(document.Transitions,
+            t => t.SourcePort.NodeId == newSource.Id && t.TargetPort.NodeId == "Work");
+        Assert.True(rewired.SourcePort.IsConnected);
+        Assert.True(Node(document, "Work").InputPort!.IsConnected);
+        // Old source port no longer used by any transition
+        Assert.All(Node(document, "Go").OutputPorts, p => Assert.False(p.IsConnected));
+
+        document.Undo();
+        Assert.Equal("Go",
+            Assert.Single(document.Transitions, t => t.TargetPort.NodeId == "Work").SourcePort.NodeId);
+        Assert.True(Node(document, "Go").OutputPorts.Single().IsConnected);
+    }
+
+    [Fact]
+    public void RewireTransition_WhenUnchanged_ReturnsFalseWithoutUndo()
+    {
+        var document = CreateDocument();
+        var transition = document.Transitions.Single(t => t.SourcePort.NodeId == "Work");
+
+        Assert.False(document.RewireTransition(transition, newSource: null, null, newTarget: null));
+        Assert.False(document.CanUndo);
+
+        var work = Node(document, "Work");
+        Assert.False(document.RewireTransition(transition, work, null, Node(document, "Done")));
+        Assert.False(document.CanUndo);
+    }
+
+    [Fact]
+    public void MonitorMode_DoesNotWriteWaypoints_ViaEditingGestures()
+    {
+        // Monitor 模式下 GraphDocumentViewModel 的編輯入口不開放：
+        // RoutedStepConnection 只在 Design 模式下呼叫 SetTransitionWaypoints，
+        // 且 NudgeSelectedNode / 拖曳提交在 Monitor 下無效。
+        var document = CreateDocument();
+        document.EditorMode = EditorMode.Monitor;
+        var transition = document.Transitions.First();
+
+        Assert.False(document.NudgeSelectedNode(10, 10));
+        document.BeginNodeDrag();
+        Assert.False(document.CommitNodeDrag());
+
+        // 即使直接設定，也僅能透過可 Undo 的入口；此處驗證無既有 Waypoints 不被讀取端誤改
+        Assert.Null(transition.Waypoints);
+        Assert.False(document.CanUndo);
+    }
+
+    [Fact]
+    public void LineStyles_AndColorPickerProxies_SupportUndoAndJsonRoundTrip()
+    {
+        var document = CreateDocument();
+        var work = Node(document, "Work");
+        var transition = document.Transitions.First();
+
+        document.SelectedNode = work;
+        document.SelectedNodeFillAvaloniaColor = Color.Parse("#10B981");
+        document.SelectedNodeBorderStyle = LineStyle.Dashed;
+        document.SelectedTransition = transition;
+        document.SelectedTransitionLineStyle = LineStyle.Dotted;
+
+        Assert.Equal("#10B981", work.FillColor);
+        Assert.Equal(LineStyle.Dashed, work.BorderStyle);
+        Assert.Equal(LineStyle.Dotted, transition.LineStyle);
+        Assert.NotNull(work.BorderDashArray);
+        Assert.NotNull(transition.StrokeDashArray);
+
+        var json = document.ToJson();
+        var reloaded = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+        {
+            Name = "EditFlow",
+            Nodes = [],
+            Transitions = [],
+        });
+        reloaded.LoadFromJson(json);
+
+        Assert.Equal(LineStyle.Dashed, Node(reloaded, "Work").BorderStyle);
+        Assert.Equal(LineStyle.Dotted, reloaded.Transitions.First().LineStyle);
+
+        document.ResetSelectedNodeStyleCommand.Execute(null);
+        Assert.Null(work.FillColor);
+        Assert.Equal(LineStyle.Solid, work.EffectiveBorderStyle);
+    }
+
+    [Fact]
+    public void OrthogonalizeManualWaypoints_KeepsAllSegmentsOrthogonal_AfterNodeMoves()
+    {
+        // Originally aligned: source=(100,100), wp0=(100,180), wp1=(250,180), target=(250,260)
+        IReadOnlyList<RoutePoint> manual = [new RoutePoint(100, 180), new RoutePoint(250, 180)];
+
+        // Move source to (145, 115) and target to (290, 275)
+        var pts = RoutedStepConnection.OrthogonalizeManualWaypoints(
+            new Point(145, 115),
+            new Point(290, 275),
+            manual);
+
+        for (var i = 0; i < pts.Count - 1; i++)
+        {
+            var dx = Math.Abs(pts[i + 1].X - pts[i].X);
+            var dy = Math.Abs(pts[i + 1].Y - pts[i].Y);
+            Assert.True(dx <= 0.5 || dy <= 0.5, $"Segment {i} ({pts[i]} -> {pts[i + 1]}) became diagonal.");
+        }
+    }
+
+    [Fact]
+    public void SetNodeStyleAsKindDefault_AppliesToPeersAndNewNodes_AndPersistsFont()
+    {
+        var document = CreateDocument();
+        var work = Node(document, "Work");
+        var peerStep = document.AddNode(NodeKind.Step);
+
+        document.SelectedNode = work;
+        document.SelectedNodeFillColor = "#2563EB";
+        document.SelectedNodeBorderStyle = LineStyle.Dashed;
+        document.SelectedNodeFontSize = 16;
+        document.SelectedNodeIsBold = false;
+        document.SelectedNodeIsItalic = true;
+
+        // Font settings survive JSON round-trip
+        var json = document.ToJson();
+        Assert.Contains("\"fontSize\": 16", json);
+        Assert.Contains("\"isItalic\": true", json);
+
+        // Set as default for NodeKind.Step
+        document.SetSelectedNodeStyleAsKindDefaultCommand.Execute(null);
+
+        Assert.Equal(Color.Parse("#2563EB"), peerStep.EffectiveFillColor);
+        Assert.Equal(LineStyle.Dashed, peerStep.EffectiveBorderStyle);
+        Assert.Equal(16, peerStep.EffectiveFontSize);
+        Assert.False(peerStep.EffectiveIsBold);
+        Assert.True(peerStep.EffectiveIsItalic);
+
+        // Newly added Step node inherits the kind default automatically
+        var futureStep = document.AddNode(NodeKind.Step);
+        Assert.Equal(Color.Parse("#2563EB"), futureStep.EffectiveFillColor);
+        Assert.Equal(LineStyle.Dashed, futureStep.EffectiveBorderStyle);
+        Assert.Equal(16, futureStep.EffectiveFontSize);
+    }
+
+    [Fact]
+    public void TransitionStyleAndPort_EditResetAndPersistInJson()
+    {
+        var document = CreateDocument();
+        var transition = document.Transitions.First();
+        document.SelectedTransition = transition;
+
+        document.SelectedTransitionPortName = "CustomExit";
+        document.SelectedTransitionStrokeAvaloniaColor = Color.Parse("#F97316");
+        document.SelectedTransitionStrokeThickness = 3.0;
+        document.SelectedTransitionLineStyle = LineStyle.Dashed;
+        document.SelectedTransitionCurveStyle = ConnectionCurveStyle.Bezier;
+
+        Assert.Equal("CustomExit", transition.PortName);
+        Assert.Equal("#F97316", transition.StrokeColor);
+        Assert.Equal(3.0, transition.CustomStrokeThickness);
+        Assert.Equal(LineStyle.Dashed, transition.LineStyle);
+        Assert.Equal(ConnectionCurveStyle.Bezier, transition.CurveStyle);
+
+        var json = document.ToJson();
+        var reloaded = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+        {
+            Name = "EditFlow",
+            Nodes = [],
+            Transitions = [],
+        });
+        reloaded.LoadFromJson(json);
+
+        var restored = reloaded.Transitions.First();
+        Assert.Equal("CustomExit", restored.PortName);
+        Assert.Equal("#F97316", restored.StrokeColor);
+        Assert.Equal(3.0, restored.CustomStrokeThickness);
+        Assert.Equal(LineStyle.Dashed, restored.LineStyle);
+        Assert.Equal(ConnectionCurveStyle.Bezier, restored.CurveStyle);
+
+        document.ResetSelectedTransitionStyleCommand.Execute(null);
+        Assert.Null(transition.StrokeColor);
+        Assert.Null(transition.CustomStrokeThickness);
+        Assert.Equal(LineStyle.Solid, transition.LineStyle);
+        Assert.Equal(ConnectionCurveStyle.Orthogonal, transition.CurveStyle);
+    }
+
+    [Fact]
+    public void RouteWithAnchorStubs_ApproachesCornersAndSidesAt90DegreesFromOutside()
+    {
+        var pts = RoutedStepConnection.RouteWithAnchorStubs(
+            new Point(100, 100),
+            new Point(220, 260),
+            AnchorSide.Bottom,
+            AnchorSide.TopRight);
+
+        Assert.True(pts.Count >= 4);
+        for (var i = 0; i < pts.Count - 1; i++)
+        {
+            var dx = Math.Abs(pts[i + 1].X - pts[i].X);
+            var dy = Math.Abs(pts[i + 1].Y - pts[i].Y);
+            Assert.True(dx <= 0.5 || dy <= 0.5, $"Segment {i} ({pts[i]} -> {pts[i + 1]}) is not orthogonal.");
+        }
+
+        // Approaching TopRight must enter from the right outside (prev.X > target.X, prev.Y == target.Y)
+        Assert.True(pts[^2].X > pts[^1].X);
+        Assert.Equal(pts[^1].Y, pts[^2].Y, 2);
+    }
+
+    [Fact]
+    public void RewireTransition_WithEightPointAnchors_SnapsAndPersists()
+    {
+        var document = CreateDocument();
+        var work = Node(document, "Work");
+        work.Location = new Point(200, 100);
+        var transition = document.Transitions.Single(t => t.SourcePort.NodeId == "Go");
+
+        var rightMid = work.GetAnchorPoint(AnchorSide.Right);
+        var (snappedNode, snappedAnchor) = StateMachineCanvas.FindNearestNodeAnchor(document.Nodes, rightMid + new Vector(3, -2));
+        Assert.Same(work, snappedNode);
+        Assert.Equal(AnchorSide.Right, snappedAnchor);
+
+        Assert.True(document.RewireTransition(transition, null, null, work, targetAnchor: AnchorSide.Right));
+        var rewired = document.Transitions.Single(t => t.SourcePort.NodeId == "Go");
+        Assert.Equal(AnchorSide.Right, rewired.TargetAnchor);
+
+        var (srcPt, tgtPt) = RoutedStepConnection.ResolveEndpoints(rewired, document.Nodes);
+        Assert.Equal(rightMid, tgtPt);
+
+        var json = document.ToJson();
+        Assert.Contains("Right", json);
     }
 
     public void Dispose()
