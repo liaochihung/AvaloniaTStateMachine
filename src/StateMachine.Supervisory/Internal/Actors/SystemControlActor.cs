@@ -6,26 +6,30 @@ namespace StateMachine.Supervisory.Internal.Actors;
 internal sealed class SystemControlActor : IActor
 {
     private readonly ScanCoordinator _coordinator;
+    private readonly PID _alarmManagerPid;
     private readonly TimeProvider _timeProvider;
     private readonly Func<long> _getDroppedEventCount;
     private readonly Action<SupervisorySnapshot> _publishSnapshot;
 
     private SystemState _state = SystemState.Standby;
     private SystemMode _mode = SystemMode.Auto;
+    private AlarmBookSnapshot _alarms = new([], [], false, false);
 
     public SystemControlActor(
         ScanCoordinator coordinator,
+        PID alarmManagerPid,
         TimeProvider timeProvider,
         Func<long> getDroppedEventCount,
         Action<SupervisorySnapshot> publishSnapshot)
     {
         _coordinator = coordinator;
+        _alarmManagerPid = alarmManagerPid;
         _timeProvider = timeProvider;
         _getDroppedEventCount = getDroppedEventCount;
         _publishSnapshot = publishSnapshot;
     }
 
-    public Task ReceiveAsync(IContext context)
+    public async Task ReceiveAsync(IContext context)
     {
         switch (context.Message)
         {
@@ -53,6 +57,22 @@ internal sealed class SystemControlActor : IActor
             case GetSnapshotMsg:
                 context.Respond(PublishCurrentSnapshot());
                 break;
+            case RaiseAlarmInternalMsg msg:
+            {
+                var op = await context.RequestAsync<AlarmOperationResultMsg>(_alarmManagerPid, msg).ConfigureAwait(false);
+                _alarms = op.Snapshot;
+                PublishCurrentSnapshot();
+                context.Respond(op.Alarm!);
+                break;
+            }
+            case AcknowledgeAlarmInternalMsg or AcknowledgeAllAlarmsInternalMsg or ClearAlarmInternalMsg:
+            {
+                var op = await context.RequestAsync<AlarmOperationResultMsg>(_alarmManagerPid, context.Message).ConfigureAwait(false);
+                _alarms = op.Snapshot;
+                PublishCurrentSnapshot();
+                context.Respond(op.Result);
+                break;
+            }
             case ControlCycleObservedMsg observed:
                 HandleControlCycleObserved(observed);
                 break;
@@ -61,14 +81,12 @@ internal sealed class SystemControlActor : IActor
                 barrier.Completion.TrySetResult();
                 break;
         }
-
-        return Task.CompletedTask;
     }
 
     private CommandResult HandleStart()
     {
         var stations = _coordinator.Stations;
-        var check = SupervisoryStateMachine.EvaluateStart(_state, stations.Count, hasActiveBlockingAlarms: false);
+        var check = SupervisoryStateMachine.EvaluateStart(_state, stations.Count, _alarms.HasActiveBlockingAlarms);
         if (!check.IsAccepted)
             return check;
 
@@ -127,7 +145,7 @@ internal sealed class SystemControlActor : IActor
 
     private CommandResult HandleReset()
     {
-        var check = SupervisoryStateMachine.EvaluateReset(_state, hasUnacknowledgedBlockingAlarms: false);
+        var check = SupervisoryStateMachine.EvaluateReset(_state, _alarms.HasUnacknowledgedBlockingAlarms);
         if (!check.IsAccepted)
             return check;
 
@@ -170,8 +188,8 @@ internal sealed class SystemControlActor : IActor
         var snapshot = new SupervisorySnapshot(
             _state,
             _mode,
-            [],
-            [],
+            _alarms.ActiveAlarms,
+            _alarms.AlarmHistory,
             _getDroppedEventCount(),
             _coordinator.CurrentSnapshot,
             _timeProvider.GetUtcNow());

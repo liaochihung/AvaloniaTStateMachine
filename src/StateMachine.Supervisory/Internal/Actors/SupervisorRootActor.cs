@@ -11,19 +11,23 @@ internal sealed class SupervisorRootActor : IActor
         withinTimeSpan: TimeSpan.FromMinutes(1));
 
     private readonly ScanCoordinator _coordinator;
+    private readonly SupervisoryOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly Func<long> _getDroppedEventCount;
     private readonly Action<SupervisorySnapshot> _publishSnapshot;
 
+    private PID? _alarmManagerPid;
     private PID? _systemControlPid;
 
     public SupervisorRootActor(
         ScanCoordinator coordinator,
+        SupervisoryOptions options,
         TimeProvider timeProvider,
         Func<long> getDroppedEventCount,
         Action<SupervisorySnapshot> publishSnapshot)
     {
         _coordinator = coordinator;
+        _options = options;
         _timeProvider = timeProvider;
         _getDroppedEventCount = getDroppedEventCount;
         _publishSnapshot = publishSnapshot;
@@ -34,15 +38,25 @@ internal sealed class SupervisorRootActor : IActor
         switch (context.Message)
         {
             case Started:
+                var alarmProps = Props.FromProducer(() =>
+                    new AlarmManagerActor(_options.MaxAlarmHistory, _timeProvider));
+                _alarmManagerPid = context.Spawn(alarmProps);
+
                 var controlProps = Props.FromProducer(() =>
-                    new SystemControlActor(_coordinator, _timeProvider, _getDroppedEventCount, _publishSnapshot));
+                    new SystemControlActor(
+                        _coordinator,
+                        _alarmManagerPid,
+                        _timeProvider,
+                        _getDroppedEventCount,
+                        _publishSnapshot));
                 _systemControlPid = context.Spawn(controlProps);
                 break;
 
             case StartCommandMsg or PauseCommandMsg or ResumeCommandMsg or StepOnceCommandMsg
                 or StopCommandMsg or ResetCommandMsg or SetModeCommandMsg or GetSnapshotMsg
-                or ControlCycleObservedMsg or SafetyAbortedObservedMsg or PublishSupervisoryEventMsg
-                or FlushBarrierMsg:
+                or RaiseAlarmInternalMsg or AcknowledgeAlarmInternalMsg or AcknowledgeAllAlarmsInternalMsg
+                or ClearAlarmInternalMsg or ControlCycleObservedMsg or SafetyAbortedObservedMsg
+                or PublishSupervisoryEventMsg or FlushBarrierMsg:
                 if (_systemControlPid is not null)
                     context.Forward(_systemControlPid);
                 break;

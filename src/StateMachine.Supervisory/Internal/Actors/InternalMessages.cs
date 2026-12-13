@@ -18,6 +18,28 @@ internal sealed record SetModeCommandMsg(SystemMode Mode);
 
 internal sealed record GetSnapshotMsg;
 
+internal sealed record RaiseAlarmInternalMsg(
+    string Source,
+    string Code,
+    string Message,
+    AlarmSeverity Severity);
+
+internal sealed record AcknowledgeAlarmInternalMsg(Guid AlarmId);
+
+internal sealed record AcknowledgeAllAlarmsInternalMsg;
+
+internal sealed record ClearAlarmInternalMsg(Guid AlarmId);
+
+internal sealed record ClearAcknowledgedAlarmsForSourcesMsg(IReadOnlySet<string> Sources);
+
+internal sealed record GetAlarmSnapshotMsg;
+
+internal sealed record AlarmOperationResultMsg(
+    CommandResult Result,
+    AlarmRecord? Alarm,
+    IReadOnlyList<AlarmRecord> ChangedAlarms,
+    AlarmBookSnapshot Snapshot);
+
 internal sealed record ControlCycleObservedMsg(
     IReadOnlyList<StationTransitionInfo> Transitions,
     bool AllCompleted);

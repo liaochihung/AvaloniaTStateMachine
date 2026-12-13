@@ -17,7 +17,7 @@
   - 上行以 `Channel.CreateBounded<SupervisoryEvent>`（`DropOldest` + 原子計數 `DroppedEventCount`）結合背景 Pump 轉送至 Actor；公開 `TryPublishEvent` 與 `FlushEventsAsync` 屏障。
   - 下行以 `ConcurrentQueue<Action>` 實作 `EnqueueControlAction`，並於 `OnBeforeScan` 由 Scan Thread 批次消費。
 
-- [ ] **4. 實作警報管理子系統（`AlarmManagerActor`）與去重／確認／清除生命週期**
+- [x] **4. 實作警報管理子系統（`AlarmManagerActor`）與去重／確認／清除生命週期**
   - 實作純函式 `AlarmBook` 與 `AlarmManagerActor`，串接 `RaiseAlarmAsync`、`AcknowledgeAlarmAsync`、`AcknowledgeAllAlarmsAsync` 與 `ClearAlarmAsync`。
   - 實作同 `(Source, Code)` 活躍警報去重（更新 `LastOccurredAt` 與累加 `OccurrenceCount`）、有界歷史緩衝區（`MaxAlarmHistory`）與狀態變更發布。
   - 整合 `SystemControlActor` 互鎖：存在任何 `Error` / `Critical` 活躍警報時拒絕 `StartAsync`。

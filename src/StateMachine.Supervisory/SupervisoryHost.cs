@@ -40,6 +40,7 @@ public sealed class SupervisoryHost : IAsyncDisposable
         var rootProps = Props.FromProducer(() =>
                 new SupervisorRootActor(
                     _coordinator,
+                    _options,
                     _timeProvider,
                     () => _bridge?.DroppedEventCount ?? 0,
                     PublishSnapshot))
@@ -106,31 +107,20 @@ public sealed class SupervisoryHost : IAsyncDisposable
         AlarmSeverity severity,
         CancellationToken ct = default)
     {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        return RequestRootAsync<AlarmRecord>(new RaiseAlarmInternalMsg(source, code, message, severity), ct);
     }
 
-    public Task<CommandResult> AcknowledgeAlarmAsync(Guid alarmId, CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> AcknowledgeAlarmAsync(Guid alarmId, CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new AcknowledgeAlarmInternalMsg(alarmId), ct);
 
-    public Task<CommandResult> AcknowledgeAllAlarmsAsync(CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> AcknowledgeAllAlarmsAsync(CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new AcknowledgeAllAlarmsInternalMsg(), ct);
 
-    public Task<CommandResult> ClearAlarmAsync(Guid alarmId, CancellationToken ct = default)
-    {
-        ThrowIfDisposed();
-        ct.ThrowIfCancellationRequested();
-        throw new NotImplementedException();
-    }
+    public Task<CommandResult> ClearAlarmAsync(Guid alarmId, CancellationToken ct = default) =>
+        RequestRootAsync<CommandResult>(new ClearAlarmInternalMsg(alarmId), ct);
 
     public IDisposable Subscribe(Action<SupervisoryEvent> handler)
     {
