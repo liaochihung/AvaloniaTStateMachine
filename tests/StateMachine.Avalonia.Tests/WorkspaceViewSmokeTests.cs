@@ -142,4 +142,57 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             window.Close();
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_SupportsVirtualizedHistory_EStopBanner_AndContextInspector()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var coordinator = new ScanCoordinator();
+            var builder = new StateMachineBuilder("SmokeFlow")
+                .Start("Go")
+                .Step("Work", timeoutMs: 1000, onTick: _ => StepOutcome.Stay)
+                .Stop("Done")
+                .Transition("Go", "Work")
+                .Transition("Work", "Done");
+            coordinator.AddStation(builder.BuildInstance());
+
+            using var workspace = new StateMachineWorkspaceViewModel();
+            var doc = GraphDocumentViewModel.FromDefinition(builder.BuildDefinition());
+            workspace.RegisterDocument(doc);
+            workspace.OpenDocument("SmokeFlow");
+            workspace.AttachCoordinator(coordinator);
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // 1) Monitor mode virtualized ListBox
+            var listBox = view.FindControl<ListBox>("RecentTransitionsList");
+            Assert.NotNull(listBox);
+            Assert.IsType<VirtualizingStackPanel>(listBox.ItemsPanelRoot);
+
+            // 2) E-Stop banner becomes visible on interrupt
+            var banner = view.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("estopBanner"));
+            Assert.False(banner.IsVisible);
+            workspace.TriggerEStopCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(banner.IsVisible);
+
+            // 3) Design mode context-sensitive Inspector fields
+            workspace.EditorMode = EditorMode.Design;
+            doc.SelectedNode = doc.Nodes.Single(n => n.Id == "Work");
+            Dispatcher.UIThread.RunJobs();
+
+            var timeoutLabel = view.FindControl<TextBlock>("TimeoutFieldLabel");
+            var stopLabel = view.FindControl<TextBlock>("StopOutcomeFieldLabel");
+            Assert.NotNull(timeoutLabel);
+            Assert.NotNull(stopLabel);
+            Assert.True(timeoutLabel.IsEffectivelyVisible);
+            Assert.False(stopLabel.IsEffectivelyVisible);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
 }

@@ -19,7 +19,7 @@
   - 於 `GraphDocumentViewModel.cs` 補上 Empty State 與依 `NodeKind` 條件顯示輔助屬性、內聯 Timeout 驗證，以及鍵盤微調 `NudgeSelectedNode(dx, dy)`（納入 Undo）。
   - 更新 `StateMachineWorkspaceView.axaml`（Design 情境式表單 + `AutomationProperties`、Monitor 虛擬化 `ListBox` 歷程列表）與快捷鍵／畫布方向鍵微調；補上測試。
 
-- [ ] **5. 全體檢視與 Headless UI 冒煙驗證**
+- [x] **5. 全體檢視與 Headless UI 冒煙驗證**
   - 於 `WorkspaceViewSmokeTests.cs` 補齊主題 Token、情境式 Inspector、急停橫幅與虛擬化 `ListBox` 的 Headless 驗證並檢查 `NodifyLeakScanner` 零洩漏。
   - 確認全方案零警告建置與所有測試通過。
 
