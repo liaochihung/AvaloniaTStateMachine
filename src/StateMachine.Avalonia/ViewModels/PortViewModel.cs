@@ -19,8 +19,13 @@ public sealed partial class PortViewModel : ObservableObject
         set => SetProperty(ref _anchor, value);
     }
 
-    public double OffsetX { get; set; }
-    public double OffsetY { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MarkerLeft))]
+    private double _offsetX;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MarkerTop))]
+    private double _offsetY;
 
     public double MarkerLeft => OffsetX - NodeLayout.PortRadius;
     public double MarkerTop => OffsetY - NodeLayout.PortRadius;

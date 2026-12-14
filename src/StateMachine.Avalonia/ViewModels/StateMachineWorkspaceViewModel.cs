@@ -349,7 +349,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
             DockFactory.SuppressSync = true;
             try
             {
-                DockFactory.RemoveDockable(existingDockDoc, collapse: false);
+                DockFactory.RemoveDockable(existingDockDoc, collapse: !DockFactory.IsInMainHost(oldDock));
                 DockFactory.AddDockable(targetDock, existingDockDoc);
                 DockFactory.SetActiveDockable(existingDockDoc);
                 DockFactory.SetFocusedDockable(targetDock, existingDockDoc);

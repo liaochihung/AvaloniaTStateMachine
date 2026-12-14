@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Nodify.Avalonia;
 using StateMachine.Avalonia.ViewModels;
@@ -34,6 +35,17 @@ public partial class StateMachineCanvas : UserControl
         set => SetValue(IsHandModeProperty, value);
     }
 
+    public static readonly StyledProperty<bool> AutoFitOnLoadProperty =
+        AvaloniaProperty.Register<StateMachineCanvas, bool>(nameof(AutoFitOnLoad));
+
+    public bool AutoFitOnLoad
+    {
+        get => GetValue(AutoFitOnLoadProperty);
+        set => SetValue(AutoFitOnLoadProperty, value);
+    }
+
+    private bool _pendingAutoFit;
+    private bool _autoFitScheduled;
     private bool _isHandPanning;
     private Point _handPanStartScreen;
     private Point _handPanStartViewport;
@@ -67,6 +79,7 @@ public partial class StateMachineCanvas : UserControl
         Editor.ItemsDragStartedCommand = new DelegateCommand(_ => GraphDocument?.BeginNodeDrag());
         Editor.ItemsDragCompletedCommand = new DelegateCommand(_ => GraphDocument?.CommitNodeDrag());
         Editor.PropertyChanged += OnEditorPropertyChanged;
+        Editor.SizeChanged += OnEditorSizeChanged;
         AddHandler(PointerPressedEvent, OnCanvasPointerPressed, RoutingStrategies.Tunnel, true);
         AddHandler(PointerMovedEvent, OnCanvasPointerMoved, RoutingStrategies.Tunnel, true);
         AddHandler(PointerReleasedEvent, OnCanvasPointerReleased, RoutingStrategies.Tunnel, true);
@@ -80,7 +93,119 @@ public partial class StateMachineCanvas : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == IsHandModeProperty)
+        {
             SyncHandModeUi();
+        }
+        else if (change.Property == AutoFitOnLoadProperty)
+        {
+            if (AutoFitOnLoad)
+            {
+                _pendingAutoFit = true;
+                ScheduleAutoFitIfNeeded();
+            }
+        }
+        else if (change.Property == GraphDocumentProperty && AutoFitOnLoad)
+        {
+            _pendingAutoFit = true;
+            ScheduleAutoFitIfNeeded();
+        }
+    }
+
+    private void OnEditorSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (_pendingAutoFit && e.NewSize.Width > 0 && e.NewSize.Height > 0)
+            ScheduleAutoFitIfNeeded();
+    }
+
+    private void ScheduleAutoFitIfNeeded()
+    {
+        if (!_pendingAutoFit || _autoFitScheduled)
+            return;
+
+        if (Editor is null || Editor.Bounds.Width <= 0 || Editor.Bounds.Height <= 0)
+            return;
+
+        _autoFitScheduled = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _autoFitScheduled = false;
+            TryApplyAutoFit();
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void TryApplyAutoFit()
+    {
+        if (!_pendingAutoFit || Editor is null)
+            return;
+
+        var viewportSize = Editor.Bounds.Size;
+        if (viewportSize.Width <= 0 || viewportSize.Height <= 0)
+            return;
+
+        _pendingAutoFit = false;
+        FitToDiagram(maxZoom: 1.0);
+    }
+
+    public bool FitToDiagram(double maxZoom = 1.0)
+    {
+        if (Editor is null || GraphDocument is not { Nodes.Count: > 0 } document)
+            return false;
+
+        var minZoom = Editor.MinViewportZoom > 0 ? Editor.MinViewportZoom : 0.1;
+        var clampedMaxZoom = Editor.MaxViewportZoom > 0
+            ? Math.Min(maxZoom, Editor.MaxViewportZoom)
+            : maxZoom;
+        if (clampedMaxZoom < minZoom)
+            clampedMaxZoom = minZoom;
+
+        var fit = ComputeFitViewport(document.Nodes, Editor.Bounds.Size, minZoom, clampedMaxZoom);
+        if (fit is null)
+            return false;
+
+        Editor.ViewportZoom = fit.Value.Zoom;
+        Editor.ViewportLocation = fit.Value.Location;
+        UpdateZoomText();
+        return true;
+    }
+
+    internal static (double Zoom, Point Location)? ComputeFitViewport(
+        IReadOnlyList<NodeViewModel> nodes,
+        Size viewportSize,
+        double minZoom,
+        double maxZoom,
+        double padding = 40.0)
+    {
+        if (nodes.Count == 0 || viewportSize.Width <= 0 || viewportSize.Height <= 0)
+            return null;
+
+        var minX = double.PositiveInfinity;
+        var minY = double.PositiveInfinity;
+        var maxX = double.NegativeInfinity;
+        var maxY = double.NegativeInfinity;
+
+        foreach (var node in nodes)
+        {
+            if (node.X < minX) minX = node.X;
+            if (node.Y < minY) minY = node.Y;
+            var right = node.X + node.NodeWidth;
+            var bottom = node.Y + node.NodeHeight;
+            if (right > maxX) maxX = right;
+            if (bottom > maxY) maxY = bottom;
+        }
+
+        var contentW = Math.Max(1.0, maxX - minX);
+        var contentH = Math.Max(1.0, maxY - minY);
+        var effectivePadding = Math.Min(padding, Math.Min(viewportSize.Width, viewportSize.Height) * 0.1);
+        var availW = Math.Max(1.0, viewportSize.Width - 2.0 * effectivePadding);
+        var availH = Math.Max(1.0, viewportSize.Height - 2.0 * effectivePadding);
+
+        var zoom = Math.Clamp(Math.Min(availW / contentW, availH / contentH), minZoom, maxZoom);
+        var centerX = (minX + maxX) / 2.0;
+        var centerY = (minY + maxY) / 2.0;
+        var visibleW = viewportSize.Width / zoom;
+        var visibleH = viewportSize.Height / zoom;
+        var location = new Point(centerX - visibleW / 2.0, centerY - visibleH / 2.0);
+        return (zoom, location);
     }
 
     private void OnEditorPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

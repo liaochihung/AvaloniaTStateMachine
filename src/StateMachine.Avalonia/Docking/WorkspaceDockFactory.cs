@@ -14,6 +14,7 @@ internal sealed class WorkspaceDockFactory : Factory
 {
     private readonly Action _onLayoutStateChanged;
     private readonly Func<IDataTemplate> _createDocumentTemplate;
+    private IRootDock? _mainRootDock;
 
     internal bool SuppressSync { get; set; }
     internal IDockable? LastActivatedDockable { get; private set; }
@@ -39,7 +40,11 @@ internal sealed class WorkspaceDockFactory : Factory
     internal static IDataTemplate CreateDocumentTemplate() =>
         new FuncDataTemplate<GraphDockDocument>((doc, _) =>
         {
-            var canvas = new StateMachineCanvas { GraphDocument = doc?.Document };
+            var canvas = new StateMachineCanvas
+            {
+                GraphDocument = doc?.Document,
+                AutoFitOnLoad = true,
+            };
             if (doc is not null)
             {
                 canvas.OpenSubMachineRequested += (_, e) => doc.RequestOpenSubMachine(e.SubMachineRef);
@@ -160,6 +165,7 @@ internal sealed class WorkspaceDockFactory : Factory
             Windows = CreateList<IDockWindow>(),
         };
 
+        _mainRootDock = root;
         LastActivatedDockable = paneList[0];
         var previousSuppress = SuppressSync;
         SuppressSync = true;
@@ -241,9 +247,12 @@ internal sealed class WorkspaceDockFactory : Factory
         }
     }
 
+    internal bool IsInMainHost(IDock dock) =>
+        _mainRootDock is { } root && ContainsDockInSubtree(root.VisibleDockables, dock);
+
     public override void CollapseDock(IDock dock)
     {
-        if (CurrentRootDock is { } root && ContainsDockInSubtree(root.VisibleDockables, dock))
+        if (IsInMainHost(dock) && _mainRootDock is { } root)
         {
             var mainDocks = GetMainDocumentDocks(root);
             var docsInside = CountDocumentDocksInDock(dock);
@@ -252,7 +261,7 @@ internal sealed class WorkspaceDockFactory : Factory
         }
 
         base.CollapseDock(dock);
-        EnforceMainHostNonEmpty(CurrentRootDock);
+        EnforceMainHostNonEmpty(_mainRootDock);
     }
 
     public override void OnActiveDockableChanged(IDockable? dockable)
@@ -342,7 +351,7 @@ internal sealed class WorkspaceDockFactory : Factory
     public override void OnWindowClosed(IDockWindow? window)
     {
         base.OnWindowClosed(window);
-        if (LastActivatedDockable is not null && !IsDockableInRoot(CurrentRootDock, LastActivatedDockable))
+        if (LastActivatedDockable is not null && !IsDockableInRoot(_mainRootDock, LastActivatedDockable))
             LastActivatedDockable = null;
         NotifyStateChanged();
     }
@@ -363,7 +372,7 @@ internal sealed class WorkspaceDockFactory : Factory
         if (SuppressSync)
             return;
 
-        EnforceMainHostNonEmpty(CurrentRootDock);
+        EnforceMainHostNonEmpty(_mainRootDock);
         _onLayoutStateChanged();
     }
 

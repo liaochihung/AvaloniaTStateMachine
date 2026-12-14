@@ -350,20 +350,26 @@ internal sealed class RoutedStepConnection : StepConnection
         var targetId = transition.TargetPort.NodeId;
 
         var allRects = new List<Rect>(nodes.Count);
+        var rawNodeRects = new List<Rect>(nodes.Count);
         var intermediateObstacles = new List<Rect>(nodes.Count);
+        var tightIntermediateObstacles = new List<Rect>(nodes.Count);
         Rect? sourceRect = null;
         Rect? targetRect = null;
 
         foreach (var node in nodes)
         {
             var r = new Rect(node.Location, new Size(node.NodeWidth, node.NodeHeight));
+            rawNodeRects.Add(r);
             allRects.Add(r.Inflate(ObstaclePadding));
             if (string.Equals(node.Id, sourceId, StringComparison.Ordinal))
                 sourceRect = r;
             else if (string.Equals(node.Id, targetId, StringComparison.Ordinal))
                 targetRect = r;
             else
+            {
                 intermediateObstacles.Add(r.Inflate(ObstaclePadding));
+                tightIntermediateObstacles.Add(r.Inflate(4.0));
+            }
         }
 
         // When custom 8-point anchors are specified on either end, route with strict 90-degree
@@ -378,7 +384,7 @@ internal sealed class RoutedStepConnection : StepConnection
         }
 
         // Downward flow
-        if (target.Y > source.Y + 14)
+        if (target.Y > source.Y + 4)
         {
             if (Math.Abs(target.X - source.X) < 4
                 && !SegmentHitsAny(source, target, intermediateObstacles))
@@ -390,9 +396,13 @@ internal sealed class RoutedStepConnection : StepConnection
             if (!PathHitsAny([source, p1, p2, target], intermediateObstacles))
                 return [source, p1, p2, target];
 
+            if (target.Y - source.Y <= ObstaclePadding * 2 + 2
+                && !PathHitsAny([source, p1, p2, target], tightIntermediateObstacles))
+                return [source, p1, p2, target];
+
             var exitY = source.Y + 20;
             var entryY = target.Y - 22;
-            if (TryFindGutterX(source, target, exitY, entryY, sourceRect, targetRect, allRects, intermediateObstacles, preferOuter: false, out var gutterX))
+            if (TryFindGutterX(source, target, exitY, entryY, sourceRect, targetRect, allRects, intermediateObstacles, rawNodeRects, preferOuter: false, out var gutterX))
             {
                 return
                 [
@@ -412,7 +422,7 @@ internal sealed class RoutedStepConnection : StepConnection
         var loopExitY = source.Y + 22;
         var loopEntryY = target.Y - 24;
         var preferOuter = Math.Abs(target.X - source.X) < 120;
-        if (TryFindGutterX(source, target, loopEntryY, loopExitY, sourceRect, targetRect, allRects, allRects, preferOuter, out var loopGutterX))
+        if (TryFindGutterX(source, target, loopExitY, loopEntryY, sourceRect, targetRect, allRects, allRects, rawNodeRects, preferOuter, out var loopGutterX))
         {
             return
             [
@@ -651,17 +661,18 @@ internal sealed class RoutedStepConnection : StepConnection
     private static bool TryFindGutterX(
         Point source,
         Point target,
-        double minY,
-        double maxY,
+        double exitY,
+        double entryY,
         Rect? sourceRect,
         Rect? targetRect,
         List<Rect> allRects,
         List<Rect> obstacles,
+        List<Rect> rawNodeRects,
         bool preferOuter,
         out double gutterX)
     {
-        var yTop = Math.Min(minY, maxY);
-        var yBot = Math.Max(minY, maxY);
+        var yTop = Math.Min(exitY, entryY);
+        var yBot = Math.Max(exitY, entryY);
 
         var candidates = new List<double>();
         if (sourceRect is { } sr && targetRect is { } tr)
@@ -671,6 +682,16 @@ internal sealed class RoutedStepConnection : StepConnection
                 candidates.Add((sr.Right + tr.Left) / 2);
                 candidates.Add((tr.Right + sr.Left) / 2);
                 candidates.Add((source.X + target.X) / 2);
+                if (sr.Right < tr.Left)
+                {
+                    candidates.Add(sr.Right + GutterOffset);
+                    candidates.Add(tr.Left - GutterOffset);
+                }
+                else if (tr.Right < sr.Left)
+                {
+                    candidates.Add(tr.Right + GutterOffset);
+                    candidates.Add(sr.Left - GutterOffset);
+                }
             }
 
             candidates.Add(Math.Min(sr.Left, tr.Left) - GutterOffset);
@@ -685,13 +706,27 @@ internal sealed class RoutedStepConnection : StepConnection
             candidates.Add(maxRight + 16);
         }
 
+        double? verticalOnlyMatch = null;
         foreach (var x in candidates)
         {
-            if (!SegmentHitsAny(new Point(x, yTop), new Point(x, yBot), obstacles))
+            if (SegmentHitsAny(new Point(x, yTop), new Point(x, yBot), obstacles))
+                continue;
+
+            var exitClear = !SegmentHitsAny(new Point(source.X, exitY), new Point(x, exitY), rawNodeRects);
+            var entryClear = !SegmentHitsAny(new Point(x, entryY), new Point(target.X, entryY), rawNodeRects);
+            if (exitClear && entryClear)
             {
                 gutterX = x;
                 return true;
             }
+
+            verticalOnlyMatch ??= x;
+        }
+
+        if (verticalOnlyMatch is { } fallbackMatch)
+        {
+            gutterX = fallbackMatch;
+            return true;
         }
 
         gutterX = candidates.Count > 0 ? candidates[0] : source.X - 100;
