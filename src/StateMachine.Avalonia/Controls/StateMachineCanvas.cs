@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
@@ -44,9 +45,12 @@ public partial class StateMachineCanvas : UserControl
         set => SetValue(AutoFitOnLoadProperty, value);
     }
 
+    private const uint DefaultGridCellSize = 20u;
+
     private bool _pendingAutoFit;
     private bool _autoFitScheduled;
     private bool _isHandPanning;
+    private bool _isZoomEditing;
     private Point _handPanStartScreen;
     private Point _handPanStartViewport;
     private IPointer? _handPanPointer;
@@ -216,8 +220,11 @@ public partial class StateMachineCanvas : UserControl
 
     private void UpdateZoomText()
     {
+        var text = $"{Math.Round(Editor.ViewportZoom * 100)}%";
         if (ZoomPercentText is not null)
-            ZoomPercentText.Text = $"{Math.Round(Editor.ViewportZoom * 100)}%";
+            ZoomPercentText.Text = text;
+        if (ZoomInputBox is not null && !_isZoomEditing)
+            ZoomInputBox.Text = text.TrimEnd('%');
     }
 
     private void SyncHandModeUi()
@@ -254,16 +261,88 @@ public partial class StateMachineCanvas : UserControl
         UpdateZoomText();
     }
 
-    private void OnResetZoomClick(object? sender, RoutedEventArgs e)
-    {
-        Editor.ViewportZoom = 1.0;
-        UpdateZoomText();
-    }
-
     private void OnFitToScreenClick(object? sender, RoutedEventArgs e)
     {
         Editor.FitToScreen();
         UpdateZoomText();
+    }
+
+    private void OnToggleMinimapClick(object? sender, RoutedEventArgs e)
+    {
+        if (MinimapPanel is not null && MinimapToggleButton is not null)
+            MinimapPanel.IsVisible = MinimapToggleButton.IsChecked == true;
+    }
+
+    private void OnToggleGridShowClick(object? sender, RoutedEventArgs e)
+    {
+        if (GridBackground is not null && GridShowToggleButton is not null)
+            GridBackground.IsVisible = GridShowToggleButton.IsChecked == true;
+    }
+
+    private void OnToggleGridSnapClick(object? sender, RoutedEventArgs e)
+    {
+        if (GridSnapToggleButton is not null)
+            Editor.GridCellSize = GridSnapToggleButton.IsChecked == true ? DefaultGridCellSize : 1u;
+    }
+
+    private void OnZoomDisplayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_isZoomEditing) return;
+        EnterZoomEditMode();
+        e.Handled = true;
+    }
+
+    private void EnterZoomEditMode()
+    {
+        _isZoomEditing = true;
+        ZoomPercentText.IsVisible = false;
+        ZoomInputBox.Text = $"{Math.Round(Editor.ViewportZoom * 100)}";
+        ZoomInputBox.IsVisible = true;
+        ZoomInputBox.Focus();
+        ZoomInputBox.SelectAll();
+    }
+
+    private void ExitZoomEditMode(bool apply)
+    {
+        if (!_isZoomEditing) return;
+        _isZoomEditing = false;
+
+        if (apply && !string.IsNullOrWhiteSpace(ZoomInputBox.Text))
+        {
+            var input = ZoomInputBox.Text.Trim().TrimEnd('%');
+            if (double.TryParse(input, NumberStyles.Float, CultureInfo.InvariantCulture, out var pct)
+                && double.IsFinite(pct)
+                && pct > 0)
+            {
+                var minZoom = Editor.MinViewportZoom > 0 ? Editor.MinViewportZoom : 0.01;
+                var maxZoom = Editor.MaxViewportZoom > 0 ? Editor.MaxViewportZoom : 10.0;
+                Editor.ViewportZoom = Math.Clamp(pct / 100.0, minZoom, maxZoom);
+            }
+        }
+
+        ZoomInputBox.IsVisible = false;
+        ZoomPercentText.IsVisible = true;
+        UpdateZoomText();
+    }
+
+    private void OnZoomInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            ExitZoomEditMode(apply: true);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            ExitZoomEditMode(apply: false);
+            e.Handled = true;
+        }
+    }
+
+    private void OnZoomInputLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (_isZoomEditing)
+            ExitZoomEditMode(apply: true);
     }
 
     private void OnConnectionCompleted(object? parameter)
@@ -305,20 +384,20 @@ public partial class StateMachineCanvas : UserControl
 
     private void OnCanvasKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Source is not TextBox)
+        if (e.Source is TextBox)
+            return;
+
+        if (e.Key == Key.H && e.KeyModifiers == KeyModifiers.None)
         {
-            if (e.Key == Key.H && e.KeyModifiers == KeyModifiers.None)
-            {
-                IsHandMode = true;
-                e.Handled = true;
-                return;
-            }
-            if ((e.Key is Key.V or Key.Escape) && e.KeyModifiers == KeyModifiers.None && IsHandMode)
-            {
-                IsHandMode = false;
-                e.Handled = true;
-                return;
-            }
+            IsHandMode = true;
+            e.Handled = true;
+            return;
+        }
+        if ((e.Key is Key.V or Key.Escape) && e.KeyModifiers == KeyModifiers.None && IsHandMode)
+        {
+            IsHandMode = false;
+            e.Handled = true;
+            return;
         }
 
         if (GraphDocument is not { } document || document.EditorMode != EditorMode.Design)

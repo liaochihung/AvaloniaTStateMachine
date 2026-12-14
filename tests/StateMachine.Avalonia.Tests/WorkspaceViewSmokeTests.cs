@@ -493,8 +493,21 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
                 .Single(b => AutomationProperties.GetName(b) == "選取模式");
             var zoomInButton = descendants.OfType<Button>()
                 .Single(b => AutomationProperties.GetName(b) == "放大畫布");
-            var resetZoomButton = descendants.OfType<Button>()
-                .Single(b => AutomationProperties.GetName(b) == "重設縮放比例");
+            var minimapToggle = descendants.OfType<global::Avalonia.Controls.Primitives.ToggleButton>()
+                .Single(b => AutomationProperties.GetName(b) == "minimap 切換");
+            var gridShowToggle = descendants.OfType<global::Avalonia.Controls.Primitives.ToggleButton>()
+                .Single(b => AutomationProperties.GetName(b) == "網格顯示");
+            var gridSnapToggle = descendants.OfType<global::Avalonia.Controls.Primitives.ToggleButton>()
+                .Single(b => AutomationProperties.GetName(b) == "網格對齊");
+            var editor = descendants.OfType<NodifyEditor>().Single();
+            var minimapPanel = descendants.OfType<Border>().Single(b => b.Name == "MinimapPanel");
+            var gridBackground = descendants.OfType<Border>().Single(b => b.Name == "GridBackground");
+            var zoomDisplayGrid = descendants.OfType<Grid>().Single(g => g.Name == "ZoomDisplayGrid");
+            var zoomPercentText = descendants.OfType<TextBlock>().Single(tb => tb.Name == "ZoomPercentText");
+            var zoomInputBox = descendants.OfType<TextBox>().Single(tbx => tbx.Name == "ZoomInputBox");
+
+            Assert.IsType<global::Avalonia.Media.DrawingBrush>(gridBackground.Background);
+            Assert.NotNull(zoomDisplayGrid.Background);
 
             Assert.False(canvas.IsHandMode);
             handButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -505,7 +518,96 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             Assert.False(canvas.IsHandMode);
 
             zoomInButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            resetZoomButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Assert.True(minimapPanel.IsVisible);
+            minimapToggle.IsChecked = false;
+            minimapToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(minimapPanel.IsVisible);
+
+            Assert.True(gridBackground.IsVisible);
+            gridShowToggle.IsChecked = false;
+            gridShowToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(gridBackground.IsVisible);
+
+            Assert.Equal(20u, editor.GridCellSize);
+            gridSnapToggle.IsChecked = false;
+            gridSnapToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1u, editor.GridCellSize);
+            gridSnapToggle.IsChecked = true;
+            gridSnapToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(20u, editor.GridCellSize);
+
+            void ClickZoomDisplay()
+            {
+                var pointer = new Pointer(1, PointerType.Mouse, isPrimary: true);
+                var props = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed);
+                zoomDisplayGrid.RaiseEvent(new PointerPressedEventArgs(
+                    zoomDisplayGrid, pointer, zoomDisplayGrid, new Point(10, 10), 0, props, KeyModifiers.None)
+                {
+                    RoutedEvent = InputElement.PointerPressedEvent,
+                });
+            }
+
+            ClickZoomDisplay();
+            Assert.True(zoomInputBox.IsVisible);
+            Assert.False(zoomPercentText.IsVisible);
+
+            zoomInputBox.Text = "150";
+            zoomInputBox.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Enter,
+                Source = zoomInputBox,
+            });
+            Assert.False(zoomInputBox.IsVisible);
+            Assert.True(zoomPercentText.IsVisible);
+            Assert.Equal(1.5, editor.ViewportZoom, precision: 3);
+            Assert.Equal("150%", zoomPercentText.Text);
+
+            ClickZoomDisplay();
+            zoomInputBox.Text = "200";
+            zoomInputBox.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Escape,
+                Source = zoomInputBox,
+            });
+            Assert.False(zoomInputBox.IsVisible);
+            Assert.Equal(1.5, editor.ViewportZoom, precision: 3);
+
+            ClickZoomDisplay();
+            zoomInputBox.Text = "Infinity";
+            zoomInputBox.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Enter,
+                Source = zoomInputBox,
+            });
+            Assert.Equal(1.5, editor.ViewportZoom, precision: 3);
+
+            ClickZoomDisplay();
+            zoomInputBox.Text = "80%";
+            zoomInputBox.RaiseEvent(new RoutedEventArgs(InputElement.LostFocusEvent, zoomInputBox));
+            Assert.False(zoomInputBox.IsVisible);
+            Assert.Equal(0.8, editor.ViewportZoom, precision: 3);
+
+            var selectedNode = document.Nodes.First(n => n.Kind == NodeKind.Step);
+            document.SelectedNode = selectedNode;
+            var originalX = selectedNode.X;
+            var nodeCount = document.Nodes.Count;
+
+            ClickZoomDisplay();
+            foreach (var key in new[] { Key.Back, Key.Delete, Key.Right })
+            {
+                zoomInputBox.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = key,
+                    Source = zoomInputBox,
+                });
+            }
+            Assert.Equal(nodeCount, document.Nodes.Count);
+            Assert.Equal(originalX, selectedNode.X);
 
             window.Close();
         }, CancellationToken.None);
@@ -644,6 +746,51 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             var editor = canvas.GetVisualDescendants().OfType<NodifyEditor>().Single();
             Assert.Equal(1.0, editor.ViewportZoom, precision: 3);
             window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineCanvas_HudButtons_ShowToolTipsOnHover()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            var document = CreateDocument();
+            var canvas = new StateMachineCanvas { GraphDocument = document };
+            var window = new Window { Width = 900, Height = 560, Content = canvas };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var descendants = canvas.GetVisualDescendants().ToList();
+            var zoomInButton = descendants.OfType<Button>()
+                .Single(b => AutomationProperties.GetName(b) == "放大畫布");
+            var gridShowToggle = descendants.OfType<global::Avalonia.Controls.Primitives.ToggleButton>()
+                .Single(b => AutomationProperties.GetName(b) == "網格顯示");
+
+            Assert.Equal(PlacementMode.Top, ToolTip.GetPlacement(zoomInButton));
+            Assert.Equal(PlacementMode.Top, ToolTip.GetPlacement(gridShowToggle));
+
+            ToolTip.SetShowDelay(zoomInButton, 10);
+            ToolTip.SetShowDelay(gridShowToggle, 10);
+
+            var zoomCenter = zoomInButton.TranslatePoint(new Point(zoomInButton.Bounds.Width / 2, zoomInButton.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(zoomCenter);
+            await Task.Delay(80);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(ToolTip.GetIsOpen(zoomInButton));
+            Assert.True(zoomInButton.IsPointerOver);
+
+            var gridCenter = gridShowToggle.TranslatePoint(new Point(gridShowToggle.Bounds.Width / 2, gridShowToggle.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(gridCenter);
+            await Task.Delay(80);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(ToolTip.GetIsOpen(gridShowToggle));
+            Assert.True(gridShowToggle.IsPointerOver);
+
+            window.Close();
+            return 0;
         }, CancellationToken.None);
     }
 }

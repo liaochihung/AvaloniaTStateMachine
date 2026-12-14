@@ -13,6 +13,7 @@
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="SmSurfaceCanvas" Color="#020617" />
+          <SolidColorBrush x:Key="SmCanvasGridLine" Color="#1F94A3B8" />
           <SolidColorBrush x:Key="SmSurfaceToolbar" Color="#0F172A" />
           <SolidColorBrush x:Key="SmSurfacePanel" Color="#0B1220" />
           <SolidColorBrush x:Key="SmSurfaceElevated" Color="#1E293B" />
@@ -46,6 +47,7 @@
 
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="SmSurfaceCanvas" Color="#F8FAFC" />
+          <SolidColorBrush x:Key="SmCanvasGridLine" Color="#2664748B" />
           <SolidColorBrush x:Key="SmSurfaceToolbar" Color="#F1F5F9" />
           <SolidColorBrush x:Key="SmSurfacePanel" Color="#FFFFFF" />
           <SolidColorBrush x:Key="SmSurfaceElevated" Color="#E2E8F0" />
@@ -91,18 +93,22 @@
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
           <ControlTemplate>
-            <Grid>
+            <Grid Background="Transparent">
               <Border Name="PART_OuterDark"
+                      IsHitTestVisible="False"
                       BorderBrush="{DynamicResource SmClassicBevelDark}"
                       BorderThickness="0,0,1,1" />
               <Border Name="PART_OuterLight"
+                      IsHitTestVisible="False"
                       BorderBrush="{DynamicResource SmClassicBevelLight}"
                       BorderThickness="1,1,0,0" />
               <Grid Name="PART_InnerBevelGrid" Margin="1">
                 <Border Name="PART_InnerDark"
+                        IsHitTestVisible="False"
                         BorderBrush="{DynamicResource SmClassicBevelInnerDark}"
                         BorderThickness="0,0,1,1" />
                 <Border Name="PART_InnerLight"
+                        IsHitTestVisible="False"
                         BorderBrush="{DynamicResource SmClassicBevelInnerLight}"
                         BorderThickness="1,1,0,0" />
                 <ContentPresenter Name="PART_ContentPresenter"
@@ -178,6 +184,10 @@
   <StyleInclude Source="avares://Nodify.Avalonia/Themes/Controls.xaml" />
 
   <!-- ============================ Control styles ============================ -->
+
+  <Style Selector="ToolTip">
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
 
   <Style Selector="Button.toolbar">
     <Setter Property="Padding" Value="8,4" />
