@@ -23,6 +23,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private int _shutdownStarted;
     private readonly TimeProvider _timeProvider;
+    private SupervisoryCapabilities _capabilities;
 
     public StateMachineWorkspaceViewModel Workspace { get; }
     public PizzaShopSimulation Simulation { get; }
@@ -141,6 +142,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 TimeProvider = timeProvider,
                 FaultPolicy = FaultPolicy.AbortOtherStations,
             });
+        _capabilities = SupervisoryHost.CurrentSnapshot.Capabilities;
         Workspace = BuildWorkspace();
 
         // 不變量：非流程監控頁暫停輪詢（預設 FlowMonitor 頁於建構後即啟動輪詢）。
@@ -167,32 +169,65 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     // ------------------------------------------------------------
-    // Supervisory 整機生命週期指令（全走 SupervisoryHost 授權）
+    // Supervisory 整機生命週期指令（全走 SupervisoryHost 授權，CanExecute 與 Snapshot.Capabilities 同源）
     // ------------------------------------------------------------
 
-    [RelayCommand]
+    public bool CanStart => _capabilities.Start.IsAllowed;
+    public bool CanPause => _capabilities.Pause.IsAllowed;
+    public bool CanResume => _capabilities.Resume.IsAllowed;
+    public bool CanStepOnce => _capabilities.StepOnce.IsAllowed;
+    public bool CanStop => _capabilities.Stop.IsAllowed;
+    public bool CanReset => _capabilities.Reset.IsAllowed;
+    public bool CanTriggerEmergencyStop => _capabilities.EmergencyStop.IsAllowed;
+    public bool CanSetMode(SystemMode mode) => _capabilities.SetMode.IsAllowed && mode != SystemMode;
+    public bool CanMakeCall => IsSystemRunning || _capabilities.Start.IsAllowed;
+    public bool CanInjectKitchenFault => IsSystemRunning;
+
+    public string? StartBlockedReason => _capabilities.Start.Reason;
+    public string? PauseBlockedReason => _capabilities.Pause.Reason;
+    public string? ResumeBlockedReason => _capabilities.Resume.Reason;
+    public string? StepOnceBlockedReason => _capabilities.StepOnce.Reason;
+    public string? StopBlockedReason => _capabilities.Stop.Reason;
+    public string? ResetBlockedReason => _capabilities.Reset.Reason;
+    public string? EmergencyStopBlockedReason => _capabilities.EmergencyStop.Reason;
+    public string? AutoModeBlockedReason => GetModeBlockedReason(SystemMode.Auto);
+    public string? ManualModeBlockedReason => GetModeBlockedReason(SystemMode.Manual);
+    public string? MaintenanceModeBlockedReason => GetModeBlockedReason(SystemMode.Maintenance);
+    public string? MakeCallBlockedReason => CanMakeCall ? null : _capabilities.Start.Reason;
+    public string? InjectKitchenFaultBlockedReason => CanInjectKitchenFault
+        ? null
+        : $"Kitchen fault injection is only allowed while Running (current state: {SystemState}).";
+
+    private string? GetModeBlockedReason(SystemMode target) =>
+        !_capabilities.SetMode.IsAllowed
+            ? _capabilities.SetMode.Reason
+            : SystemMode == target
+                ? $"Already in {target} mode."
+                : null;
+
+    [RelayCommand(CanExecute = nameof(CanStart))]
     private Task StartAsync() => RunSupervisoryCommandAsync(static host => host.StartAsync());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanPause))]
     private Task PauseAsync() => RunSupervisoryCommandAsync(static host => host.PauseAsync());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanResume))]
     private Task ResumeAsync() => RunSupervisoryCommandAsync(static host => host.ResumeAsync());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStepOnce))]
     private Task StepOnceAsync() => RunSupervisoryCommandAsync(static host => host.StepOnceAsync());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanStop))]
     private Task StopAsync() => RunSupervisoryCommandAsync(static host => host.StopAsync());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanReset))]
     private Task ResetAsync() => RunSupervisoryCommandAsync(static host => host.ResetAsync());
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanTriggerEmergencyStop))]
     private Task TriggerEmergencyStopAsync() =>
         RunSupervisoryCommandAsync(static host => host.TriggerEmergencyStopAsync("Operator E-STOP"));
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSetMode))]
     private Task SetModeAsync(SystemMode mode) =>
         RunSupervisoryCommandAsync(host => host.SetModeAsync(mode));
 
@@ -203,7 +238,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// 示範用故障注入：僅於整機 Running 時將 InjectKitchenFault 命令入隊
     /// （下個 Scan 週期由 KitchenStation 消費並升起 OVEN_OVERHEAT）；其餘狀態拒絕入隊並寫入回饋。
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanInjectKitchenFault))]
     private void InjectKitchenFault()
     {
         var hostState = SupervisoryHost.CurrentSnapshot.State;
@@ -215,6 +250,7 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         LastCommandFeedback = $"Kitchen fault injection is only allowed while Running (current state: {hostState}).";
+        RefreshTelemetry();
     }
 
     // ------------------------------------------------------------
@@ -277,15 +313,10 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private void ApplyCommandResult(CommandResult result)
     {
-        if (result.IsAccepted)
-        {
-            LastCommandFeedback = null;
-            RefreshTelemetry();
-        }
-        else
-        {
-            LastCommandFeedback = result.Message ?? result.RejectionCode ?? "Command was rejected.";
-        }
+        LastCommandFeedback = result.IsAccepted
+            ? null
+            : result.Message ?? result.RejectionCode ?? "Command was rejected.";
+        RefreshTelemetry();
     }
 
     /// <summary>
@@ -293,7 +324,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// Standby 時先經 SupervisoryHost 核准啟動（被拒則寫入回饋且不入隊），
     /// 僅於 Running 時將 MakeCall 命令入隊；不直接呼叫 Coordinator.StartAll()。
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanMakeCall))]
     private async Task MakeCallAsync()
     {
         try
@@ -305,6 +336,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 if (!start.IsAccepted)
                 {
                     LastCommandFeedback = start.Message ?? start.RejectionCode ?? "Start was rejected.";
+                    RefreshTelemetry();
                     return;
                 }
 
@@ -316,8 +348,9 @@ public sealed partial class MainViewModel : ViewModelBase
             {
                 Simulation.EnqueueCall();
                 LastCommandFeedback = null;
-                RefreshTelemetry();
             }
+
+            RefreshTelemetry();
         }
         catch (Exception ex)
         {
@@ -342,10 +375,22 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void RefreshTelemetry()
     {
+        var previousState = SystemState;
+        var previousMode = SystemMode;
+        var previousCapabilities = _capabilities;
+
         var supervisory = SupervisoryHost.CurrentSnapshot;
         SystemState = supervisory.State;
         SystemMode = supervisory.Mode;
+        _capabilities = supervisory.Capabilities;
         SyncAlarmProjections(supervisory);
+
+        if (!Equals(previousCapabilities, _capabilities) ||
+            previousState != SystemState ||
+            previousMode != SystemMode)
+        {
+            NotifyCommandAvailabilityChanged();
+        }
 
         var telemetry = Simulation.CurrentTelemetry;
         OrdersSaved = telemetry.OrdersSaved;
@@ -372,6 +417,34 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private static string FormatStationText(string label, MachineRunState state, string? nodeId) =>
         nodeId is null ? $"{label}: {state}" : $"{label}: {state} @ {nodeId}";
+
+    private void NotifyCommandAvailabilityChanged()
+    {
+        OnPropertyChanged(nameof(CanReset));
+        OnPropertyChanged(nameof(StartBlockedReason));
+        OnPropertyChanged(nameof(PauseBlockedReason));
+        OnPropertyChanged(nameof(ResumeBlockedReason));
+        OnPropertyChanged(nameof(StepOnceBlockedReason));
+        OnPropertyChanged(nameof(StopBlockedReason));
+        OnPropertyChanged(nameof(ResetBlockedReason));
+        OnPropertyChanged(nameof(EmergencyStopBlockedReason));
+        OnPropertyChanged(nameof(AutoModeBlockedReason));
+        OnPropertyChanged(nameof(ManualModeBlockedReason));
+        OnPropertyChanged(nameof(MaintenanceModeBlockedReason));
+        OnPropertyChanged(nameof(MakeCallBlockedReason));
+        OnPropertyChanged(nameof(InjectKitchenFaultBlockedReason));
+
+        StartCommand.NotifyCanExecuteChanged();
+        PauseCommand.NotifyCanExecuteChanged();
+        ResumeCommand.NotifyCanExecuteChanged();
+        StepOnceCommand.NotifyCanExecuteChanged();
+        StopCommand.NotifyCanExecuteChanged();
+        ResetCommand.NotifyCanExecuteChanged();
+        TriggerEmergencyStopCommand.NotifyCanExecuteChanged();
+        SetModeCommand.NotifyCanExecuteChanged();
+        MakeCallCommand.NotifyCanExecuteChanged();
+        InjectKitchenFaultCommand.NotifyCanExecuteChanged();
+    }
 
     private IReadOnlyList<AlarmRecord>? _activeAlarmsSource;
     private IReadOnlyList<AlarmRecord>? _alarmHistorySource;

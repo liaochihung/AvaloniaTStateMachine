@@ -6,7 +6,7 @@
   - 擴充 `SupervisoryStateMachine.EvaluateStepOnce(...)` 允許 `Standby` + `Manual/Maintenance`（含阻擋警報與站數檢查），並實作 `EvaluateCapabilities(...)` 供 `SupervisoryHost` 與 `SystemControlActor` 填入快照；更新 `HandleStepOnceAsync` 在 `Standby` 呼叫 `StartAllPaused()` 進入 `Paused`。
   - 於 `tests/StateMachine.Supervisory.Tests/SystemControlLifecycleTests.cs` 補齊行為測試：驗證各狀態／模式／阻擋警報下的 `Snapshot.Capabilities`，以及從 `Standby` + `Manual` 直接 `StepOnceAsync()` 進入 `Paused` 再逐步推進的完整流程。
 
-- [ ] **切片 2：`MainViewModel` 串接 `Capabilities` 至所有控制指令 `CanExecute` 與停用原因**
+- [x] **切片 2：`MainViewModel` 串接 `Capabilities` 至所有控制指令 `CanExecute` 與停用原因**
   - 為 `Start`、`Pause`、`Resume`、`StepOnce`、`Stop`、`Reset`、`TriggerEmergencyStop`、`SetMode`、`MakeCall`、`InjectKitchenFault` 加上 `CanExecute` 並暴露停用原因屬性。
   - 於 `RefreshTelemetry()` 更新快照投影時通知所有受控指令重新評估 `CanExecute`（`NotifyCanExecuteChanged()`）。
   - 更新並擴充 `tests/StateMachine.Avalonia.Tests/HmiSupervisoryTests.cs`：驗證各狀態／模式／阻擋警報下各指令的 `CanExecute(...)`、從 `Standby` + `Manual` 直接按 `StepOnceCommand` 進入 `Paused`、以及直接透過 `SupervisoryHost` 驗證後端權威拒絕與競態回饋。
