@@ -4,7 +4,9 @@
         xmlns:connections="clr-namespace:Nodify.Avalonia.Connections;assembly=Nodify.Avalonia"
         xmlns:controls="clr-namespace:StateMachine.Avalonia.Controls"
         xmlns:dock="clr-namespace:Dock.Avalonia.Themes.Fluent;assembly=Dock.Avalonia.Themes.Fluent"
-        xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels">
+        xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels"
+        xmlns:iconPacks="https://github.com/MahApps/IconPacks.Avalonia"
+        xmlns:conv="clr-namespace:StateMachine.Avalonia.Converters">
 
   <Styles.Resources>
     <ResourceDictionary>
@@ -169,6 +171,29 @@
         <Style Selector="^.treeRow:pressed /template/ ContentPresenter#PART_ContentPresenter, ^.diagRow:pressed /template/ ContentPresenter#PART_ContentPresenter">
           <Setter Property="RenderTransform" Value="none" />
         </Style>
+      </ControlTheme>
+
+      <!-- Avalonia 12 ControlTheme for IconPacks.Avalonia.Lucide (avoids Avalonia 11-compiled Lucide.axaml). -->
+      <ControlTheme x:Key="{x:Type iconPacks:PackIconLucide}" TargetType="iconPacks:PackIconLucide">
+        <Setter Property="Width" Value="16" />
+        <Setter Property="Height" Value="16" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Padding="{TemplateBinding Padding}">
+              <Path Stretch="Uniform"
+                    Fill="{TemplateBinding Foreground}"
+                    Data="{TemplateBinding Data, Converter={x:Static conv:StringToGeometryConverter.Instance}}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
       </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>

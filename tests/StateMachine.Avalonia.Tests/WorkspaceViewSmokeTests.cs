@@ -1246,7 +1246,7 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             Assert.NotNull(row);
             var contextMenu = Assert.IsType<ContextMenu>(row.ContextMenu);
             var renameMenuItem = contextMenu.Items.OfType<MenuItem>().Single();
-            Assert.Equal("重新命名", renameMenuItem.Header);
+            Assert.Equal("Rename", renameMenuItem.Header);
             Assert.Equal(new KeyGesture(Key.F2), renameMenuItem.InputGesture);
 
             // Monitor 模式下不可開啟右鍵改名選單，點擊也不會進入編輯

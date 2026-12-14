@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Data.Converters;
@@ -55,4 +56,21 @@ public sealed class DiagnosticSeverityToBadgeConverter : IValueConverter
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         AvaloniaProperty.UnsetValue;
+}
+
+public sealed class StringToGeometryConverter : IValueConverter
+{
+    public static StringToGeometryConverter Instance { get; } = new();
+    private static readonly ConcurrentDictionary<string, Geometry> Cache = new(StringComparer.Ordinal);
+
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is not string path || string.IsNullOrWhiteSpace(path))
+            return null;
+
+        return Cache.GetOrAdd(path, static p => Geometry.Parse(p));
+    }
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
 }

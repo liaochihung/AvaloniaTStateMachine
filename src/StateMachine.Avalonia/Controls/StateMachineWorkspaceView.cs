@@ -28,6 +28,7 @@ public partial class StateMachineWorkspaceView : UserControl
     public event EventHandler<OpenCodeRequestedEventArgs>? OpenCodeRequested;
 
     internal Func<GraphDocumentViewModel, Task<bool>>? ConfirmDeleteDocumentAsync { get; set; }
+    internal Func<GraphDocumentViewModel, Task<UnsavedChangesChoice>>? ConfirmUnsavedChangesAsync { get; set; }
 
     public StateMachineWorkspaceView()
     {
@@ -56,6 +57,8 @@ public partial class StateMachineWorkspaceView : UserControl
         {
             _attachedWorkspace.PropertyChanged -= OnWorkspacePropertyChanged;
             _attachedWorkspace.OpenCodeRequested -= OnWorkspaceOpenCodeRequested;
+            _attachedWorkspace.ConfirmCloseDirtyDocumentAsync = null;
+            _attachedWorkspace.SaveDocumentAsyncHandler = null;
         }
 
         _attachedWorkspace = next;
@@ -64,6 +67,10 @@ public partial class StateMachineWorkspaceView : UserControl
         {
             next.PropertyChanged += OnWorkspacePropertyChanged;
             next.OpenCodeRequested += OnWorkspaceOpenCodeRequested;
+            next.ConfirmCloseDirtyDocumentAsync = doc => ConfirmUnsavedChangesAsync is not null
+                ? ConfirmUnsavedChangesAsync(doc)
+                : ShowUnsavedChangesDialogAsync(doc);
+            next.SaveDocumentAsyncHandler = doc => SaveDocumentAsync(doc, saveAs: false);
             DockHost.Factory = next.DockFactory;
             DockHost.Layout = next.DockLayout;
         }
@@ -438,20 +445,107 @@ public partial class StateMachineWorkspaceView : UserControl
         document.SelectedNodeBorderColor = hex;
     }
 
+    public async Task<bool> ConfirmCloseAllDirtyDocumentsAsync()
+    {
+        if (Workspace is not { } workspace)
+            return true;
+
+        foreach (var doc in workspace.Documents.Where(d => d.IsDirty).ToList())
+        {
+            var choice = ConfirmUnsavedChangesAsync is not null
+                ? await ConfirmUnsavedChangesAsync(doc)
+                : await ShowUnsavedChangesDialogAsync(doc);
+
+            if (choice == UnsavedChangesChoice.Cancel)
+                return false;
+
+            if (choice == UnsavedChangesChoice.Save && !await SaveDocumentAsync(doc, saveAs: false))
+                return false;
+        }
+
+        return true;
+    }
+
+    private async Task<UnsavedChangesChoice> ShowUnsavedChangesDialogAsync(GraphDocumentViewModel document)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+            return UnsavedChangesChoice.Discard;
+
+        var dialog = new Window
+        {
+            Title = "未儲存的變更",
+            CanResize = false,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            MinWidth = 360,
+        };
+
+        var cancelButton = new Button
+        {
+            Content = "取消",
+            IsCancel = true,
+            MinWidth = 76,
+        };
+        cancelButton.Click += (_, _) => dialog.Close(UnsavedChangesChoice.Cancel);
+
+        var discardButton = new Button
+        {
+            Content = "不儲存",
+            MinWidth = 76,
+        };
+        discardButton.Click += (_, _) => dialog.Close(UnsavedChangesChoice.Discard);
+
+        var saveButton = new Button
+        {
+            Content = "儲存",
+            MinWidth = 76,
+        };
+        AutomationProperties.SetName(saveButton, "儲存未儲存變更");
+        saveButton.Click += (_, _) => dialog.Close(UnsavedChangesChoice.Save);
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 16,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = $"流程圖「{document.Name}」有未儲存的變更，是否要儲存？",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { cancelButton, discardButton, saveButton },
+                },
+            },
+        };
+
+        return await dialog.ShowDialog<UnsavedChangesChoice>(owner);
+    }
+
     private async Task SaveActiveDocumentAsync(bool saveAs)
     {
-        if (Workspace is not { } workspace || workspace.ActiveDocument is not { } document)
+        if (Workspace?.ActiveDocument is not { } document)
             return;
 
+        await SaveDocumentAsync(document, saveAs);
+    }
+
+    public async Task<bool> SaveDocumentAsync(GraphDocumentViewModel document, bool saveAs)
+    {
+        if (Workspace is not { } workspace)
+            return false;
+
         if (!saveAs && !string.IsNullOrWhiteSpace(document.SourceFilePath))
-        {
-            TrySaveDocumentToFile(document, document.SourceFilePath);
-            return;
-        }
+            return TrySaveDocumentToFile(document, document.SourceFilePath);
 
         var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (provider is null)
-            return;
+            return false;
 
         IStorageFile? file;
         try
@@ -469,27 +563,29 @@ public partial class StateMachineWorkspaceView : UserControl
         catch (Exception ex)
         {
             workspace.DocumentOperationError = $"無法開啟存檔對話框：{ex.Message}";
-            return;
+            return false;
         }
 
         if (file is null)
-            return;
+            return false;
 
-        TrySaveDocumentToFile(document, file.Path.LocalPath);
+        return TrySaveDocumentToFile(document, file.Path.LocalPath);
     }
 
-    private void TrySaveDocumentToFile(GraphDocumentViewModel document, string path)
+    private bool TrySaveDocumentToFile(GraphDocumentViewModel document, string path)
     {
         try
         {
             document.SaveToFile(path);
             if (Workspace is not null)
                 Workspace.DocumentOperationError = null;
+            return true;
         }
         catch (Exception ex)
         {
             if (Workspace is not null)
                 Workspace.DocumentOperationError = $"儲存失敗：{ex.Message}";
+            return false;
         }
     }
 

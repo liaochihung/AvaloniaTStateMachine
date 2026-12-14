@@ -402,6 +402,30 @@ public partial class StateMachineCanvas : UserControl
 
         if (GraphDocument is not { } document || document.EditorMode != EditorMode.Design)
             return;
+
+        if (e.Key == Key.Escape)
+        {
+            if (_pendingAnchorConnect is { } activeConnect)
+            {
+                _pendingAnchorConnect = null;
+                activeConnect.Pointer?.Capture(null);
+                HideDragPreview();
+                document.SyncSelectedNodeAnchorPoints();
+                e.Handled = true;
+                return;
+            }
+
+            if (_pendingRewire is { } activeRewire)
+            {
+                _pendingRewire = null;
+                activeRewire.Pointer?.Capture(null);
+                HideDragPreview();
+                document.SyncSelectedNodeAnchorPoints();
+                e.Handled = true;
+                return;
+            }
+        }
+
         if (e.Key is Key.Delete or Key.Back)
         {
             if (document.DeleteSelected())
@@ -468,6 +492,7 @@ public partial class StateMachineCanvas : UserControl
     // ------------------------------------------------------------
 
     private const double RewireHandleRadiusPx = 14.0;
+    private const double AnchorConnectHandleRadiusPx = 10.0;
     private const double ConnectionHitTolerancePx = 11.0;
     private const double SegmentDragThresholdPx = 3.0;
 
@@ -475,6 +500,16 @@ public partial class StateMachineCanvas : UserControl
     {
         public required TransitionViewModel Transition { get; init; }
         public required bool DraggingSource { get; init; }
+        public required Point FixedPoint { get; init; }
+        public IPointer? Pointer { get; init; }
+    }
+
+    private sealed class PendingAnchorConnect
+    {
+        public required NodeViewModel SourceNode { get; init; }
+        public required AnchorSide SourceAnchor { get; init; }
+        public required Point SourcePoint { get; init; }
+        public string? ExplicitPortName { get; init; }
         public IPointer? Pointer { get; init; }
     }
 
@@ -501,6 +536,7 @@ public partial class StateMachineCanvas : UserControl
     }
 
     private PendingRewire? _pendingRewire;
+    private PendingAnchorConnect? _pendingAnchorConnect;
     private PendingSegmentDrag? _pendingSegmentDrag;
     private PendingBezierHandleDrag? _pendingBezierHandleDrag;
 
@@ -534,7 +570,11 @@ public partial class StateMachineCanvas : UserControl
             if (TryBeginRewireDrag(document, point, e))
                 return;
 
-            // 3. If not pressing inside a node body, check connection line hit (select / double-click / drag segment)
+            // 3. Check selected node's 8-point anchor handles for drag-to-connect
+            if (TryBeginAnchorConnectDrag(document, point, e))
+                return;
+
+            // 4. If not pressing inside a node body, check connection line hit (select / double-click / drag segment)
             if (!IsPointInsideAnyNode(point) && TryHandleConnectionPress(document, point, e))
                 return;
         }
@@ -621,16 +661,79 @@ public partial class StateMachineCanvas : UserControl
         else
             return false;
 
+        var fixedPoint = draggingSource ? tgtPt : srcPt;
+        var movingPoint = draggingSource ? srcPt : tgtPt;
+
         _pendingRewire = new PendingRewire
         {
             Transition = transition,
             DraggingSource = draggingSource,
+            FixedPoint = fixedPoint,
             Pointer = e.Pointer,
         };
 
         SetAllNodesShowAnchorPoints(document, true);
+        e.Pointer.Capture(Editor);
+        UpdateDragPreview(fixedPoint, movingPoint);
         e.Handled = true;
         return true;
+    }
+
+    private bool TryBeginAnchorConnectDrag(GraphDocumentViewModel document, Point local, PointerPressedEventArgs e)
+    {
+        _pendingAnchorConnect = null;
+        if (document.SelectedNode is not { Kind: not NodeKind.Stop } selectedNode)
+            return false;
+
+        AnchorSide? matchedSide = null;
+        var bestDist = double.MaxValue;
+        foreach (var side in AllAnchorSides)
+        {
+            var pt = selectedNode.GetAnchorPoint(side);
+            var dist = Vector.Distance(local, pt);
+            if (dist <= AnchorConnectHandleRadiusPx && dist < bestDist)
+            {
+                bestDist = dist;
+                matchedSide = side;
+            }
+        }
+
+        if (matchedSide is not { } anchorSide)
+            return false;
+
+        var pressedOutput = TryGetPressedOutputPort(e.Source as Visual);
+        var explicitPortName = pressedOutput is not null
+            && selectedNode.OutputPorts.Count > 1
+            && !string.Equals(pressedOutput.Name, "Next", StringComparison.Ordinal)
+            ? pressedOutput.Name
+            : null;
+
+        var sourcePoint = selectedNode.GetAnchorPoint(anchorSide);
+        _pendingAnchorConnect = new PendingAnchorConnect
+        {
+            SourceNode = selectedNode,
+            SourceAnchor = anchorSide,
+            SourcePoint = sourcePoint,
+            ExplicitPortName = explicitPortName,
+            Pointer = e.Pointer,
+        };
+
+        SetAllNodesShowAnchorPoints(document, true);
+        e.Pointer.Capture(Editor);
+        UpdateDragPreview(sourcePoint, local);
+        e.Handled = true;
+        return true;
+    }
+
+    private static PortViewModel? TryGetPressedOutputPort(Visual? visual)
+    {
+        while (visual is not null)
+        {
+            if (visual is Nodify.Avalonia.Connections.Connector { DataContext: PortViewModel { IsInput: false } port })
+                return port;
+            visual = visual.GetVisualParent();
+        }
+        return null;
     }
 
     private bool TryHandleConnectionPress(GraphDocumentViewModel document, Point local, PointerPressedEventArgs e)
@@ -784,6 +887,28 @@ public partial class StateMachineCanvas : UserControl
             var drop = ResolveRewireDropTarget(document, local);
             foreach (var node in document.Nodes)
                 node.HighlightedAnchor = ReferenceEquals(node, drop.Node) ? drop.Anchor : null;
+
+            var endEditor = drop.Node is not null && drop.Anchor is { } a
+                ? drop.Node.GetAnchorPoint(a)
+                : local;
+            UpdateDragPreview(rewire.FixedPoint, endEditor);
+            e.Handled = true;
+            return;
+        }
+
+        if (_pendingAnchorConnect is { } anchorConnect && ReferenceEquals(anchorConnect.Pointer, e.Pointer))
+        {
+            var local = Editor.GetLocationInsideEditor(e);
+            var drop = ResolveRewireDropTarget(document, local);
+            var targetNode = ReferenceEquals(drop.Node, anchorConnect.SourceNode) ? null : drop.Node;
+            var targetAnchor = targetNode is not null ? drop.Anchor : null;
+            foreach (var node in document.Nodes)
+                node.HighlightedAnchor = ReferenceEquals(node, targetNode) ? targetAnchor : null;
+
+            var endEditor = targetNode is not null && targetAnchor is { } a
+                ? targetNode.GetAnchorPoint(a)
+                : local;
+            UpdateDragPreview(anchorConnect.SourcePoint, endEditor);
             e.Handled = true;
             return;
         }
@@ -850,30 +975,92 @@ public partial class StateMachineCanvas : UserControl
             return;
         }
 
+        if (_pendingAnchorConnect is { } anchorConnect && ReferenceEquals(anchorConnect.Pointer, e.Pointer))
+        {
+            _pendingAnchorConnect = null;
+            e.Pointer.Capture(null);
+            HideDragPreview();
+            e.Handled = true;
+
+            if (GraphDocument is not { EditorMode: EditorMode.Design } doc)
+                return;
+
+            if (e.InitialPressMouseButton == MouseButton.Left)
+            {
+                var local = Editor.GetLocationInsideEditor(e);
+                var drop = ResolveRewireDropTarget(doc, local);
+                if (drop.Node is not null && !ReferenceEquals(drop.Node, anchorConnect.SourceNode))
+                {
+                    if (anchorConnect.ExplicitPortName is not null)
+                    {
+                        if (doc.AddTransition(anchorConnect.SourceNode, drop.Node, anchorConnect.ExplicitPortName, anchorConnect.SourceAnchor, drop.Anchor))
+                        {
+                            doc.SelectedNode = null;
+                            doc.SelectedTransition = doc.Transitions[^1];
+                        }
+                    }
+                    else
+                    {
+                        doc.AddTransitionFromAnchor(anchorConnect.SourceNode, drop.Node, anchorConnect.SourceAnchor, drop.Anchor);
+                    }
+                }
+            }
+
+            doc.SyncSelectedNodeAnchorPoints();
+            return;
+        }
+
         if (_pendingRewire is not { } pending || !ReferenceEquals(pending.Pointer, e.Pointer))
             return;
 
         _pendingRewire = null;
+        e.Pointer.Capture(null);
+        HideDragPreview();
         e.Handled = true;
 
         if (GraphDocument is not { EditorMode: EditorMode.Design } document)
             return;
 
-        SetAllNodesShowAnchorPoints(document, false);
+        if (e.InitialPressMouseButton == MouseButton.Left)
+        {
+            var local = Editor.GetLocationInsideEditor(e);
+            var drop = ResolveRewireDropTarget(document, local);
+            if (drop.Node is not null)
+            {
+                if (pending.DraggingSource)
+                    document.RewireTransition(pending.Transition, drop.Node, drop.Port?.Name, null, sourceAnchor: drop.Anchor);
+                else
+                    document.RewireTransition(pending.Transition, null, null, drop.Node, targetAnchor: drop.Anchor);
+            }
+        }
 
-        if (e.InitialPressMouseButton != MouseButton.Left)
-            return;
-
-        var local = Editor.GetLocationInsideEditor(e);
-        var drop = ResolveRewireDropTarget(document, local);
-        if (drop.Node is null)
-            return;
-
-        if (pending.DraggingSource)
-            document.RewireTransition(pending.Transition, drop.Node, drop.Port?.Name, null, sourceAnchor: drop.Anchor);
-        else
-            document.RewireTransition(pending.Transition, null, null, drop.Node, targetAnchor: drop.Anchor);
+        document.SyncSelectedNodeAnchorPoints();
     }
+
+    private Point EditorToScreen(Point editorPoint)
+    {
+        if (Editor.ViewportTransform is { } transform)
+            return transform.Value.Transform(editorPoint);
+
+        var zoom = Editor.ViewportZoom;
+        return new Point(
+            (editorPoint.X - Editor.ViewportLocation.X) * zoom,
+            (editorPoint.Y - Editor.ViewportLocation.Y) * zoom);
+    }
+
+    private void UpdateDragPreview(Point startEditor, Point endEditor)
+    {
+        var startScreen = EditorToScreen(startEditor);
+        var endScreen = EditorToScreen(endEditor);
+        DragPreviewLine.StartPoint = startScreen;
+        DragPreviewLine.EndPoint = endScreen;
+        Canvas.SetLeft(DragPreviewEndDot, endScreen.X - 5);
+        Canvas.SetTop(DragPreviewEndDot, endScreen.Y - 5);
+        DragPreviewCanvas.IsVisible = true;
+    }
+
+    private void HideDragPreview() =>
+        DragPreviewCanvas.IsVisible = false;
 
     private static void SetAllNodesShowAnchorPoints(GraphDocumentViewModel document, bool visible)
     {

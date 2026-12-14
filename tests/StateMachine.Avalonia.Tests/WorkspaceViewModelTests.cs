@@ -1065,7 +1065,7 @@ public class WorkspaceViewModelTests
 
         Assert.Equal("KitchenPrep", selfRef.Name);
         Assert.Equal("KitchenPrep", selfRef.Nodes.Single(n => n.Kind == NodeKind.SubMachine).SubMachineRef);
-        Assert.Equal("KitchenPrep", dockDoc.Title);
+        Assert.Equal("KitchenPrep *", dockDoc.Title);
         Assert.Equal("KitchenPrep", dockDoc.Id);
         Assert.Same(selfRef, workspace.ActiveDocument);
         Assert.Contains(selfRef, workspace.ActivePane!.Tabs);
@@ -1193,6 +1193,160 @@ public class WorkspaceViewModelTests
         Assert.Null(workspace.ActiveDocument);
         Assert.False(TreeItem(workspace, "FlowA").IsSelected);
         Assert.False(TreeItem(workspace, "FlowBRenamed").IsSelected);
+    }
+
+    [Fact]
+    public void ConnectionSource_SyncsWithActiveDocumentSelectedNodeAndAvoidsTargetCollision()
+    {
+        var docA = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+        var docB = MakeDocument("FlowB", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateDesignWorkspace(docA, docB);
+
+        workspace.OpenDocument("FlowA");
+        var startA = docA.Nodes.Single(n => n.Id == "start");
+        var workA = docA.Nodes.Single(n => n.Id == "work");
+        var stopA = docA.Nodes.Single(n => n.Id == "stop");
+
+        docA.SelectedNode = startA;
+        Assert.Same(startA, workspace.ConnectionSource);
+
+        // Selecting the node currently in ConnectionTarget clears ConnectionTarget
+        workspace.ConnectionTarget = workA;
+        docA.SelectedNode = workA;
+        Assert.Same(workA, workspace.ConnectionSource);
+        Assert.Null(workspace.ConnectionTarget);
+
+        // Clicking blank canvas (SelectedNode = null) clears ConnectionSource
+        docA.SelectedNode = null;
+        Assert.Null(workspace.ConnectionSource);
+
+        // Deleting the node held in ConnectionSource clears ConnectionSource
+        docA.SelectedNode = stopA;
+        Assert.Same(stopA, workspace.ConnectionSource);
+        docA.DeleteSelected();
+        Assert.Null(workspace.ConnectionSource);
+
+        // Switching ActiveDocument updates ConnectionSource and clears stale ConnectionTarget
+        workspace.ConnectionTarget = startA;
+        var startB = docB.Nodes.Single(n => n.Id == "start");
+        docB.SelectedNode = startB;
+        workspace.OpenDocument("FlowB");
+        Assert.Same(startB, workspace.ConnectionSource);
+        Assert.Null(workspace.ConnectionTarget);
+    }
+
+    [Fact]
+    public void DocumentAndConnectionCommands_DisabledWhenNoActiveDocument()
+    {
+        var doc = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateDesignWorkspace(doc);
+
+        Assert.False(workspace.HasActiveDocument);
+        Assert.False(workspace.CanReloadActiveDocument);
+        Assert.False(workspace.CloneActiveDocumentCommand.CanExecute(null));
+        Assert.False(workspace.RemoveDocumentCommand.CanExecute(null));
+        Assert.False(workspace.ReloadDocumentFromFileCommand.CanExecute(null));
+        Assert.False(workspace.AddConnectionCommand.CanExecute(null));
+
+        workspace.OpenDocument("FlowA");
+        Assert.True(workspace.HasActiveDocument);
+        Assert.False(workspace.CanReloadActiveDocument);
+        Assert.True(workspace.CloneActiveDocumentCommand.CanExecute(null));
+        Assert.True(workspace.RemoveDocumentCommand.CanExecute(null));
+        Assert.False(workspace.ReloadDocumentFromFileCommand.CanExecute(null));
+
+        doc.SourceFilePath = TempJsonPath();
+        Assert.True(workspace.CanReloadActiveDocument);
+        Assert.True(workspace.ReloadDocumentFromFileCommand.CanExecute(null));
+
+        var start = doc.Nodes.Single(n => n.Id == "start");
+        var stop = doc.Nodes.Single(n => n.Id == "stop");
+        doc.SelectedNode = start;
+        Assert.False(workspace.AddConnectionCommand.CanExecute(null));
+        workspace.ConnectionTarget = stop;
+        Assert.True(workspace.AddConnectionCommand.CanExecute(null));
+
+        workspace.Panes[0].CloseTab(doc);
+        Assert.False(workspace.HasActiveDocument);
+        Assert.False(workspace.CloneActiveDocumentCommand.CanExecute(null));
+        Assert.False(workspace.RemoveDocumentCommand.CanExecute(null));
+        Assert.False(workspace.AddConnectionCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task DirtyDocument_UpdatesDockTabTitleAndGuardsTabCloseWithUnsavedPrompt()
+    {
+        var doc = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateDesignWorkspace(doc);
+        workspace.OpenDocument("FlowA");
+
+        var dockDoc = FindDockDocument(workspace, doc);
+        Assert.Equal("FlowA", dockDoc.Title);
+
+        doc.AddNode(NodeKind.Step);
+        Assert.True(doc.IsDirty);
+        Assert.Equal("FlowA *", dockDoc.Title);
+
+        // 1. Cancel keeps tab open
+        var promptChoice = UnsavedChangesChoice.Cancel;
+        workspace.ConfirmCloseDirtyDocumentAsync = _ => Task.FromResult(promptChoice);
+        workspace.DockFactory.CloseDockable(dockDoc);
+        await Task.Yield();
+        Assert.Contains(doc, workspace.Panes[0].Tabs);
+
+        // 2. Save with failing/cancelled save keeps tab open
+        promptChoice = UnsavedChangesChoice.Save;
+        var saveResult = false;
+        var saveCalled = 0;
+        workspace.SaveDocumentAsyncHandler = _ =>
+        {
+            saveCalled++;
+            return Task.FromResult(saveResult);
+        };
+        workspace.DockFactory.CloseDockable(dockDoc);
+        await Task.Yield();
+        Assert.Equal(1, saveCalled);
+        Assert.Contains(doc, workspace.Panes[0].Tabs);
+
+        // 3. Save succeeding closes tab
+        saveResult = true;
+        workspace.DockFactory.CloseDockable(dockDoc);
+        await Task.Yield();
+        Assert.Equal(2, saveCalled);
+        Assert.DoesNotContain(doc, workspace.Panes[0].Tabs);
+
+        // 4. Reopen still dirty and Discard reverts changes and closes without saving
+        workspace.OpenDocument("FlowA");
+        var reopenedDockDoc = FindDockDocument(workspace, doc);
+        promptChoice = UnsavedChangesChoice.Discard;
+        workspace.DockFactory.CloseDockable(reopenedDockDoc);
+        await Task.Yield();
+        Assert.Equal(2, saveCalled);
+        Assert.DoesNotContain(doc, workspace.Panes[0].Tabs);
+        Assert.False(doc.IsDirty);
+        Assert.Equal(3, doc.Nodes.Count);
+
+        workspace.OpenDocument("FlowA");
+        Assert.Equal("FlowA", FindDockDocument(workspace, doc).Title);
+        Assert.False(doc.IsDirty);
+    }
+
+    [Fact]
+    public void Dispose_UnsubscribesActiveDocumentSelectedNodeSync()
+    {
+        var doc = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+        var workspace = CreateDesignWorkspace(doc);
+        workspace.OpenDocument("FlowA");
+
+        var start = doc.Nodes.Single(n => n.Id == "start");
+        var work = doc.Nodes.Single(n => n.Id == "work");
+        doc.SelectedNode = start;
+        Assert.Same(start, workspace.ConnectionSource);
+
+        workspace.Dispose();
+
+        doc.SelectedNode = work;
+        Assert.Same(start, workspace.ConnectionSource);
     }
 
     private static StateMachineWorkspaceViewModel CreateDesignWorkspace(params GraphDocumentViewModel[] documents)

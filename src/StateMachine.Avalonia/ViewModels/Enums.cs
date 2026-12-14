@@ -21,6 +21,13 @@ public enum SemanticTone
     Negative,
 }
 
+public enum UnsavedChangesChoice
+{
+    Save,
+    Discard,
+    Cancel,
+}
+
 public static class SemanticToneExtensions
 {
     private static readonly HashSet<string> PositiveNames =

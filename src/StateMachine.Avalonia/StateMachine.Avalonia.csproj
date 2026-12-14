@@ -13,6 +13,7 @@
     <PackageReference Include="Dock.Avalonia" Version="$(DockVersion)" />
     <PackageReference Include="Dock.Model.Mvvm" Version="$(DockVersion)" />
     <PackageReference Include="Dock.Avalonia.Themes.Fluent" Version="$(DockVersion)" />
+    <PackageReference Include="IconPacks.Avalonia.Lucide" Version="$(IconPacksAvaloniaVersion)" />
   </ItemGroup>
 
   <ItemGroup>

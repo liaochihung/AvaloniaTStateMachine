@@ -12,6 +12,7 @@
     <AvaloniaDiagnosticsSupportVersion>2.2.3</AvaloniaDiagnosticsSupportVersion>
     <CommunityToolkitMvvmVersion>8.4.2</CommunityToolkitMvvmVersion>
     <NodifyAvaloniaVersion>2.0.0</NodifyAvaloniaVersion>
+    <IconPacksAvaloniaVersion>2.0.0</IconPacksAvaloniaVersion>
     <ProtoActorVersion>1.8.0</ProtoActorVersion>
     <RoslynVersion>5.0.0</RoslynVersion>
     <MicrosoftNetTestSdkVersion>17.12.0</MicrosoftNetTestSdkVersion>

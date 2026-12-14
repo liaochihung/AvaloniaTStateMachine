@@ -14,6 +14,7 @@ internal sealed class WorkspaceDockFactory : Factory
 {
     private readonly Action _onLayoutStateChanged;
     private readonly Func<IDataTemplate> _createDocumentTemplate;
+    private readonly Func<GraphDockDocument, bool>? _canCloseDockDocument;
     private IRootDock? _mainRootDock;
 
     internal bool SuppressSync { get; set; }
@@ -21,13 +22,15 @@ internal sealed class WorkspaceDockFactory : Factory
 
     public WorkspaceDockFactory(
         Action onLayoutStateChanged,
-        Func<IDataTemplate> createDocumentTemplate)
+        Func<IDataTemplate> createDocumentTemplate,
+        Func<GraphDockDocument, bool>? canCloseDockDocument = null)
     {
         ArgumentNullException.ThrowIfNull(onLayoutStateChanged);
         ArgumentNullException.ThrowIfNull(createDocumentTemplate);
 
         _onLayoutStateChanged = onLayoutStateChanged;
         _createDocumentTemplate = createDocumentTemplate;
+        _canCloseDockDocument = canCloseDockDocument;
 
         DefaultHostWindowLocator = () =>
         {
@@ -300,6 +303,19 @@ internal sealed class WorkspaceDockFactory : Factory
         if (ReferenceEquals(LastActivatedDockable, dockable))
             LastActivatedDockable = null;
         NotifyStateChanged();
+    }
+
+    public override void CloseDockable(IDockable? dockable)
+    {
+        if (!SuppressSync
+            && dockable is GraphDockDocument graphDoc
+            && _canCloseDockDocument is not null
+            && !_canCloseDockDocument(graphDoc))
+        {
+            return;
+        }
+
+        base.CloseDockable(dockable);
     }
 
     public override void OnDockableClosed(IDockable? dockable)

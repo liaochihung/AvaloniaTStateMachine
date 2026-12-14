@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -23,7 +24,12 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     private bool _suppressLayoutModeChange;
     private bool _suppressTreeRebuild;
     private bool _isSyncingFromDock;
+    private bool _bypassDirtyCloseGuard;
     private bool _disposed;
+    private readonly HashSet<GraphDocumentViewModel> _closingDirtyDocuments = [];
+
+    public Func<GraphDocumentViewModel, Task<UnsavedChangesChoice>>? ConfirmCloseDirtyDocumentAsync { get; set; }
+    public Func<GraphDocumentViewModel, Task<bool>>? SaveDocumentAsyncHandler { get; set; }
 
     internal WorkspaceDockFactory DockFactory { get; }
 
@@ -126,6 +132,8 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     public bool IsDesignMode => EditorMode == EditorMode.Design;
     public bool IsMonitorMode => EditorMode == EditorMode.Monitor;
     private bool CanEditDocuments => !IsReadOnlyMonitor && IsDesignMode;
+    public bool HasActiveDocument => ActiveDocument is not null;
+    public bool CanReloadActiveDocument => ActiveDocument is { SourceFilePath: { Length: > 0 } };
     public bool ShowModeAndExecutionToolbar => !IsReadOnlyMonitor;
     public bool ShowModeToolbar => !IsReadOnlyMonitor;
     public bool ShowExecutionControls => !IsReadOnlyMonitor && IsExecutionToolbarVisible;
@@ -155,16 +163,23 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
     public StateMachineWorkspaceViewModel()
     {
-        DockFactory = new WorkspaceDockFactory(SyncFromDockTree, WorkspaceDockFactory.CreateDocumentTemplate);
+        DockFactory = new WorkspaceDockFactory(
+            SyncFromDockTree,
+            WorkspaceDockFactory.CreateDocumentTemplate,
+            CanCloseDockDocument);
         _dockLayout = DockFactory.BuildPresetLayout(WorkspaceLayoutMode.Single, out _);
         SyncFromDockTree();
 
         CreateNewDocumentCommand = new RelayCommand<string?>(name => CreateNewDocument(name));
-        CloneActiveDocumentCommand = new RelayCommand(() => CloneDocument());
+        CloneActiveDocumentCommand = new RelayCommand(() => CloneDocument(), () => CanEditDocuments && HasActiveDocument);
         RenameActiveDocumentCommand = new RelayCommand<string?>(name => RenameDocument(ActiveDocument, name));
-        RemoveDocumentCommand = new RelayCommand<GraphDocumentViewModel?>(document => RemoveDocument(document));
+        RemoveDocumentCommand = new RelayCommand<GraphDocumentViewModel?>(
+            document => RemoveDocument(document),
+            document => CanEditDocuments && (document is not null || HasActiveDocument));
         OpenDocumentFromFileCommand = new RelayCommand<string?>(path => OpenDocumentFromFile(path));
-        ReloadDocumentFromFileCommand = new RelayCommand<GraphDocumentViewModel?>(document => ReloadDocumentFromFile(document));
+        ReloadDocumentFromFileCommand = new RelayCommand<GraphDocumentViewModel?>(
+            document => ReloadDocumentFromFile(document),
+            document => CanEditDocuments && ((document?.SourceFilePath is { Length: > 0 }) || CanReloadActiveDocument));
     }
 
     partial void OnLayoutModeChanged(WorkspaceLayoutMode value)
@@ -186,13 +201,21 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
             document.EditorMode = value;
         OnPropertyChanged(nameof(IsDesignMode));
         OnPropertyChanged(nameof(IsMonitorMode));
+        NotifyDocumentCommandsCanExecuteChanged();
     }
 
     partial void OnIsReadOnlyMonitorChanged(bool value)
     {
         if (value && EditorMode != EditorMode.Monitor)
             EditorMode = EditorMode.Monitor;
+        NotifyDocumentCommandsCanExecuteChanged();
     }
+
+    partial void OnConnectionSourceChanged(NodeViewModel? value) =>
+        AddConnectionCommand.NotifyCanExecuteChanged();
+
+    partial void OnConnectionTargetChanged(NodeViewModel? value) =>
+        AddConnectionCommand.NotifyCanExecuteChanged();
 
     partial void OnIsPollingPausedChanged(bool value)
     {
@@ -209,13 +232,20 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         OnPropertyChanged(nameof(IsPollingActive));
     }
 
-    partial void OnActiveDocumentChanged(GraphDocumentViewModel? value)
+    partial void OnActiveDocumentChanged(GraphDocumentViewModel? oldValue, GraphDocumentViewModel? newValue)
     {
-        ConnectionSource = value?.SelectedNode;
+        if (oldValue is not null)
+            oldValue.PropertyChanged -= OnActiveDocumentPropertyChanged;
+        if (newValue is not null)
+            newValue.PropertyChanged += OnActiveDocumentPropertyChanged;
+
+        ConnectionSource = newValue?.SelectedNode;
+        ConnectionTarget = null;
+        NotifyDocumentCommandsCanExecuteChanged();
         UpdateRecentTransitions();
         UpdateTreeSelection();
 
-        if (!_isSyncingFromDock && value is not null && FindDockDocument(value) is var (dock, dockDoc))
+        if (!_isSyncingFromDock && newValue is not null && FindDockDocument(newValue) is var (dock, dockDoc))
         {
             DockFactory.SuppressSync = true;
             try
@@ -229,6 +259,33 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
             }
             SyncFromDockTree();
         }
+    }
+
+    private void OnActiveDocumentPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (ActiveDocument is not { } doc)
+            return;
+
+        if (e.PropertyName == nameof(GraphDocumentViewModel.SelectedNode))
+        {
+            ConnectionSource = doc.SelectedNode;
+            if (ConnectionSource is not null && ReferenceEquals(ConnectionTarget, ConnectionSource))
+                ConnectionTarget = null;
+        }
+        else if (e.PropertyName == nameof(GraphDocumentViewModel.SourceFilePath))
+        {
+            NotifyDocumentCommandsCanExecuteChanged();
+        }
+    }
+
+    private void NotifyDocumentCommandsCanExecuteChanged()
+    {
+        OnPropertyChanged(nameof(HasActiveDocument));
+        OnPropertyChanged(nameof(CanReloadActiveDocument));
+        CloneActiveDocumentCommand.NotifyCanExecuteChanged();
+        RemoveDocumentCommand.NotifyCanExecuteChanged();
+        ReloadDocumentFromFileCommand.NotifyCanExecuteChanged();
+        AddConnectionCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
@@ -304,6 +361,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         Documents.Add(document);
         document.EditorMode = EditorMode;
         document.StructureChanged += OnDocumentStructureChanged;
+        document.PropertyChanged += OnRegisteredDocumentPropertyChanged;
         _poller?.AddDocument(document);
         BuildTree();
         return true;
@@ -704,7 +762,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
                 {
                     if (!ReferenceEquals(dockDoc.Document, document))
                         continue;
-                    dockDoc.Title = trimmed;
+                    dockDoc.Title = document.DisplayTitle;
                     dockDoc.Id = trimmed;
                 }
             }
@@ -730,18 +788,27 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
             return false;
 
         target.StructureChanged -= OnDocumentStructureChanged;
+        target.PropertyChanged -= OnRegisteredDocumentPropertyChanged;
 
-        foreach (var dock in DockFactory.GetAllDocumentDocks(DockLayout))
+        _bypassDirtyCloseGuard = true;
+        try
         {
-            if (dock.VisibleDockables is null)
-                continue;
-            foreach (var dockDoc in dock.VisibleDockables
-                     .OfType<GraphDockDocument>()
-                     .Where(d => ReferenceEquals(d.Document, target))
-                     .ToList())
+            foreach (var dock in DockFactory.GetAllDocumentDocks(DockLayout))
             {
-                DockFactory.CloseDockable(dockDoc);
+                if (dock.VisibleDockables is null)
+                    continue;
+                foreach (var dockDoc in dock.VisibleDockables
+                         .OfType<GraphDockDocument>()
+                         .Where(d => ReferenceEquals(d.Document, target))
+                         .ToList())
+                {
+                    DockFactory.CloseDockable(dockDoc);
+                }
             }
+        }
+        finally
+        {
+            _bypassDirtyCloseGuard = false;
         }
 
         Documents.Remove(target);
@@ -1246,7 +1313,13 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     // Design-mode inspector helpers
     // ------------------------------------------------------------
 
-    [RelayCommand]
+    private bool CanAddConnection() =>
+        ActiveDocument is not null
+        && ConnectionSource is not null
+        && ConnectionTarget is not null
+        && !ReferenceEquals(ConnectionSource, ConnectionTarget);
+
+    [RelayCommand(CanExecute = nameof(CanAddConnection))]
     private void AddConnection()
     {
         var document = ActiveDocument;
@@ -1260,6 +1333,14 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
     private void OnDocumentStructureChanged(object? sender, EventArgs e)
     {
+        if (sender is GraphDocumentViewModel doc && ReferenceEquals(doc, ActiveDocument))
+        {
+            if (ConnectionSource is not null && !doc.Nodes.Contains(ConnectionSource))
+                ConnectionSource = null;
+            if (ConnectionTarget is not null && !doc.Nodes.Contains(ConnectionTarget))
+                ConnectionTarget = null;
+        }
+
         if (!_suppressTreeRebuild)
             BuildTree();
     }
@@ -1277,6 +1358,76 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
             ActiveDocument?.SelectNodeById(nodeId);
     }
 
+    private void OnRegisteredDocumentPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is not GraphDocumentViewModel doc
+            || e.PropertyName is not (nameof(GraphDocumentViewModel.DisplayTitle)
+                or nameof(GraphDocumentViewModel.IsDirty)
+                or nameof(GraphDocumentViewModel.Name)))
+        {
+            return;
+        }
+
+        foreach (var dock in DockFactory.GetAllDocumentDocks(DockLayout))
+        {
+            if (dock.VisibleDockables is null)
+                continue;
+            foreach (var dockDoc in dock.VisibleDockables.OfType<GraphDockDocument>())
+            {
+                if (ReferenceEquals(dockDoc.Document, doc))
+                    dockDoc.Title = doc.DisplayTitle;
+            }
+        }
+    }
+
+    private bool CanCloseDockDocument(GraphDockDocument dockDoc)
+    {
+        if (_bypassDirtyCloseGuard || !dockDoc.Document.IsDirty || ConfirmCloseDirtyDocumentAsync is null)
+            return true;
+
+        if (_closingDirtyDocuments.Add(dockDoc.Document))
+            _ = HandleDirtyDockCloseAsync(dockDoc);
+
+        return false;
+    }
+
+    private async Task HandleDirtyDockCloseAsync(GraphDockDocument dockDoc)
+    {
+        try
+        {
+            var choice = await ConfirmCloseDirtyDocumentAsync!(dockDoc.Document);
+            if (choice == UnsavedChangesChoice.Cancel)
+                return;
+
+            if (choice == UnsavedChangesChoice.Save)
+            {
+                if (SaveDocumentAsyncHandler is null)
+                    return;
+                var saved = await SaveDocumentAsyncHandler(dockDoc.Document);
+                if (!saved)
+                    return;
+            }
+            else if (choice == UnsavedChangesChoice.Discard)
+            {
+                dockDoc.Document.DiscardChanges();
+            }
+
+            _bypassDirtyCloseGuard = true;
+            try
+            {
+                DockFactory.CloseDockable(dockDoc);
+            }
+            finally
+            {
+                _bypassDirtyCloseGuard = false;
+            }
+        }
+        finally
+        {
+            _closingDirtyDocuments.Remove(dockDoc.Document);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -1285,8 +1436,14 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
         AttachCoordinator(null);
 
+        if (ActiveDocument is not null)
+            ActiveDocument.PropertyChanged -= OnActiveDocumentPropertyChanged;
+
         foreach (var document in Documents)
+        {
             document.StructureChanged -= OnDocumentStructureChanged;
+            document.PropertyChanged -= OnRegisteredDocumentPropertyChanged;
+        }
 
         DockFactory.SuppressSync = true;
         try

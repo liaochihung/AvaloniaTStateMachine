@@ -7,6 +7,8 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaTStateMachine.ViewModels;
+using StateMachine.Avalonia.Controls;
+using StateMachine.Avalonia.ViewModels;
 
 namespace AvaloniaTStateMachine.Views;
 
@@ -16,6 +18,8 @@ public partial class MainWindow : Window
 
     // 進入 FullScreen 前的視窗狀態（Normal／Maximized）；離開 FullScreen 時還原，避免卡死在無邊框全螢幕。
     private WindowState _preFullScreenState = WindowState.Normal;
+    private bool _allowCloseWithUnsaved;
+    private bool _checkingUnsavedOnClose;
 
     public MainWindow()
     {
@@ -36,6 +40,8 @@ public partial class MainWindow : Window
                 _telemetryTimer.Start();
             }
         };
+
+        Closing += OnWindowClosing;
 
         Closed += (_, _) =>
         {
@@ -109,6 +115,46 @@ public partial class MainWindow : Window
     private void OnMaximizeRestoreClick(object? sender, RoutedEventArgs e) => ToggleMaximizeRestore();
 
     private void OnCloseWindowClick(object? sender, RoutedEventArgs e) => Close();
+
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_allowCloseWithUnsaved)
+            return;
+
+        var dirtyViews = this.GetVisualDescendants()
+            .OfType<StateMachineWorkspaceView>()
+            .Where(v => (v.DataContext as StateMachineWorkspaceViewModel)?.Documents.Any(d => d.IsDirty) == true)
+            .ToList();
+
+        if (dirtyViews.Count == 0)
+            return;
+
+        e.Cancel = true;
+        if (_checkingUnsavedOnClose)
+            return;
+
+        _ = ConfirmAndCloseAsync(dirtyViews);
+    }
+
+    private async Task ConfirmAndCloseAsync(List<StateMachineWorkspaceView> dirtyViews)
+    {
+        _checkingUnsavedOnClose = true;
+        try
+        {
+            foreach (var view in dirtyViews)
+            {
+                if (!await view.ConfirmCloseAllDirtyDocumentsAsync())
+                    return;
+            }
+
+            _allowCloseWithUnsaved = true;
+            Close();
+        }
+        finally
+        {
+            _checkingUnsavedOnClose = false;
+        }
+    }
 
     /// <summary>
     /// 一鍵診斷匯出：經 StorageProvider 存檔對話框寫入 vm.BuildDiagnosticJson()。
