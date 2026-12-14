@@ -264,11 +264,22 @@
 
   <Style Selector="Button.treeRow">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="4,3" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="2,0,0,0" />
+    <Setter Property="Padding" Value="6,3,4,3" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="CornerRadius" Value="4" />
+  </Style>
+
+  <Style Selector="Button.treeRow.selected">
+    <Setter Property="Background" Value="{DynamicResource SmSurfaceElevated}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SmAccentPrimary}" />
+  </Style>
+
+  <Style Selector="Button.treeRow.selected:pointerover">
+    <Setter Property="Background" Value="{DynamicResource SmClassicButtonHoverFace}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SmAccentPrimary}" />
   </Style>
 
   <Style Selector="Button.diagRow">

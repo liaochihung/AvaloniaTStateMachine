@@ -820,6 +820,135 @@ public class GraphDocumentEditingTests : IDisposable
         Assert.Contains("Right", json);
     }
 
+    private static GraphDocumentViewModel CreateSubMachineDocument(string name, string subMachineRef) =>
+        GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+        {
+            Name = name,
+            Nodes =
+            [
+                new NodeDefinition { Id = "Go", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "Sub1", Kind = NodeKind.SubMachine, SubMachineRef = subMachineRef },
+                new NodeDefinition { Id = "Sub2", Kind = NodeKind.SubMachine, SubMachineRef = subMachineRef },
+                new NodeDefinition { Id = "Done", Kind = NodeKind.Stop },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "Go", Target = "Sub1" },
+                new TransitionDefinition { Source = "Sub1", Target = "Sub2" },
+                new TransitionDefinition { Source = "Sub2", Target = "Done" },
+            ],
+        });
+
+    [Fact]
+    public void ApplyRename_RenamesDocumentInDefinitionAndJson_WithoutPushingUndo()
+    {
+        var document = CreateDocument();
+        document.AddNode(NodeKind.Step);
+        Assert.True(document.CanUndo);
+        Assert.False(document.CanRedo);
+
+        var structureChanges = 0;
+        document.StructureChanged += (_, _) => structureChanges++;
+
+        document.ApplyRename("RenamedFlow");
+
+        Assert.Equal("RenamedFlow", document.Name);
+        Assert.Equal("RenamedFlow", document.ToDefinition().Name);
+        Assert.Contains("\"name\": \"RenamedFlow\"", document.ToJson());
+        Assert.Equal(1, structureChanges);
+
+        // 改名未推 undo：一次 Undo 就回到最初狀態（CanUndo 变 false）
+        document.Undo();
+        Assert.False(document.CanUndo);
+
+        // 同名 no-op：不触发任何事件
+        var afterUndo = structureChanges;
+        document.ApplyRename("RenamedFlow");
+        Assert.Equal(afterUndo, structureChanges);
+    }
+
+    [Fact]
+    public void ApplyRename_GraphUndoRestoresNodeEditsButNotTheName()
+    {
+        var document = CreateSubMachineDocument("KitchenStation", "KitchenStation");
+        var selfRef = Node(document, "Sub1");
+        document.SetNodeTitle(selfRef, "Prep step");
+        document.SelectedNode = selfRef;
+
+        var proxyNotifications = 0;
+        document.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(GraphDocumentViewModel.SelectedNodeSubMachineRef))
+                proxyNotifications++;
+        };
+
+        document.ApplyRename("KitchenPrep");
+        Assert.Equal("KitchenPrep", document.Name);
+        Assert.Equal("KitchenPrep", Node(document, "Sub1").SubMachineRef);
+        Assert.Equal("KitchenPrep", Node(document, "Sub2").SubMachineRef);
+        Assert.Equal("KitchenPrep", document.SelectedNodeSubMachineRef);
+        Assert.Equal(1, proxyNotifications);
+
+        // 圖形 Undo 只还原节点編輯，名稱维持新名
+        document.Undo();
+        Assert.Null(Node(document, "Sub1").Title);
+        Assert.Equal("KitchenPrep", document.Name);
+    }
+
+    [Fact]
+    public void ReplaceGraph_FromJsonOrReset_PreservesCurrentName()
+    {
+        var document = CreateDocument();
+        document.ApplyRename("KeptName");
+        var foreign = CreateDocument();
+        foreign.ApplyRename("OtherFlow");
+
+        document.LoadFromJson(foreign.ToJson());
+        Assert.Equal("KeptName", document.Name);
+
+        document.ResetToDefinition(foreign.ToDefinition());
+        Assert.Equal("KeptName", document.Name);
+
+        document.Undo();
+        document.Redo();
+        Assert.Equal("KeptName", document.Name);
+    }
+
+    [Fact]
+    public void ApplySubMachineRename_UpdatesAllReferencesNotifiesSelectionAndIsNoOpWhenUnreferenced()
+    {
+        var document = CreateSubMachineDocument("PizzaOrder", "KitchenStation");
+        var untouched = CreateSubMachineDocument("Unrelated", "KitchenStation");
+        var sub1 = Node(document, "Sub1");
+        document.SelectedNode = sub1;
+
+        var structureChanges = 0;
+        document.StructureChanged += (_, _) => structureChanges++;
+        var untouchedChanges = 0;
+        untouched.StructureChanged += (_, _) => untouchedChanges++;
+
+        var proxyNotifications = 0;
+        document.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(GraphDocumentViewModel.SelectedNodeSubMachineRef))
+                proxyNotifications++;
+        };
+
+        Assert.Equal(2, document.ApplySubMachineRename("KitchenStation", "KitchenPrep"));
+        Assert.Equal("KitchenPrep", sub1.SubMachineRef);
+        Assert.Equal("KitchenPrep", Node(document, "Sub2").SubMachineRef);
+        Assert.Equal("KitchenPrep", document.SelectedNodeSubMachineRef);
+        Assert.Equal(1, proxyNotifications);
+        Assert.Equal(1, structureChanges);
+        Assert.False(document.CanUndo);
+
+        // 無引用：回傳 0，不產生事件也不改圖
+        Assert.Equal(0, document.ApplySubMachineRename("KitchenStation", "KitchenPrep"));
+        Assert.Equal(1, structureChanges);
+        Assert.Equal(2, untouched.Nodes.Count(n => n.SubMachineRef == "KitchenStation"));
+        Assert.Equal(0, untouchedChanges);
+    }
+
     public void Dispose()
     {
         foreach (var path in _tempFiles)

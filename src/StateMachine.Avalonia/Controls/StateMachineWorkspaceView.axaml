@@ -23,10 +23,20 @@
       <Grid ColumnDefinitions="*,Auto" Margin="{Binding Indent}">
         <Button Grid.Column="0"
                 Classes="treeRow"
+                Classes.selected="{Binding IsSelected}"
+                IsVisible="{Binding !IsEditing}"
                 ToolTip.Tip="{Binding StateText}"
                 AutomationProperties.Name="{Binding Name}"
                 Command="{Binding #WorkspaceRoot.DataContext.OpenTreeItemCommand}"
                 CommandParameter="{Binding}">
+          <Button.ContextMenu>
+            <ContextMenu Opening="OnTreeItemContextMenuOpening">
+              <MenuItem Header="重新命名"
+                        InputGesture="F2"
+                        AutomationProperties.Name="重新命名"
+                        Click="OnTreeItemRenameMenuClick" />
+            </ContextMenu>
+          </Button.ContextMenu>
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
             <Ellipse Grid.Column="0"
                      Width="9" Height="9"
@@ -52,6 +62,15 @@
             </Border>
           </Grid>
         </Button>
+        <!-- 內聯改名：與列按鈕同層（放在 Button 內會被按鈕攔截點擊與按鍵） -->
+        <TextBox Grid.Column="0"
+                 IsVisible="{Binding IsEditing}"
+                 Text="{Binding RenameDraft, Mode=TwoWay}"
+                 ToolTip.Tip="Enter 套用、Esc 取消"
+                 AutomationProperties.Name="重新命名文件"
+                 PlaceholderText="狀態機名稱"
+                 Padding="4,1"
+                 VerticalAlignment="Center" />
         <Button Grid.Column="1"
                 Classes="toolbarIcon"
                 Margin="4,0,0,0"
@@ -359,7 +378,8 @@
               BorderThickness="0,0,1,0"
               Padding="8">
         <DockPanel LastChildFill="True">
-          <ItemsControl DockPanel.Dock="Top"
+          <ItemsControl x:Name="MachineTreeList"
+                        DockPanel.Dock="Top"
                         ItemsSource="{Binding TreeItems}"
                         ItemTemplate="{StaticResource TreeNodeTemplate}"
                         MaxHeight="360" />

@@ -21,6 +21,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     private IRootDock _dockLayout;
     private readonly Dictionary<IDocumentDock, WorkspacePaneViewModel> _paneCache = new();
     private bool _suppressLayoutModeChange;
+    private bool _suppressTreeRebuild;
     private bool _isSyncingFromDock;
     private bool _disposed;
 
@@ -47,6 +48,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
     public IRelayCommand<string?> CreateNewDocumentCommand { get; }
     public IRelayCommand CloneActiveDocumentCommand { get; }
+    public IRelayCommand<string?> RenameActiveDocumentCommand { get; }
     public IRelayCommand<GraphDocumentViewModel?> RemoveDocumentCommand { get; }
     public IRelayCommand<string?> OpenDocumentFromFileCommand { get; }
     public IRelayCommand<GraphDocumentViewModel?> ReloadDocumentFromFileCommand { get; }
@@ -159,6 +161,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
 
         CreateNewDocumentCommand = new RelayCommand<string?>(name => CreateNewDocument(name));
         CloneActiveDocumentCommand = new RelayCommand(() => CloneDocument());
+        RenameActiveDocumentCommand = new RelayCommand<string?>(name => RenameDocument(ActiveDocument, name));
         RemoveDocumentCommand = new RelayCommand<GraphDocumentViewModel?>(document => RemoveDocument(document));
         OpenDocumentFromFileCommand = new RelayCommand<string?>(path => OpenDocumentFromFile(path));
         ReloadDocumentFromFileCommand = new RelayCommand<GraphDocumentViewModel?>(document => ReloadDocumentFromFile(document));
@@ -210,6 +213,7 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     {
         ConnectionSource = value?.SelectedNode;
         UpdateRecentTransitions();
+        UpdateTreeSelection();
 
         if (!_isSyncingFromDock && value is not null && FindDockDocument(value) is var (dock, dockDoc))
         {
@@ -640,6 +644,81 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         return true;
     }
 
+    /// <summary>
+    /// 工作區層級改名：驗證識別字與跨文件唯一性，更新目標文件名稱、級聯修正其他文件的
+    /// SubMachineRef，並同步 Dock 標題/Id 與左側機器樹。失敗時不產生任何狀態變更。
+    /// 不納入單文件 Undo 棧（避免跨文件撞名、Dock 標題脫鉤與斷鏈）。
+    /// </summary>
+    public bool RenameDocument(GraphDocumentViewModel? document, string? newName)
+    {
+        DocumentOperationError = null;
+
+        if (document is null || !Documents.Contains(document))
+            return false;
+
+        if (!CanEditDocuments)
+        {
+            DocumentOperationError = "只有在 Design 模式且非唯讀監控時才能改名。";
+            return false;
+        }
+
+        if (_coordinator is not null)
+        {
+            // 執行期快照以 document.Name 對應站別，改名會斷掉 runtime 綁定。
+            DocumentOperationError = "已掛載 ScanCoordinator，請先停止執行或改用離線 Designer 再改名。";
+            return false;
+        }
+
+        var trimmed = newName?.Trim() ?? string.Empty;
+        if (string.Equals(trimmed, document.Name, StringComparison.Ordinal))
+            return false;
+
+        if (!GraphValidator.IsValidIdentifier(trimmed))
+        {
+            DocumentOperationError = $"名稱 '{newName}' 不是合法的狀態機識別字。";
+            return false;
+        }
+
+        if (!IsNameAvailable(trimmed))
+        {
+            DocumentOperationError = $"文件名稱 '{trimmed}' 已存在。";
+            return false;
+        }
+
+        var oldName = document.Name;
+        _suppressTreeRebuild = true;
+        try
+        {
+            document.ApplyRename(trimmed);
+            foreach (var other in Documents)
+            {
+                if (!ReferenceEquals(other, document))
+                    other.ApplySubMachineRename(oldName, trimmed);
+            }
+
+            foreach (var dock in DockFactory.GetAllDocumentDocks(DockLayout))
+            {
+                if (dock.VisibleDockables is null)
+                    continue;
+                foreach (var dockDoc in dock.VisibleDockables.OfType<GraphDockDocument>())
+                {
+                    if (!ReferenceEquals(dockDoc.Document, document))
+                        continue;
+                    dockDoc.Title = trimmed;
+                    dockDoc.Id = trimmed;
+                }
+            }
+        }
+        finally
+        {
+            _suppressTreeRebuild = false;
+        }
+
+        BuildTree();
+        SyncFromDockTree();
+        return true;
+    }
+
     public bool RemoveDocument(GraphDocumentViewModel? document = null)
     {
         if (!CanEditDocuments)
@@ -871,6 +950,14 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
             RuntimeSnapshotPoller.CollectSnapshots(system, _fallbackSnapshotIndex);
             UpdateTreeStates(_fallbackSnapshotIndex);
         }
+
+        UpdateTreeSelection();
+    }
+
+    private void UpdateTreeSelection()
+    {
+        foreach (var item in TreeItems)
+            item.IsSelected = ReferenceEquals(item.Document, ActiveDocument);
     }
 
     private static bool CreatesCycle(
@@ -1171,7 +1258,11 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         document.AddTransition(ConnectionSource, ConnectionTarget, ConnectionPort);
     }
 
-    private void OnDocumentStructureChanged(object? sender, EventArgs e) => BuildTree();
+    private void OnDocumentStructureChanged(object? sender, EventArgs e)
+    {
+        if (!_suppressTreeRebuild)
+            BuildTree();
+    }
 
     [RelayCommand]
     private void OpenTreeItem(MachineTreeItemViewModel? item) => OpenDocument(item?.Name);

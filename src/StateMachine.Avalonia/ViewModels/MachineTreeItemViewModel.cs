@@ -13,6 +13,29 @@ public sealed partial class MachineTreeItemViewModel : ObservableObject
 
     public GraphDocumentViewModel? Document { get; internal set; }
 
+    /// <summary>是否正在內聯改名（全樹至多一列為 true，僅 Design 且非唯讀時可進入）。</summary>
+    [ObservableProperty]
+    private bool _isEditing;
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    /// <summary>改名草稿（僅編輯中有意義）。</summary>
+    [ObservableProperty]
+    private string _renameDraft = string.Empty;
+
+    public void BeginRename()
+    {
+        RenameDraft = Name;
+        IsEditing = true;
+    }
+
+    public void CancelRename()
+    {
+        IsEditing = false;
+        RenameDraft = Name;
+    }
+
     public ObservableCollection<MachineTreeItemViewModel> Children { get; } = [];
 
     public int Depth { get; internal set; }

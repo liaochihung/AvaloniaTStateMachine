@@ -29,8 +29,17 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
 
     public event EventHandler? StructureChanged;
 
-    public required string Name { get; init; }
     public string? GraphNamespace { get; set; }
+
+    private string _name = string.Empty;
+
+    /// <summary>狀態機名稱。唯一建立入口是 <see cref="FromDefinition"/> / <see cref="CreateBlank"/>；
+    /// 之後的變更只經 <see cref="ApplyRename"/>（工作區層級的 RenameDocument 呼叫）。</summary>
+    public string Name
+    {
+        get => _name;
+        private set => SetProperty(ref _name, value);
+    }
 
     [ObservableProperty]
     private int _version = 1;
@@ -928,6 +937,66 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     }
 
     // ------------------------------------------------------------
+    // Rename (workspace-level; intentionally excluded from per-document Undo)
+    // ------------------------------------------------------------
+
+    /// <summary>
+    /// 改名：不推 Undo 棧（名稱屬工作區層級唯一性，納入單文件 Undo 會造成跨文件撞名與斷鏈）。
+    /// 同時更新本文件中以自身舊名為 <c>SubMachineRef</c> 的節點。識別字與唯一性驗證由工作區層負責。
+    /// </summary>
+    internal void ApplyRename(string newName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newName);
+
+        var oldName = Name;
+        if (string.Equals(oldName, newName, StringComparison.Ordinal))
+            return;
+
+        Name = newName;
+        UpdateSubMachineReferences(oldName, newName);
+        RefreshDiagnostics();
+        StructureChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 將所有 <c>SubMachineRef == oldName</c> 的節點改指向 <c>newName</c>，回傳受影響節點數；
+    /// 沒有任何引用時回傳 0，且不產生任何變化（不推 Undo、不觸發事件）。
+    /// </summary>
+    internal int ApplySubMachineRename(string oldName, string newName)
+    {
+        var affected = UpdateSubMachineReferences(oldName, newName);
+        if (affected == 0)
+            return 0;
+
+        RefreshDiagnostics();
+        StructureChanged?.Invoke(this, EventArgs.Empty);
+        return affected;
+    }
+
+    private int UpdateSubMachineReferences(string oldName, string newName)
+    {
+        var affected = 0;
+        var selectedAffected = false;
+        foreach (var node in Nodes)
+        {
+            if (!string.Equals(node.SubMachineRef, oldName, StringComparison.Ordinal))
+                continue;
+            node.SubMachineRef = newName;
+            affected++;
+            if (ReferenceEquals(node, SelectedNode))
+                selectedAffected = true;
+        }
+
+        if (affected == 0)
+            return 0;
+
+        if (selectedAffected && SelectedNode is not null)
+            OnPropertyChanged(nameof(SelectedNodeSubMachineRef));
+
+        return affected;
+    }
+
+    // ------------------------------------------------------------
     // JSON persistence
     // ------------------------------------------------------------
 
@@ -1130,6 +1199,10 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         RefreshDiagnostics();
     }
 
+    /// <summary>
+    /// Undo/Redo、ResetToDefinition、LoadFromJson 共用的圖形置換。<c>Name</c> 刻意不在此覆寫：
+    /// 改名屬工作區層級操作，圖形歷史不應把名稱改回舊值。
+    /// </summary>
     private void ReplaceGraph(StateMachineDefinition definition)
     {
         BuildGraph(definition);

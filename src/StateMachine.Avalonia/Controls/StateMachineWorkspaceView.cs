@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using StateMachine.Avalonia.Docking;
 using StateMachine.Avalonia.ViewModels;
@@ -34,6 +35,9 @@ public partial class StateMachineWorkspaceView : UserControl
         DockHost.DataTemplates.Add(WorkspaceDockFactory.CreateDocumentTemplate());
         DataContextChanged += OnDataContextChanged;
         AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Bubble, handledEventsToo: false);
+        MachineTreeList.AddHandler(InputElement.PointerPressedEvent, OnTreeItemDoublePress, RoutingStrategies.Tunnel, handledEventsToo: true);
+        MachineTreeList.AddHandler(InputElement.KeyDownEvent, OnTreeListKeyDown, RoutingStrategies.Bubble, handledEventsToo: false);
+        MachineTreeList.AddHandler(InputElement.LostFocusEvent, OnTreeItemLostFocus, RoutingStrategies.Bubble, handledEventsToo: false);
         ToolboxPanel.AddHandler(PointerPressedEvent, OnToolboxButtonPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         ToolboxPanel.AddHandler(PointerMovedEvent, OnToolboxButtonPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         ToolboxPanel.AddHandler(PointerReleasedEvent, OnToolboxButtonPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -74,7 +78,178 @@ public partial class StateMachineWorkspaceView : UserControl
     {
         if (e.PropertyName == nameof(StateMachineWorkspaceViewModel.DockLayout) && _attachedWorkspace is not null)
             DockHost.Layout = _attachedWorkspace.DockLayout;
+        else if (e.PropertyName is nameof(StateMachineWorkspaceViewModel.EditorMode)
+                 or nameof(StateMachineWorkspaceViewModel.IsReadOnlyMonitor))
+            CancelTreeRenames();
     }
+
+    // ------------------------------------------------------------
+    // Machine tree inline rename (Design mode only)
+    // ------------------------------------------------------------
+
+    private void OnTreeItemDoublePress(object? sender, PointerPressedEventArgs e)
+    {
+        // Avalonia 僅在元素掛了 Tap 手勢辨識器時才拋 DoubleTapped；滑鼠雙擊可靠來源是指針的 ClickCount。
+        if (e.ClickCount < 2 || !e.GetCurrentPoint(MachineTreeList).Properties.IsLeftButtonPressed)
+            return;
+
+        if (e.Source is not Visual source)
+            return;
+
+        if (source.FindAncestorOfType<TextBox>(includeSelf: true) is not null)
+            return;
+
+        if (source.FindAncestorOfType<Button>(includeSelf: true) is not { } button || !button.Classes.Contains("treeRow"))
+            return;
+
+        if (FindTreeItem(source) is not { } item || item.IsEditing)
+            return;
+
+        if (BeginTreeRename(item))
+            e.Handled = true;
+    }
+
+    private void OnTreeListKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (FindTreeItem(e.Source as Visual) is not { } item)
+            return;
+
+        if (e.Key == Key.F2 && !item.IsEditing)
+        {
+            if (BeginTreeRename(item))
+                e.Handled = true;
+            return;
+        }
+
+        if (!item.IsEditing)
+            return;
+
+        switch (e.Key)
+        {
+            case Key.Enter:
+                TryCommitTreeRename(item);
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                // 先退編輯讓輸入框隱藏並移開焦點，避免隨後的 LostFocus 誤提交。
+                item.CancelRename();
+                if (Workspace is { } workspace)
+                    workspace.DocumentOperationError = null;
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void OnTreeItemLostFocus(object? sender, FocusChangedEventArgs e)
+    {
+        // 僅處理編輯框本身的失焦：進入編輯時隱藏原列按鈕也會觸發 LostFocus，不能誤判為提交。
+        if ((e.Source as Visual)?.FindAncestorOfType<TextBox>(includeSelf: true) is null)
+            return;
+
+        if (FindTreeItem(e.Source as Visual) is not { } item || !item.IsEditing)
+            return;
+
+        if (!TryCommitTreeRename(item))
+        {
+            item.CancelRename();
+            if (Workspace is { } workspace)
+                workspace.DocumentOperationError = null;
+        }
+    }
+
+    private void OnTreeItemContextMenuOpening(object? sender, CancelEventArgs e)
+    {
+        if (Workspace is not { IsDesignMode: true, IsReadOnlyMonitor: false })
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        if (sender is ContextMenu menu
+            && (menu.DataContext ?? menu.PlacementTarget?.DataContext) is MachineTreeItemViewModel item
+            && (item.Document is null || item.IsEditing))
+            e.Cancel = true;
+    }
+
+    private void OnTreeItemRenameMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem menuItem
+            && (menuItem.DataContext ?? (menuItem.Parent as ContextMenu)?.PlacementTarget?.DataContext) is MachineTreeItemViewModel item)
+            BeginTreeRename(item);
+    }
+
+    private bool BeginTreeRename(MachineTreeItemViewModel item)
+    {
+        if (item.IsEditing)
+            return false;
+
+        if (Workspace is not { } workspace
+            || !workspace.IsDesignMode
+            || workspace.IsReadOnlyMonitor
+            || item.Document is null)
+            return false;
+
+        foreach (var other in workspace.TreeItems)
+        {
+            if (!ReferenceEquals(other, item) && other.IsEditing)
+                other.CancelRename();
+        }
+
+        item.BeginRename();
+
+        // 等模板完成 IsVisible 更新後再聚焦。
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (item.IsEditing && FindTreeRenameBox(item) is { } box)
+            {
+                box.Focus();
+                box.SelectAll();
+            }
+        }, DispatcherPriority.Input);
+
+        return true;
+    }
+
+    private bool TryCommitTreeRename(MachineTreeItemViewModel item)
+    {
+        if (!item.IsEditing || Workspace is not { } workspace)
+            return false;
+
+        if (workspace.RenameDocument(item.Document, item.RenameDraft) || workspace.DocumentOperationError is null)
+        {
+            item.CancelRename();
+            return true;
+        }
+
+        return false;
+    }
+
+    private void CancelTreeRenames()
+    {
+        if (_attachedWorkspace is not { } workspace)
+            return;
+
+        foreach (var item in workspace.TreeItems)
+        {
+            if (item.IsEditing)
+                item.CancelRename();
+        }
+    }
+
+    private static MachineTreeItemViewModel? FindTreeItem(Visual? source)
+    {
+        for (var node = source; node is not null; node = node.GetVisualParent())
+        {
+            if (node.DataContext is MachineTreeItemViewModel item)
+                return item;
+        }
+        return null;
+    }
+
+    private TextBox? FindTreeRenameBox(MachineTreeItemViewModel item) =>
+        MachineTreeList.GetVisualDescendants()
+            .OfType<TextBox>()
+            .FirstOrDefault(box => ReferenceEquals(box.DataContext, item));
 
     private void OnWorkspaceOpenCodeRequested(object? sender, OpenCodeRequestedEventArgs e) =>
         OpenCodeRequested?.Invoke(this, e);

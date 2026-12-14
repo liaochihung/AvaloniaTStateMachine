@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.Reflection;
 using StateMachine.Avalonia.Controls;
+using StateMachine.Avalonia.Docking;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
 using Xunit;
@@ -1001,6 +1002,197 @@ public class WorkspaceViewModelTests
         workspace.RemoveDocumentCommand.Execute(null);
         Assert.DoesNotContain("FlowACopy1", workspace.Documents.Select(d => d.Name));
         Assert.Equal(2, workspace.Documents.Count);
+    }
+
+    private static GraphDocumentViewModel MakeParentWithSubRef(string parentName, string subMachineRef) =>
+        GraphDocumentViewModel.FromDefinition(new StateMachineBuilder(parentName)
+            .Start("start")
+            .SubMachine("child", subMachineRef)
+            .Stop("stop")
+            .Transition("start", "child")
+            .Transition("child", "stop")
+            .BuildDefinition());
+
+    private static GraphDockDocument FindDockDocument(
+        StateMachineWorkspaceViewModel workspace,
+        GraphDocumentViewModel document) =>
+        workspace.DockFactory.GetAllDocumentDocks(workspace.DockLayout)
+            .SelectMany(dock => dock.VisibleDockables?.OfType<GraphDockDocument>() ?? Enumerable.Empty<GraphDockDocument>())
+            .Single(dockDoc => ReferenceEquals(dockDoc.Document, document));
+
+    [Fact]
+    public void RenameDocument_UpdatesNameTreeAndCascadesSubMachineReferences()
+    {
+        var child = MakeDocument("KitchenStation", ("start", "work"), ("work", "stop"));
+        var parent = MakeParentWithSubRef("PizzaOrder", "KitchenStation");
+        using var workspace = CreateDesignWorkspace(parent, child);
+
+        var beforeRename = TreeItem(workspace, "KitchenStation");
+        Assert.Equal(1, beforeRename.Depth);
+
+        workspace.OpenDocument("KitchenStation");
+        workspace.RenameActiveDocumentCommand.Execute("KitchenPrep");
+
+        Assert.Null(workspace.DocumentOperationError);
+        Assert.Equal("KitchenPrep", child.Name);
+        Assert.Contains("KitchenPrep", workspace.Documents.Select(d => d.Name));
+        Assert.DoesNotContain("KitchenStation", workspace.Documents.Select(d => d.Name));
+        Assert.Equal(2, workspace.Documents.Count);
+        Assert.Equal("KitchenPrep", parent.Nodes.Single(n => n.Kind == NodeKind.SubMachine).SubMachineRef);
+
+        // 巢狀父子結構在改名後仍成立
+        var renamedChild = TreeItem(workspace, "KitchenPrep");
+        var parentItem = TreeItem(workspace, "PizzaOrder");
+        Assert.Equal(1, renamedChild.Depth);
+        Assert.Contains(renamedChild, parentItem.Children);
+
+        // 同名 no-op：安全回傳 false，不產生变化
+        Assert.False(workspace.RenameDocument(child, "KitchenPrep"));
+        Assert.Null(workspace.DocumentOperationError);
+    }
+
+    [Fact]
+    public void RenameDocument_UpdatesOwnSelfReferenceAndDockTitleAndId()
+    {
+        var selfRef = MakeParentWithSubRef("KitchenStation", "KitchenStation");
+        using var workspace = CreateDesignWorkspace(selfRef);
+        workspace.OpenDocument("KitchenStation");
+        var dockDoc = FindDockDocument(workspace, selfRef);
+        Assert.Equal("KitchenStation", dockDoc.Title);
+        Assert.Equal("KitchenStation", dockDoc.Id);
+
+        Assert.True(workspace.RenameDocument(selfRef, "KitchenPrep"));
+
+        Assert.Equal("KitchenPrep", selfRef.Name);
+        Assert.Equal("KitchenPrep", selfRef.Nodes.Single(n => n.Kind == NodeKind.SubMachine).SubMachineRef);
+        Assert.Equal("KitchenPrep", dockDoc.Title);
+        Assert.Equal("KitchenPrep", dockDoc.Id);
+        Assert.Same(selfRef, workspace.ActiveDocument);
+        Assert.Contains(selfRef, workspace.ActivePane!.Tabs);
+    }
+
+    [Fact]
+    public void RenameDocument_RejectsInvalidDuplicatesAndMissingDocumentWithoutChanges()
+    {
+        var child = MakeDocument("KitchenStation", ("start", "work"), ("work", "stop"));
+        var other = MakeDocument("OtherFlow", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateDesignWorkspace(child, other);
+        workspace.OpenDocument("KitchenStation");
+        var nodeIdsBefore = child.Nodes.Select(n => n.Id).ToList();
+
+        Assert.False(workspace.RenameDocument(null, "Whatever"));
+        Assert.Null(workspace.DocumentOperationError);
+        Assert.False(workspace.RenameDocument(MakeDocument("NotRegistered"), "Whatever"));
+        Assert.Null(workspace.DocumentOperationError);
+
+        Assert.False(workspace.RenameDocument(child, "KitchenStation"));
+        Assert.False(workspace.RenameDocument(child, "  KitchenStation  "));
+        Assert.Null(workspace.DocumentOperationError);
+
+        foreach (var invalid in new[] { "Pizza Prep", "", "   ", "1Kitchen", "Kitchen-New", "class" })
+        {
+            Assert.False(workspace.RenameDocument(child, invalid));
+            Assert.Contains("識別字", workspace.DocumentOperationError);
+        }
+
+        Assert.False(workspace.RenameDocument(child, "OtherFlow"));
+        Assert.Contains("已存在", workspace.DocumentOperationError);
+
+        Assert.Equal("KitchenStation", child.Name);
+        Assert.Equal(nodeIdsBefore, child.Nodes.Select(n => n.Id));
+        Assert.Equal(2, workspace.Documents.Count);
+        Assert.Equal(2, workspace.TreeItems.Count);
+        Assert.Equal("KitchenStation", FindDockDocument(workspace, child).Title);
+    }
+
+    [Fact]
+    public void RenameDocument_IsBlockedInMonitorReadOnlyAndCoordinatorAttached()
+    {
+        var document = MakeDocument("StationA", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateDesignWorkspace(document);
+        Assert.True(workspace.RenameDocument(document, "StationB"));
+
+        workspace.EditorMode = EditorMode.Monitor;
+        Assert.False(workspace.RenameDocument(document, "StationC"));
+        Assert.Contains("Design", workspace.DocumentOperationError);
+
+        workspace.IsReadOnlyMonitor = true;
+        Assert.Equal(EditorMode.Monitor, workspace.EditorMode);
+        Assert.False(workspace.RenameDocument(document, "StationD"));
+
+        workspace.IsReadOnlyMonitor = false;
+        workspace.EditorMode = EditorMode.Design;
+
+        using var coordinator = new ScanCoordinator();
+        coordinator.AddStation(new StateMachineBuilder("StationB")
+            .Start("start")
+            .Step("work", onTick: _ => StepOutcome.Stay)
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop")
+            .BuildInstance());
+        workspace.AttachCoordinator(coordinator);
+
+        Assert.False(workspace.RenameDocument(document, "StationE"));
+        Assert.Contains("ScanCoordinator", workspace.DocumentOperationError);
+        Assert.Equal("StationB", document.Name);
+        Assert.Equal("StationB", TreeItem(workspace, "StationB").Name);
+        Assert.Single(workspace.Documents);
+    }
+
+    [Fact]
+    public void RenameDocument_TrimsWhitespaceAndSaveWritesRenamedName()
+    {
+        var path = TempJsonPath();
+        try
+        {
+            var child = MakeDocument("KitchenStation", ("start", "work"), ("work", "stop"));
+            var parent = MakeParentWithSubRef("PizzaOrder", "KitchenStation");
+            using var workspace = CreateDesignWorkspace(child, parent);
+            child.SaveToFile(path);
+
+            Assert.True(workspace.RenameDocument(child, "  KitchenPrep  "));
+            Assert.Equal("KitchenPrep", child.Name);
+
+            child.SaveToFile(path);
+            var json = File.ReadAllText(path);
+            Assert.Contains("\"name\": \"KitchenPrep\"", json);
+            Assert.DoesNotContain("KitchenStation", json);
+            Assert.Equal("KitchenPrep", parent.Nodes.Single(n => n.Kind == NodeKind.SubMachine).SubMachineRef);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void TreeItems_IsSelectedTracksActiveDocumentAcrossOpenSwitchRenameAndClose()
+    {
+        var docA = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+        var docB = MakeDocument("FlowB", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateDesignWorkspace(docA, docB);
+
+        Assert.False(TreeItem(workspace, "FlowA").IsSelected);
+        Assert.False(TreeItem(workspace, "FlowB").IsSelected);
+
+        workspace.OpenDocument("FlowA");
+        Assert.True(TreeItem(workspace, "FlowA").IsSelected);
+        Assert.False(TreeItem(workspace, "FlowB").IsSelected);
+
+        workspace.OpenDocument("FlowB");
+        Assert.False(TreeItem(workspace, "FlowA").IsSelected);
+        Assert.True(TreeItem(workspace, "FlowB").IsSelected);
+
+        Assert.True(workspace.RenameDocument(docB, "FlowBRenamed"));
+        Assert.False(TreeItem(workspace, "FlowA").IsSelected);
+        Assert.True(TreeItem(workspace, "FlowBRenamed").IsSelected);
+
+        workspace.Panes[0].CloseTab(docB);
+        workspace.Panes[0].CloseTab(docA);
+        Assert.Null(workspace.ActiveDocument);
+        Assert.False(TreeItem(workspace, "FlowA").IsSelected);
+        Assert.False(TreeItem(workspace, "FlowBRenamed").IsSelected);
     }
 
     private static StateMachineWorkspaceViewModel CreateDesignWorkspace(params GraphDocumentViewModel[] documents)
