@@ -1111,4 +1111,67 @@ public sealed class HmiSupervisoryTests
             await vm.ShutdownAsync();
         }
     }
+
+    [Fact]
+    public async Task StepOnce_WithDefaultDwell_AdvancesPastInitializeWithoutGettingStuck()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // 保留預設 StepDwellMs=350ms 且不推進 FakeTime，驗證 StepOnce 可單步跨過所有 dwell 節點
+            Assert.Equal(ShopControlInterlock.DefaultStepDwellMs, vm.Simulation.ShopStatus.StepDwellMs);
+
+            await vm.SetModeCommand.ExecuteAsync(SystemMode.Manual);
+            await vm.StepOnceCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Paused, vm.SystemState);
+            Assert.Equal("Initialize", vm.Simulation.PizzaOrder.CurrentNodeId);
+
+            await vm.StepOnceCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Paused, vm.SystemState);
+            Assert.Equal("WaitForCall", vm.Simulation.PizzaOrder.CurrentNodeId);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Workspace_LocksToMonitorWhenNotStandby_AndUnlocksInStandby()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // Standby：允許切換至 Design 模式編輯
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+            Assert.False(vm.Workspace.IsReadOnlyMonitor);
+            vm.Workspace.EditorMode = StateMachine.Avalonia.ViewModels.EditorMode.Design;
+            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Design, vm.Workspace.EditorMode);
+
+            // Start 進入 Running：強制鎖回 Monitor 且禁止再切回 Design
+            await vm.StartCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Running, vm.SystemState);
+            Assert.True(vm.Workspace.IsReadOnlyMonitor);
+            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Monitor, vm.Workspace.EditorMode);
+
+            vm.Workspace.EditorMode = StateMachine.Avalonia.ViewModels.EditorMode.Design;
+            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Monitor, vm.Workspace.EditorMode);
+
+            // Pause 後仍非 Standby，繼續鎖定 Monitor
+            await vm.PauseCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Paused, vm.SystemState);
+            Assert.True(vm.Workspace.IsReadOnlyMonitor);
+
+            // Stop 回到 Standby：解鎖可重新切入 Design
+            await vm.StopCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+            Assert.False(vm.Workspace.IsReadOnlyMonitor);
+            vm.Workspace.EditorMode = StateMachine.Avalonia.ViewModels.EditorMode.Design;
+            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Design, vm.Workspace.EditorMode);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
 }

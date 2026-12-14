@@ -45,7 +45,7 @@ public sealed class ShopControlInterlock : IShopControlStatus
     public long IncomingCallSequence { get; set; }
 
     public bool DwellElapsed(StepContext context) =>
-        context.StepElapsed >= TimeSpan.FromMilliseconds(StepDwellMs);
+        context.IsStepOnce || context.StepElapsed >= TimeSpan.FromMilliseconds(StepDwellMs);
 }
 
 public interface IOrderStationStatus

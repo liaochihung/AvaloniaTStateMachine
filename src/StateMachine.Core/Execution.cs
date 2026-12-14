@@ -44,7 +44,7 @@ public readonly record struct StepOutcome
         new(StepOutcomeKind.Fault, null, code, message);
 }
 
-public readonly record struct StepContext(string MachineName, string NodeId, TimeSpan StepElapsed);
+public readonly record struct StepContext(string MachineName, string NodeId, TimeSpan StepElapsed, bool IsStepOnce = false);
 
 public readonly record struct DecisionContext(string MachineName, string NodeId);
 

@@ -383,6 +383,7 @@ public sealed partial class MainViewModel : ViewModelBase
         SystemState = supervisory.State;
         SystemMode = supervisory.Mode;
         _capabilities = supervisory.Capabilities;
+        Workspace.IsReadOnlyMonitor = SystemState != SystemState.Standby;
         SyncAlarmProjections(supervisory);
 
         if (!Equals(previousCapabilities, _capabilities) ||

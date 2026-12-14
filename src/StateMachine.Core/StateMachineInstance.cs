@@ -255,7 +255,7 @@ public class StateMachineInstance
         switch (node.Kind)
         {
             case NodeKind.Step:
-                return TickStep(node);
+                return TickStep(node, stepOnce);
             case NodeKind.Decision:
                 return TickDecision(node);
             case NodeKind.SubMachine:
@@ -266,7 +266,7 @@ public class StateMachineInstance
         }
     }
 
-    private bool TickStep(NodeDefinition node)
+    private bool TickStep(NodeDefinition node, bool stepOnce)
     {
         var elapsed = StepElapsedNow();
         if (node.TimeoutMs is > 0 && elapsed > TimeSpan.FromMilliseconds(node.TimeoutMs.Value))
@@ -284,7 +284,7 @@ public class StateMachineInstance
             return true;
         }
 
-        var context = new StepContext(_definition.Name, node.Id, elapsed);
+        var context = new StepContext(_definition.Name, node.Id, elapsed, stepOnce);
 
         StepOutcome outcome;
         try
