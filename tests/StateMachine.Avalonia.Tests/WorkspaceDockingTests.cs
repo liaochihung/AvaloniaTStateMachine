@@ -257,4 +257,246 @@ public class WorkspaceDockingTests(HeadlessSessionFixture fixture) : IClassFixtu
             vm.Shutdown();
         }
     }
+
+    [Theory]
+    [InlineData(DockOperation.Fill)]
+    [InlineData(DockOperation.Right)]
+    public async Task DragFloatingDocumentBackToMainPane_AutoClosesEmptyFloatingWindow(DockOperation targetOperation)
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var docA = MakeDocument("MachineA");
+            var docB = MakeDocument("MachineB");
+            using var workspace = CreateWorkspace(docA, docB);
+
+            workspace.ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
+            workspace.Panes[0].OpenTab(docA);
+            workspace.Panes[1].OpenTab(docB);
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var mainWindow = new Window { Width = 1200, Height = 800, Content = view };
+            mainWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var mainPaneDock = workspace.Panes[0].Dock!;
+            var dockDocB = workspace.Panes[1].Dock!.VisibleDockables!
+                .OfType<GraphDockDocument>()
+                .Single();
+
+            workspace.DockFactory.SplitToWindow(workspace.Panes[1].Dock!, dockDocB, 100, 100, 400, 300);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(workspace.DockLayout.Windows!);
+
+            var dockManager = new DockManager(new DockService());
+            Assert.True(dockManager.ValidateDockable(dockDocB, mainPaneDock, DragAction.Move, targetOperation, bExecute: true));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(workspace.DockLayout.Windows!);
+            Assert.Contains(workspace.Panes.SelectMany(p => p.Tabs), d => ReferenceEquals(d, docA));
+            Assert.Contains(workspace.Panes.SelectMany(p => p.Tabs), d => ReferenceEquals(d, docB));
+
+            mainWindow.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FloatDocumentDockThenDragDocumentBack_AutoClosesEmptyFloatingWindow()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var docA = MakeDocument("MachineA");
+            var docB = MakeDocument("MachineB");
+            using var workspace = CreateWorkspace(docA, docB);
+
+            workspace.ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
+            workspace.Panes[0].OpenTab(docA);
+            workspace.Panes[1].OpenTab(docB);
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var mainWindow = new Window { Width = 1200, Height = 800, Content = view };
+            mainWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var mainPaneDock = workspace.Panes[0].Dock!;
+            var secondPaneDock = workspace.Panes[1].Dock!;
+            var dockDocB = secondPaneDock.VisibleDockables!
+                .OfType<GraphDockDocument>()
+                .Single();
+
+            workspace.DockFactory.FloatDockable(secondPaneDock);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(workspace.DockLayout.Windows!);
+
+            var dockManager = new DockManager(new DockService());
+            Assert.True(dockManager.ValidateDockable(dockDocB, mainPaneDock, DragAction.Move, DockOperation.Fill, bExecute: true));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(workspace.DockLayout.Windows!);
+            Assert.Contains(workspace.Panes.SelectMany(p => p.Tabs), d => ReferenceEquals(d, docB));
+
+            mainWindow.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CloseLastTabInFloatingWindow_AutoClosesEmptyFloatingWindow()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var docA = MakeDocument("MachineA");
+            var docB = MakeDocument("MachineB");
+            using var workspace = CreateWorkspace(docA, docB);
+
+            workspace.ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
+            workspace.Panes[0].OpenTab(docA);
+            workspace.Panes[1].OpenTab(docB);
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var mainWindow = new Window { Width = 1200, Height = 800, Content = view };
+            mainWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var dockDocB = workspace.Panes[1].Dock!.VisibleDockables!
+                .OfType<GraphDockDocument>()
+                .Single();
+
+            workspace.DockFactory.FloatDockable(dockDocB);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(workspace.DockLayout.Windows!);
+
+            workspace.DockFactory.CloseDockable(dockDocB);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(workspace.DockLayout.Windows!);
+            Assert.Single(workspace.Panes);
+            Assert.Contains(docA, workspace.Panes[0].Tabs);
+
+            mainWindow.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DragOneOfTwoTabsFromFloatingWindow_KeepsWindowOpenUntilLastTabLeaves()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var docA = MakeDocument("MachineA");
+            var docB = MakeDocument("MachineB");
+            var docC = MakeDocument("MachineC");
+            using var workspace = CreateWorkspace(docA, docB, docC);
+
+            workspace.ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
+            workspace.Panes[0].OpenTab(docA);
+            workspace.Panes[1].OpenTab(docB);
+            workspace.Panes[1].OpenTab(docC);
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var mainWindow = new Window { Width = 1200, Height = 800, Content = view };
+            mainWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var mainPaneDock = workspace.Panes[0].Dock!;
+            var secondPaneDock = workspace.Panes[1].Dock!;
+            var dockDocB = secondPaneDock.VisibleDockables!.OfType<GraphDockDocument>().Single(d => ReferenceEquals(d.Document, docB));
+            var dockDocC = secondPaneDock.VisibleDockables!.OfType<GraphDockDocument>().Single(d => ReferenceEquals(d.Document, docC));
+
+            workspace.DockFactory.FloatDockable(secondPaneDock);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(workspace.DockLayout.Windows!);
+
+            var dockManager = new DockManager(new DockService());
+            Assert.True(dockManager.ValidateDockable(dockDocB, mainPaneDock, DragAction.Move, DockOperation.Fill, bExecute: true));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(workspace.DockLayout.Windows!);
+
+            Assert.True(dockManager.ValidateDockable(dockDocC, mainPaneDock, DragAction.Move, DockOperation.Fill, bExecute: true));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(workspace.DockLayout.Windows!);
+            Assert.Equal(3, workspace.Panes.SelectMany(p => p.Tabs).Count());
+
+            mainWindow.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DragFloatingDocumentDockBackToMainPane_AutoClosesEmptyFloatingWindow()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var docA = MakeDocument("MachineA");
+            var docB = MakeDocument("MachineB");
+            using var workspace = CreateWorkspace(docA, docB);
+
+            workspace.ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
+            workspace.Panes[0].OpenTab(docA);
+            workspace.Panes[1].OpenTab(docB);
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var mainWindow = new Window { Width = 1200, Height = 800, Content = view };
+            mainWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var mainPaneDock = workspace.Panes[0].Dock!;
+            var secondPaneDock = workspace.Panes[1].Dock!;
+
+            workspace.DockFactory.FloatDockable(secondPaneDock);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(workspace.DockLayout.Windows!);
+
+            var dockManager = new DockManager(new DockService());
+            Assert.True(dockManager.ValidateDockable(secondPaneDock, mainPaneDock, DragAction.Move, DockOperation.Right, bExecute: true));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(workspace.DockLayout.Windows!);
+            Assert.Equal(2, workspace.Panes.Count);
+            Assert.Contains(docA, workspace.Panes[0].Tabs);
+            Assert.Contains(docB, workspace.Panes[1].Tabs);
+
+            mainWindow.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task OpenFloatingDocumentInMainPane_AutoClosesEmptyFloatingWindow()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var docA = MakeDocument("MachineA");
+            var docB = MakeDocument("MachineB");
+            using var workspace = CreateWorkspace(docA, docB);
+
+            workspace.ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
+            workspace.Panes[0].OpenTab(docA);
+            workspace.Panes[1].OpenTab(docB);
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var mainWindow = new Window { Width = 1200, Height = 800, Content = view };
+            mainWindow.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var mainPane = workspace.Panes[0];
+            var dockDocB = workspace.Panes[1].Dock!.VisibleDockables!
+                .OfType<GraphDockDocument>()
+                .Single();
+
+            workspace.DockFactory.FloatDockable(dockDocB);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(workspace.DockLayout.Windows!);
+
+            mainPane.OpenTab(docB);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Empty(workspace.DockLayout.Windows!);
+            Assert.Single(workspace.Panes);
+            Assert.Contains(docA, workspace.Panes[0].Tabs);
+            Assert.Contains(docB, workspace.Panes[0].Tabs);
+
+            mainWindow.Close();
+        }, CancellationToken.None);
+    }
 }
