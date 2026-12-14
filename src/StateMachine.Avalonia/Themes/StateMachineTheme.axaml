@@ -35,6 +35,13 @@
           <SolidColorBrush x:Key="SmStatusIdle" Color="#94A3B8" />
           <SolidColorBrush x:Key="SmDangerFill" Color="#DC2626" />
           <SolidColorBrush x:Key="SmDangerHoverFill" Color="#B91C1C" />
+          <SolidColorBrush x:Key="SmClassicButtonFace" Color="#263244" />
+          <SolidColorBrush x:Key="SmClassicButtonHoverFace" Color="#334155" />
+          <SolidColorBrush x:Key="SmClassicButtonPressedFace" Color="#1B2433" />
+          <SolidColorBrush x:Key="SmClassicBevelLight" Color="#4B5E7A" />
+          <SolidColorBrush x:Key="SmClassicBevelInnerLight" Color="#36465E" />
+          <SolidColorBrush x:Key="SmClassicBevelInnerDark" Color="#0F172A" />
+          <SolidColorBrush x:Key="SmClassicBevelDark" Color="#020617" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Light">
@@ -61,15 +68,108 @@
           <SolidColorBrush x:Key="SmStatusIdle" Color="#64748B" />
           <SolidColorBrush x:Key="SmDangerFill" Color="#DC2626" />
           <SolidColorBrush x:Key="SmDangerHoverFill" Color="#B91C1C" />
+          <SolidColorBrush x:Key="SmClassicButtonFace" Color="#DFDFDF" />
+          <SolidColorBrush x:Key="SmClassicButtonHoverFace" Color="#E9E9E9" />
+          <SolidColorBrush x:Key="SmClassicButtonPressedFace" Color="#D0D0D0" />
+          <SolidColorBrush x:Key="SmClassicBevelLight" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SmClassicBevelInnerLight" Color="#EFEFEF" />
+          <SolidColorBrush x:Key="SmClassicBevelInnerDark" Color="#808080" />
+          <SolidColorBrush x:Key="SmClassicBevelDark" Color="#404040" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
+
+      <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+        <Setter Property="Background" Value="{DynamicResource SmClassicButtonFace}" />
+        <Setter Property="Foreground" Value="{DynamicResource SmTextPrimary}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Grid>
+              <Border Name="PART_OuterDark"
+                      BorderBrush="{DynamicResource SmClassicBevelDark}"
+                      BorderThickness="0,0,1,1" />
+              <Border Name="PART_OuterLight"
+                      BorderBrush="{DynamicResource SmClassicBevelLight}"
+                      BorderThickness="1,1,0,0" />
+              <Grid Name="PART_InnerBevelGrid" Margin="1">
+                <Border Name="PART_InnerDark"
+                        BorderBrush="{DynamicResource SmClassicBevelInnerDark}"
+                        BorderThickness="0,0,1,1" />
+                <Border Name="PART_InnerLight"
+                        BorderBrush="{DynamicResource SmClassicBevelInnerLight}"
+                        BorderThickness="1,1,0,0" />
+                <ContentPresenter Name="PART_ContentPresenter"
+                                  Margin="1"
+                                  Background="{TemplateBinding Background}"
+                                  BackgroundSizing="{TemplateBinding BackgroundSizing}"
+                                  BorderBrush="{TemplateBinding BorderBrush}"
+                                  BorderThickness="{TemplateBinding BorderThickness}"
+                                  CornerRadius="{TemplateBinding CornerRadius}"
+                                  Content="{TemplateBinding Content}"
+                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  Padding="{TemplateBinding Padding}"
+                                  RecognizesAccessKey="True"
+                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+              </Grid>
+            </Grid>
+          </ControlTemplate>
+        </Setter>
+
+        <Style Selector="^:pointerover">
+          <Setter Property="Background" Value="{DynamicResource SmClassicButtonHoverFace}" />
+        </Style>
+
+        <Style Selector="^:pressed">
+          <Setter Property="Background" Value="{DynamicResource SmClassicButtonPressedFace}" />
+        </Style>
+
+        <Style Selector="^:pressed /template/ Border#PART_OuterLight">
+          <Setter Property="BorderBrush" Value="{DynamicResource SmClassicBevelDark}" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#PART_OuterDark">
+          <Setter Property="BorderBrush" Value="{DynamicResource SmClassicBevelLight}" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#PART_InnerLight">
+          <Setter Property="BorderBrush" Value="{DynamicResource SmClassicBevelInnerDark}" />
+        </Style>
+        <Style Selector="^:pressed /template/ Border#PART_InnerDark">
+          <Setter Property="BorderBrush" Value="{DynamicResource SmClassicBevelInnerLight}" />
+        </Style>
+        <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="RenderTransform" Value="translate(1px, 1px)" />
+        </Style>
+
+        <Style Selector="^:disabled">
+          <Setter Property="Opacity" Value="0.5" />
+        </Style>
+
+        <Style Selector="^.treeRow /template/ Border#PART_OuterLight, ^.treeRow /template/ Border#PART_OuterDark, ^.treeRow /template/ Border#PART_InnerLight, ^.treeRow /template/ Border#PART_InnerDark, ^.diagRow /template/ Border#PART_OuterLight, ^.diagRow /template/ Border#PART_OuterDark, ^.diagRow /template/ Border#PART_InnerLight, ^.diagRow /template/ Border#PART_InnerDark">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^.treeRow /template/ Grid#PART_InnerBevelGrid, ^.diagRow /template/ Grid#PART_InnerBevelGrid">
+          <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style Selector="^.treeRow /template/ ContentPresenter#PART_ContentPresenter, ^.diagRow /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="Margin" Value="0" />
+        </Style>
+        <Style Selector="^.treeRow:pressed /template/ ContentPresenter#PART_ContentPresenter, ^.diagRow:pressed /template/ ContentPresenter#PART_ContentPresenter">
+          <Setter Property="RenderTransform" Value="none" />
+        </Style>
+      </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- Dock.Avalonia classic theme (dock control templates, drag targets, floating windows).
-       App 使用 ClassicTheme，故原 Depend on Fluent resources 的 DockFluentTheme 改為
-       Classic.Avalonia.Theme.Dock 套件的 classic Dock 樣式。 -->
-  <StyleInclude Source="avares://Classic.Avalonia.Theme.Dock/Classic.axaml" />
+  <!-- Dock.Avalonia control theme (dock control templates, drag targets, floating windows).
+       Relies on FluentTheme resources loaded by the host App. -->
+  <dock:DockFluentTheme />
 
   <!-- Official Avalonia ColorPicker Fluent theme -->
   <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
@@ -83,7 +183,7 @@
     <Setter Property="Padding" Value="8,4" />
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="0" />
     <Setter Property="FontSize" Value="12" />
   </Style>
 
@@ -93,7 +193,7 @@
     <Setter Property="MinHeight" Value="28" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="0" />
   </Style>
 
   <Style Selector="Button.estop">
@@ -102,7 +202,7 @@
     <Setter Property="FontWeight" Value="Bold" />
     <Setter Property="Padding" Value="12,4" />
     <Setter Property="MinHeight" Value="28" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="0" />
   </Style>
 
   <Style Selector="Button.estop:pointerover /template/ ContentPresenter">

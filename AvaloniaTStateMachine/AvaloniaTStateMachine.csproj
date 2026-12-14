@@ -22,8 +22,6 @@
       <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Classic.Avalonia.Theme" Version="12.0.1-beta1" />
-    <PackageReference Include="Classic.Avalonia.Theme.Dock" Version="12.0.1-beta1" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="$(CommunityToolkitMvvmVersion)" />
   </ItemGroup>
 

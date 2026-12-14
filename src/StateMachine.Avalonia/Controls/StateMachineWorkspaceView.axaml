@@ -359,11 +359,13 @@
               Background="{DynamicResource SmSurfacePanel}"
               BorderBrush="{DynamicResource SmBorderSubtle}"
               BorderThickness="1,0,0,0"
-              Padding="10">
+              Padding="10,10,0,10">
         <Grid>
           <!-- Design mode panel -->
-          <ScrollViewer IsVisible="{Binding IsDesignMode}">
-            <StackPanel Spacing="8">
+          <ScrollViewer IsVisible="{Binding IsDesignMode}"
+                        AllowAutoHide="False"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="8" Margin="0,0,12,0">
               <TextBlock Text="屬性檢查器" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
 
               <!-- Empty State -->
@@ -684,7 +686,7 @@
           </ScrollViewer>
 
           <!-- Monitor mode panel with virtualized ListBox -->
-          <DockPanel IsVisible="{Binding IsMonitorMode}" LastChildFill="True">
+          <DockPanel IsVisible="{Binding IsMonitorMode}" LastChildFill="True" Margin="0,0,10,0">
             <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
               <TextBlock Text="狀態摘要" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />
               <Border Background="{DynamicResource SmSurfaceElevated}"
