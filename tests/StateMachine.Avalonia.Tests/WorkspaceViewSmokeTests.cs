@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Nodify.Avalonia;
 using StateMachine.Avalonia.Controls;
 using StateMachine.Avalonia.Docking;
 using StateMachine.Avalonia.ViewModels;
@@ -506,6 +507,142 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             zoomInButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             resetZoomButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    private static GraphDocumentViewModel CreateWideDocument(string name) =>
+        GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+        {
+            Name = name,
+            Nodes =
+            [
+                new NodeDefinition { Id = "Start", Kind = NodeKind.Start, X = 0, Y = 0 },
+                new NodeDefinition { Id = "StepA", Kind = NodeKind.Step, X = 700, Y = 250 },
+                new NodeDefinition { Id = "StepB", Kind = NodeKind.Step, X = 1400, Y = 500 },
+                new NodeDefinition { Id = "Stop", Kind = NodeKind.Stop, X = 1600, Y = 800 },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "Start", Target = "StepA" },
+                new TransitionDefinition { Source = "StepA", Target = "StepB" },
+                new TransitionDefinition { Source = "StepB", Target = "Stop" },
+            ],
+        });
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_SwitchingLayoutWithMultipleDiagrams_AutoFitsAllVisibleCanvases()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateWideDocument("FlowA"));
+            workspace.RegisterDocument(CreateWideDocument("FlowB"));
+            workspace.OpenDocument("FlowA");
+            workspace.OpenDocument("FlowB");
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1200, Height = 700, Content = view };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            foreach (var mode in new[]
+                     {
+                         WorkspaceLayoutMode.SplitHorizontal,
+                         WorkspaceLayoutMode.SplitVertical,
+                         WorkspaceLayoutMode.ThreePane,
+                     })
+            {
+                workspace.ApplyLayoutPreset(mode);
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+
+                var canvases = view.GetVisualDescendants()
+                    .OfType<StateMachineCanvas>()
+                    .Where(c => c.IsEffectivelyVisible)
+                    .ToList();
+
+                Assert.Equal(2, canvases.Count);
+
+                foreach (var canvas in canvases)
+                {
+                    var editor = canvas.GetVisualDescendants().OfType<NodifyEditor>().Single();
+                    Assert.True(editor.Bounds.Width > 0 && editor.Bounds.Height > 0);
+                    Assert.True(editor.ViewportZoom < 1.0, $"Expected auto-fit zoom < 1.0 in {mode}, got {editor.ViewportZoom}");
+
+                    var visibleRight = editor.ViewportLocation.X + editor.Bounds.Width / editor.ViewportZoom;
+                    var visibleBottom = editor.ViewportLocation.Y + editor.Bounds.Height / editor.ViewportZoom;
+
+                    foreach (var node in canvas.GraphDocument!.Nodes)
+                    {
+                        Assert.True(node.X >= editor.ViewportLocation.X - 1.0);
+                        Assert.True(node.Y >= editor.ViewportLocation.Y - 1.0);
+                        Assert.True(node.X + node.NodeWidth <= visibleRight + 1.0);
+                        Assert.True(node.Y + node.NodeHeight <= visibleBottom + 1.0);
+                    }
+                }
+            }
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineCanvas_AutoFitOnLoad_ClampsZoomAtOneAndDoesNotRefitOnResize()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var smallDoc = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+            {
+                Name = "SmallFlow",
+                Nodes =
+                [
+                    new NodeDefinition { Id = "Start", Kind = NodeKind.Start, X = 100, Y = 100 },
+                    new NodeDefinition { Id = "Stop", Kind = NodeKind.Stop, X = 260, Y = 100 },
+                ],
+                Transitions = [new TransitionDefinition { Source = "Start", Target = "Stop" }],
+            });
+
+            var canvas = new StateMachineCanvas { GraphDocument = smallDoc, AutoFitOnLoad = true };
+            var window = new Window { Width = 1200, Height = 800, Content = canvas };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var editor = canvas.GetVisualDescendants().OfType<NodifyEditor>().Single();
+            Assert.Equal(1.0, editor.ViewportZoom, precision: 3);
+
+            editor.ViewportZoom = 0.5;
+            window.Width = 700;
+            window.Height = 500;
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(0.5, editor.ViewportZoom, precision: 3);
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineCanvas_AutoFitOnLoad_EmptyGraphLeavesDefaultViewport()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var emptyDoc = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+            {
+                Name = "EmptyFlow",
+                Nodes = [],
+                Transitions = [],
+            });
+
+            var canvas = new StateMachineCanvas { GraphDocument = emptyDoc, AutoFitOnLoad = true };
+            var window = new Window { Width = 800, Height = 500, Content = canvas };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var editor = canvas.GetVisualDescendants().OfType<NodifyEditor>().Single();
+            Assert.Equal(1.0, editor.ViewportZoom, precision: 3);
             window.Close();
         }, CancellationToken.None);
     }

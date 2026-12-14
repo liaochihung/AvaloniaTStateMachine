@@ -40,7 +40,11 @@ internal sealed class WorkspaceDockFactory : Factory
     internal static IDataTemplate CreateDocumentTemplate() =>
         new FuncDataTemplate<GraphDockDocument>((doc, _) =>
         {
-            var canvas = new StateMachineCanvas { GraphDocument = doc?.Document };
+            var canvas = new StateMachineCanvas
+            {
+                GraphDocument = doc?.Document,
+                AutoFitOnLoad = true,
+            };
             if (doc is not null)
             {
                 canvas.OpenSubMachineRequested += (_, e) => doc.RequestOpenSubMachine(e.SubMachineRef);
