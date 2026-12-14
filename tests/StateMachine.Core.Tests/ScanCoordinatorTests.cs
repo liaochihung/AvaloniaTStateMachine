@@ -119,6 +119,37 @@ public class ScanCoordinatorTests
     }
 
     [Fact]
+    public void StartAllPaused_TransitionsIdleStationsToPausedAtInitialStep_WithoutTicking()
+    {
+        var tickCount = 0;
+        var a = new StateMachineInstance(
+            SimpleMachine("A"),
+            new MachineStepHandlers
+            {
+                Steps = new Dictionary<string, StepHandler>
+                {
+                    ["work"] = _ => { tickCount++; return StepOutcome.Next; }
+                }
+            });
+        var b = Machine("B");
+        var coordinator = new ScanCoordinator();
+        coordinator.AddStation(a);
+        coordinator.AddStation(b);
+
+        Assert.Equal(2, coordinator.StartAllPaused());
+        Assert.Equal(MachineRunState.Paused, a.State);
+        Assert.Equal(MachineRunState.Paused, b.State);
+        Assert.Equal("work", a.CurrentNodeId);
+        Assert.Equal(0, tickCount);
+        Assert.NotNull(coordinator.CurrentSnapshot);
+
+        Assert.Equal(2, coordinator.StepAllOnce());
+        Assert.Equal(1, tickCount);
+        Assert.Equal(MachineRunState.Completed, a.State);
+        Assert.Equal(MachineRunState.Paused, b.State);
+    }
+
+    [Fact]
     public void TriggerInterrupt_FromOtherThread_NextCycleAbortsAllStations_SkipsTicks()
     {
         var ticked = false;

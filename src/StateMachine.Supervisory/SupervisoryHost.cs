@@ -36,7 +36,13 @@ public sealed class SupervisoryHost : IAsyncDisposable
             [],
             0,
             coordinator.CurrentSnapshot,
-            _timeProvider.GetUtcNow());
+            _timeProvider.GetUtcNow(),
+            SupervisoryStateMachine.EvaluateCapabilities(
+                SystemState.Standby,
+                SystemMode.Auto,
+                coordinator.Stations.Count,
+                hasActiveBlockingAlarms: false,
+                hasUnacknowledgedBlockingAlarms: false));
 
         _actorSystem = new ActorSystem();
         var rootProps = Props.FromProducer(() =>

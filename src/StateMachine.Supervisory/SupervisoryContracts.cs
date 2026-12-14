@@ -57,6 +57,27 @@ public readonly record struct CommandResult(
     }
 }
 
+public readonly record struct CommandAvailability(bool IsAllowed, string? Reason = null)
+{
+    public static CommandAvailability Allowed { get; } = new(true);
+
+    public static CommandAvailability Blocked(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        return new(false, reason);
+    }
+}
+
+public sealed record SupervisoryCapabilities(
+    CommandAvailability Start,
+    CommandAvailability Pause,
+    CommandAvailability Resume,
+    CommandAvailability StepOnce,
+    CommandAvailability Stop,
+    CommandAvailability Reset,
+    CommandAvailability SetMode,
+    CommandAvailability EmergencyStop);
+
 public sealed record AlarmRecord(
     Guid AlarmId,
     string Source,
@@ -77,7 +98,8 @@ public sealed record SupervisorySnapshot(
     IReadOnlyList<AlarmRecord> AlarmHistory,
     long DroppedEventCount,
     SystemRuntimeSnapshot? ControlSnapshot,
-    DateTimeOffset Timestamp);
+    DateTimeOffset Timestamp,
+    SupervisoryCapabilities Capabilities);
 
 public abstract record SupervisoryEvent(DateTimeOffset Timestamp)
 {

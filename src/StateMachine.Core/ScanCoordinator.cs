@@ -105,6 +105,26 @@ public sealed class ScanCoordinator : IDisposable
         }
     }
 
+    public int StartAllPaused()
+    {
+        lock (_cycleGate)
+        {
+            var count = 0;
+            foreach (var station in Stations)
+            {
+                if (!station.Start())
+                    continue;
+
+                count++;
+                if (station.State == MachineRunState.Running)
+                    station.Pause();
+            }
+
+            PublishCurrentSnapshot(ActiveInterrupt);
+            return count;
+        }
+    }
+
     public int PauseAll()
     {
         lock (_cycleGate)
