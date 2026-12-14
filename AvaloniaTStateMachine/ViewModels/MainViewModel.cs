@@ -205,6 +205,19 @@ public sealed partial class MainViewModel : ViewModelBase
         ? null
         : $"Kitchen fault injection is only allowed while Running (current state: {SystemState}).";
 
+    public string StartToolTip => StartBlockedReason ?? "Start system execution.";
+    public string PauseToolTip => PauseBlockedReason ?? "Pause system execution.";
+    public string ResumeToolTip => ResumeBlockedReason ?? "Resume paused execution.";
+    public string StepOnceToolTip => StepOnceBlockedReason ?? "Execute a single scan step.";
+    public string StopToolTip => StopBlockedReason ?? "Stop system and return to Standby.";
+    public string ResetToolTip => ResetBlockedReason ?? "Reset fault or E-STOP and return to Standby.";
+    public string EmergencyStopToolTip => EmergencyStopBlockedReason ?? "Trigger Emergency Stop immediately.";
+    public string AutoModeToolTip => AutoModeBlockedReason ?? "Switch to Auto mode (continuous execution).";
+    public string ManualModeToolTip => ManualModeBlockedReason ?? "Switch to Manual mode (enables single-step).";
+    public string MaintenanceModeToolTip => MaintenanceModeBlockedReason ?? "Switch to Maintenance mode (enables single-step).";
+    public string MakeCallToolTip => MakeCallBlockedReason ?? "Place a new pizza order call.";
+    public string InjectKitchenFaultToolTip => InjectKitchenFaultBlockedReason ?? "Inject a simulated kitchen station fault.";
+
     private string? GetModeBlockedReason(SystemMode target) =>
         !_capabilities.SetMode.IsAllowed
             ? _capabilities.SetMode.Reason
@@ -442,6 +455,18 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(MaintenanceModeBlockedReason));
         OnPropertyChanged(nameof(MakeCallBlockedReason));
         OnPropertyChanged(nameof(InjectKitchenFaultBlockedReason));
+        OnPropertyChanged(nameof(StartToolTip));
+        OnPropertyChanged(nameof(PauseToolTip));
+        OnPropertyChanged(nameof(ResumeToolTip));
+        OnPropertyChanged(nameof(StepOnceToolTip));
+        OnPropertyChanged(nameof(StopToolTip));
+        OnPropertyChanged(nameof(ResetToolTip));
+        OnPropertyChanged(nameof(EmergencyStopToolTip));
+        OnPropertyChanged(nameof(AutoModeToolTip));
+        OnPropertyChanged(nameof(ManualModeToolTip));
+        OnPropertyChanged(nameof(MaintenanceModeToolTip));
+        OnPropertyChanged(nameof(MakeCallToolTip));
+        OnPropertyChanged(nameof(InjectKitchenFaultToolTip));
 
         StartCommand.NotifyCanExecuteChanged();
         PauseCommand.NotifyCanExecuteChanged();

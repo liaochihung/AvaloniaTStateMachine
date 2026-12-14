@@ -98,6 +98,13 @@
             <Setter Property="CornerRadius" Value="8" />
             <Setter Property="Padding" Value="14,12" />
         </Style>
+
+        <!-- Tooltip 容器：承接停用按鈕的 hover 偵測並將氣泡置於控制項下方，避免與游標重疊 -->
+        <Style Selector="Border.tooltipHost">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="ToolTip.Placement" Value="Bottom" />
+            <Setter Property="ToolTip.VerticalOffset" Value="6" />
+        </Style>
     </Window.Styles>
 
     <Design.DataContext>
@@ -128,21 +135,21 @@
                 </Border>
 
                 <!-- 模式切換（全走 SupervisoryHost.SetModeCommand） -->
-                <Border Background="Transparent" Margin="0,2,6,2" ToolTip.Tip="{Binding AutoModeBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding AutoModeToolTip}">
                     <Button Classes="toolbar" Classes.active="{Binding IsAutoMode}"
                             Content="Auto"
                             Command="{Binding SetModeCommand}"
                             CommandParameter="{x:Static sup:SystemMode.Auto}"
                             AutomationProperties.Name="Auto Mode" />
                 </Border>
-                <Border Background="Transparent" Margin="0,2,6,2" ToolTip.Tip="{Binding ManualModeBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding ManualModeToolTip}">
                     <Button Classes="toolbar" Classes.active="{Binding IsManualMode}"
                             Content="Manual"
                             Command="{Binding SetModeCommand}"
                             CommandParameter="{x:Static sup:SystemMode.Manual}"
                             AutomationProperties.Name="Manual Mode" />
                 </Border>
-                <Border Background="Transparent" Margin="0,2,14,2" ToolTip.Tip="{Binding MaintenanceModeBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,14,2" ToolTip.Tip="{Binding MaintenanceModeToolTip}">
                     <Button Classes="toolbar" Classes.active="{Binding IsMaintenanceMode}"
                             Content="Maintenance"
                             Command="{Binding SetModeCommand}"
@@ -153,27 +160,27 @@
                 <Border Width="1" Height="22" Background="{DynamicResource SmBorderStrong}" Margin="0,2,14,2" />
 
                 <!-- 運轉控制區（Start / Pause / Resume / Step / Stop） -->
-                <Border Background="Transparent" Margin="0,2,6,2" ToolTip.Tip="{Binding StartBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding StartToolTip}">
                     <Button Classes="toolbar" Content="Start"
                             Command="{Binding StartCommand}"
                             AutomationProperties.Name="HMI Start" />
                 </Border>
-                <Border Background="Transparent" Margin="0,2,6,2" ToolTip.Tip="{Binding PauseBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding PauseToolTip}">
                     <Button Classes="toolbar" Content="Pause"
                             Command="{Binding PauseCommand}"
                             AutomationProperties.Name="HMI Pause" />
                 </Border>
-                <Border Background="Transparent" Margin="0,2,6,2" ToolTip.Tip="{Binding ResumeBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding ResumeToolTip}">
                     <Button Classes="toolbar" Content="Resume"
                             Command="{Binding ResumeCommand}"
                             AutomationProperties.Name="HMI Resume" />
                 </Border>
-                <Border Background="Transparent" Margin="0,2,6,2" ToolTip.Tip="{Binding StepOnceBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding StepOnceToolTip}">
                     <Button Classes="toolbar" Content="Step"
                             Command="{Binding StepOnceCommand}"
                             AutomationProperties.Name="HMI Step" />
                 </Border>
-                <Border Background="Transparent" Margin="0,2,14,2" ToolTip.Tip="{Binding StopBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,14,2" ToolTip.Tip="{Binding StopToolTip}">
                     <Button Classes="toolbar" Content="Stop"
                             Command="{Binding StopCommand}"
                             AutomationProperties.Name="HMI Stop" />
@@ -184,6 +191,7 @@
                 <!-- 診斷工具區（View 層經 StorageProvider 存檔） -->
                 <Button Classes="toolbar" Content="Export Diagnostics"
                         Click="OnExportDiagnosticsClick"
+                        ToolTip.Tip="Export system diagnostics snapshot to JSON."
                         AutomationProperties.Name="Export Diagnostics"
                         Margin="0,2,14,2" />
 
@@ -193,6 +201,7 @@
                 <Button Classes="toolbar" Classes.alertActive="{Binding HasActiveAlarms}"
                         Command="{Binding SelectPageCommand}"
                         CommandParameter="{x:Static vm:HmiPage.Alarms}"
+                        ToolTip.Tip="Open Alarms &amp; History page."
                         AutomationProperties.Name="Alarm Count Badge"
                         Margin="0,2,8,2">
                     <StackPanel Orientation="Horizontal" Spacing="5">
@@ -201,14 +210,14 @@
                     </StackPanel>
                 </Button>
 
-                <Border Background="Transparent" Margin="0,2,8,2" ToolTip.Tip="{Binding ResetBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,8,2" ToolTip.Tip="{Binding ResetToolTip}">
                     <Button Classes="toolbar" Classes.resetReady="{Binding CanReset}"
                             Content="Reset"
                             Command="{Binding ResetCommand}"
                             AutomationProperties.Name="HMI Reset" />
                 </Border>
 
-                <Border Background="Transparent" Margin="0,2,0,2" ToolTip.Tip="{Binding EmergencyStopBlockedReason}">
+                <Border Classes="tooltipHost" Margin="0,2,0,2" ToolTip.Tip="{Binding EmergencyStopToolTip}">
                     <Button Classes="estop" Content="E-STOP"
                             Command="{Binding TriggerEmergencyStopCommand}"
                             AutomationProperties.Name="E-STOP" />
@@ -305,7 +314,7 @@
                             BorderBrush="{DynamicResource SmBorderSubtle}"
                             BorderThickness="0,0,0,1">
                         <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Background="Transparent" Margin="0,2,12,2" ToolTip.Tip="{Binding MakeCallBlockedReason}">
+                            <Border Classes="tooltipHost" Margin="0,2,12,2" ToolTip.Tip="{Binding MakeCallToolTip}">
                                 <Button Classes="toolbar primary" Content="Make a Call"
                                         Command="{Binding MakeCallCommand}"
                                         AutomationProperties.Name="Make a Call"
@@ -328,7 +337,7 @@
                                       SelectedIndex="{Binding SelectedSpeedIndex}"
                                       VerticalAlignment="Center"
                                       Margin="0,2,12,2" />
-                            <Border Background="Transparent" Margin="0,2,12,2" ToolTip.Tip="{Binding InjectKitchenFaultBlockedReason}">
+                            <Border Classes="tooltipHost" Margin="0,2,12,2" ToolTip.Tip="{Binding InjectKitchenFaultToolTip}">
                                 <Button Classes="toolbar" Content="Inject Kitchen Fault"
                                         Command="{Binding InjectKitchenFaultCommand}"
                                         AutomationProperties.Name="Inject Kitchen Fault" />

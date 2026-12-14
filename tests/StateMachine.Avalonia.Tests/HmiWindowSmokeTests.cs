@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaTStateMachine.ViewModels;
@@ -375,11 +377,12 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
                 Assert.True(TooltipHost("HMI Step").IsEnabled);
                 Assert.Contains("Manual", ToolTip.GetTip(TooltipHost("HMI Step")) as string, StringComparison.Ordinal);
 
-                // 2. 切 Manual：Step 立即啟用
+                // 2. 切 Manual：Step 立即啟用，Tooltip 切換為啟用狀態操作說明
                 await vm.SetModeCommand.ExecuteAsync(SystemMode.Manual);
                 FlushUi();
                 Assert.True(Button("HMI Step").IsEnabled);
-                Assert.Null(ToolTip.GetTip(TooltipHost("HMI Step")));
+                Assert.Null(vm.StepOnceBlockedReason);
+                Assert.Equal("Execute a single scan step.", ToolTip.GetTip(TooltipHost("HMI Step")));
 
                 // 3. 直接按 Step：進入 Paused，Start 停用、Resume/Step/Stop 啟用
                 await vm.StepOnceCommand.ExecuteAsync(null);
@@ -430,6 +433,64 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
             }
             finally
             {
+                await vm.ShutdownAsync();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MainWindow_HeaderButtons_ShowToolTipsOnHover_WhenEnabledAndDisabled()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            var vm = new MainViewModel(new FakeTimeProvider());
+            MainWindow? window = null;
+            try
+            {
+                window = new MainWindow { DataContext = vm };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Button Button(string name) => (Button)FindByName(window, name)!;
+                Control TooltipHost(string name) => (Control)Button(name).Parent!;
+
+                var stepButton = Button("HMI Step");
+                var stepHost = TooltipHost("HMI Step");
+                var startButton = Button("HMI Start");
+                var startHost = TooltipHost("HMI Start");
+
+                Assert.False(stepButton.IsEnabled);
+                Assert.True(startButton.IsEnabled);
+
+                Assert.Equal(PlacementMode.Bottom, ToolTip.GetPlacement(stepHost));
+                Assert.Equal(6, ToolTip.GetVerticalOffset(stepHost));
+                Assert.Equal(PlacementMode.Bottom, ToolTip.GetPlacement(startHost));
+                Assert.Equal(6, ToolTip.GetVerticalOffset(startHost));
+
+                ToolTip.SetShowDelay(stepHost, 10);
+                ToolTip.SetShowDelay(startHost, 10);
+
+                var stepCenter = stepHost.TranslatePoint(new Point(stepHost.Bounds.Width / 2, stepHost.Bounds.Height / 2), window)!.Value;
+                window.MouseMove(stepCenter);
+                await Task.Delay(80);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(ToolTip.GetIsOpen(stepHost));
+
+                var startCenter = startHost.TranslatePoint(new Point(startHost.Bounds.Width / 2, startHost.Bounds.Height / 2), window)!.Value;
+                window.MouseMove(startCenter);
+                await Task.Delay(80);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.True(ToolTip.GetIsOpen(startHost));
+
+                window.Close();
+                window = null;
+            }
+            finally
+            {
+                window?.Close();
                 await vm.ShutdownAsync();
             }
         }, CancellationToken.None);
