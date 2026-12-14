@@ -389,7 +389,7 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
                 Assert.True(Button("HMI Resume").IsEnabled);
                 Assert.True(Button("HMI Step").IsEnabled);
                 Assert.True(Button("HMI Stop").IsEnabled);
-                Assert.False(Button("Make a Call").IsEnabled);
+                Assert.True(Button("Make a Call").IsEnabled);
 
                 // 4. Resume 進入 Running：Start / Step / Resume 停用，Pause / Stop / InjectFault / MakeCall 啟用
                 await vm.ResumeCommand.ExecuteAsync(null);

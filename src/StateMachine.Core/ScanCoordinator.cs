@@ -149,6 +149,7 @@ public sealed class ScanCoordinator : IDisposable
     {
         lock (_cycleGate)
         {
+            OnBeforeScan?.Invoke();
             var count = Stations.Count(s => s.StepOnce());
             PublishCurrentSnapshot(ActiveInterrupt);
             return count;

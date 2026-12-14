@@ -1032,7 +1032,7 @@ public sealed class HmiSupervisoryTests
             Assert.True(vm.ResumeCommand.CanExecute(null));
             Assert.True(vm.StepOnceCommand.CanExecute(null));
             Assert.True(vm.StopCommand.CanExecute(null));
-            Assert.False(vm.MakeCallCommand.CanExecute(null));
+            Assert.True(vm.MakeCallCommand.CanExecute(null));
             Assert.False(vm.SetModeCommand.CanExecute(SystemMode.Auto));
 
             // 再按一次 StepOnce 推進到 WaitForCall
@@ -1129,6 +1129,13 @@ public sealed class HmiSupervisoryTests
             await vm.StepOnceCommand.ExecuteAsync(null);
             Assert.Equal(SystemState.Paused, vm.SystemState);
             Assert.Equal("WaitForCall", vm.Simulation.PizzaOrder.CurrentNodeId);
+            Assert.True(vm.MakeCallCommand.CanExecute(null));
+
+            await vm.MakeCallCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Paused, vm.SystemState);
+
+            await vm.StepOnceCommand.ExecuteAsync(null);
+            Assert.Equal("GreetCaller", vm.Simulation.PizzaOrder.CurrentNodeId);
         }
         finally
         {

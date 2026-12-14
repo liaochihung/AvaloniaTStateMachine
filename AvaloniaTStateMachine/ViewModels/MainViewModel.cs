@@ -180,7 +180,10 @@ public sealed partial class MainViewModel : ViewModelBase
     public bool CanReset => _capabilities.Reset.IsAllowed;
     public bool CanTriggerEmergencyStop => _capabilities.EmergencyStop.IsAllowed;
     public bool CanSetMode(SystemMode mode) => _capabilities.SetMode.IsAllowed && mode != SystemMode;
-    public bool CanMakeCall => IsSystemRunning || _capabilities.Start.IsAllowed;
+    public bool CanMakeCall =>
+        IsSystemRunning
+        || _capabilities.Start.IsAllowed
+        || (SystemState == SystemState.Paused && _capabilities.StepOnce.IsAllowed);
     public bool CanInjectKitchenFault => IsSystemRunning;
 
     public string? StartBlockedReason => _capabilities.Start.Reason;
@@ -193,7 +196,11 @@ public sealed partial class MainViewModel : ViewModelBase
     public string? AutoModeBlockedReason => GetModeBlockedReason(SystemMode.Auto);
     public string? ManualModeBlockedReason => GetModeBlockedReason(SystemMode.Manual);
     public string? MaintenanceModeBlockedReason => GetModeBlockedReason(SystemMode.Maintenance);
-    public string? MakeCallBlockedReason => CanMakeCall ? null : _capabilities.Start.Reason;
+    public string? MakeCallBlockedReason => CanMakeCall
+        ? null
+        : SystemState == SystemState.Paused
+            ? $"Make a Call while Paused is only allowed in Manual or Maintenance step mode (current mode: {SystemMode})."
+            : _capabilities.Start.Reason;
     public string? InjectKitchenFaultBlockedReason => CanInjectKitchenFault
         ? null
         : $"Kitchen fault injection is only allowed while Running (current state: {SystemState}).";
@@ -329,8 +336,8 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         try
         {
-            var hostState = SupervisoryHost.CurrentSnapshot.State;
-            if (hostState == SystemState.Standby)
+            var snapshot = SupervisoryHost.CurrentSnapshot;
+            if (snapshot.State == SystemState.Standby)
             {
                 var start = await SupervisoryHost.StartAsync();
                 if (!start.IsAccepted)
@@ -341,10 +348,11 @@ public sealed partial class MainViewModel : ViewModelBase
                 }
 
                 RefreshTelemetry();
-                hostState = SupervisoryHost.CurrentSnapshot.State;
+                snapshot = SupervisoryHost.CurrentSnapshot;
             }
 
-            if (hostState == SystemState.Running)
+            if (snapshot.State == SystemState.Running
+                || (snapshot.State == SystemState.Paused && snapshot.Capabilities.StepOnce.IsAllowed))
             {
                 Simulation.EnqueueCall();
                 LastCommandFeedback = null;
