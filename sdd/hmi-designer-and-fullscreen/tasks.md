@@ -14,7 +14,7 @@
   - 將 `Workspace` 鎖定為恆唯讀監控（`IsReadOnlyMonitor = true`、`EditorMode = EditorMode.Monitor`），維持 `Workspace.IsPollingPaused = SelectedPage != HmiPage.FlowMonitor` 不變量。
   - 更新 `tests/StateMachine.Avalonia.Tests/HmiSupervisoryTests.cs`（包含將原 `Workspace_LocksToMonitorWhenNotStandby_AndUnlocksInStandby` 調整為驗證雙工作區隔離與輪詢暫停行為）。
 
-- [ ] **切片 4：`MainWindow` 無邊框自訂主控列、視窗控制按鈕、`F11` 全螢幕切換與 `--kiosk` 啟動**
+- [x] **切片 4：`MainWindow` 無邊框自訂主控列、視窗控制按鈕、`F11` 全螢幕切換與 `--kiosk` 啟動**
   - 於 `MainWindow.axaml` 啟用 `ExtendClientAreaToDecorationsHint="True"`、`ExtendClientAreaChromeHints="NoChrome"`、`ExtendClientAreaTitleBarHeightHint="-1"` 與根容器 `OffScreenMargin` 內距綁定。
   - 於 `MainWindow.axaml.cs` 實作主控列拖拉（`BeginMoveDrag`）、雙擊切換 `Maximized` / `Normal`、右側 `Fullscreen / Minimize / Maximize / Close` 按鈕、`F11` 全螢幕切換（還原進入前視窗狀態 `_preFullScreenState`）與 `App.axaml.cs` / `Program.cs` `--kiosk` 啟動支援。
   - 於 `MainWindow.axaml` 補上 `Designer` 分頁導覽按鈕與內容區；更新 `tests/StateMachine.Avalonia.Tests/HmiWindowSmokeTests.cs` 驗證分頁切換（含 `Designer`）與全螢幕狀態切換。

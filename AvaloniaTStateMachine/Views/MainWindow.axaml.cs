@@ -1,8 +1,11 @@
 using System.IO;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AvaloniaTStateMachine.ViewModels;
 
 namespace AvaloniaTStateMachine.Views;
@@ -10,6 +13,9 @@ namespace AvaloniaTStateMachine.Views;
 public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _telemetryTimer;
+
+    // 進入 FullScreen 前的視窗狀態（Normal／Maximized）；離開 FullScreen 時還原，避免卡死在無邊框全螢幕。
+    private WindowState _preFullScreenState = WindowState.Normal;
 
     public MainWindow()
     {
@@ -38,6 +44,71 @@ public partial class MainWindow : Window
                 vm.Shutdown();
         };
     }
+
+    public void ToggleFullScreen()
+    {
+        if (WindowState == WindowState.FullScreen)
+        {
+            WindowState = _preFullScreenState;
+            return;
+        }
+
+        if (WindowState is WindowState.Normal or WindowState.Maximized)
+            _preFullScreenState = WindowState;
+
+        WindowState = WindowState.FullScreen;
+    }
+
+    private void ToggleMaximizeRestore() =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (!e.Handled && e.Key == Key.F11)
+        {
+            ToggleFullScreen();
+            e.Handled = true;
+        }
+
+        base.OnKeyDown(e);
+    }
+
+    // 拖拉與雙擊僅限主控列空白處：沿視覺樹往上檢查是否有可互動（IsTabStop）控制項，
+    // 避免按鈕／輸入框的點擊被視窗拖拽吞掉。
+    private void OnSystemControlBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+
+        if (IsInteractiveSource(e.Source as Visual, sender as Visual))
+            return;
+
+        if (e.ClickCount == 2)
+            ToggleMaximizeRestore();
+        else
+            BeginMoveDrag(e);
+    }
+
+    private static bool IsInteractiveSource(Visual? source, Visual? boundary)
+    {
+        while (source is not null && !ReferenceEquals(source, boundary))
+        {
+            if (source is InputElement { IsTabStop: true })
+                return true;
+
+            source = source.GetVisualParent();
+        }
+
+        return false;
+    }
+
+    private void OnToggleFullScreenClick(object? sender, RoutedEventArgs e) => ToggleFullScreen();
+
+    private void OnMinimizeWindowClick(object? sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaximizeRestoreClick(object? sender, RoutedEventArgs e) => ToggleMaximizeRestore();
+
+    private void OnCloseWindowClick(object? sender, RoutedEventArgs e) => Close();
 
     /// <summary>
     /// 一鍵診斷匯出：經 StorageProvider 存檔對話框寫入 vm.BuildDiagnosticJson()。
