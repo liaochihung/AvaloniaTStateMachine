@@ -19,7 +19,7 @@
   - 於 `MainWindow.axaml.cs` 實作主控列拖拉（`BeginMoveDrag`）、雙擊切換 `Maximized` / `Normal`、右側 `Fullscreen / Minimize / Maximize / Close` 按鈕、`F11` 全螢幕切換（還原進入前視窗狀態 `_preFullScreenState`）與 `App.axaml.cs` / `Program.cs` `--kiosk` 啟動支援。
   - 於 `MainWindow.axaml` 補上 `Designer` 分頁導覽按鈕與內容區；更新 `tests/StateMachine.Avalonia.Tests/HmiWindowSmokeTests.cs` 驗證分頁切換（含 `Designer`）與全螢幕狀態切換。
 
-- [ ] **切片 5：全專案建置與完整測試回歸驗證**
+- [x] **切片 5：全專案建置與完整測試回歸驗證**
   - 執行下方所有驗證閘門指令並確認 0 warnings、全數測試通過。
 
 ---
