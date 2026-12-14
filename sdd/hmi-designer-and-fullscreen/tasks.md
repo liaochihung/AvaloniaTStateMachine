@@ -9,7 +9,7 @@
   - 於 `StateMachineWorkspaceView.axaml` 與 `StateMachineWorkspaceView.cs` 的 `Design` 模式工具列綁定 `New`、`Clone`、`Open`、`Reload`、`Delete`、`Save` / `Save As` 按鈕與 `StorageProvider` 開檔／存檔對話框，`IsReadOnlyMonitor` 下完整隱藏。
   - 補齊 Headless UI 測試驗證工具列可見性與基本按鈕互動不崩潰。
 
-- [ ] **切片 3：`MainViewModel` 拆分 `FlowMonitor`（恆唯讀監控）與 `Designer`（離線設計）分頁**
+- [x] **切片 3：`MainViewModel` 拆分 `FlowMonitor`（恆唯讀監控）與 `Designer`（離線設計）分頁**
   - `HmiPage` 新增 `Designer`；`MainViewModel` 建立獨立的 `DesignerWorkspace`（`IsReadOnlyMonitor = false`、`EditorMode = EditorMode.Design`、`IsExecutionToolbarVisible = false`、預載 3 台範本定義複本、不掛載 `ScanCoordinator`），並於 `ShutdownAsync()` 一併釋放。
   - 將 `Workspace` 鎖定為恆唯讀監控（`IsReadOnlyMonitor = true`、`EditorMode = EditorMode.Monitor`），維持 `Workspace.IsPollingPaused = SelectedPage != HmiPage.FlowMonitor` 不變量。
   - 更新 `tests/StateMachine.Avalonia.Tests/HmiSupervisoryTests.cs`（包含將原 `Workspace_LocksToMonitorWhenNotStandby_AndUnlocksInStandby` 調整為驗證雙工作區隔離與輪詢暫停行為）。
