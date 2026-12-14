@@ -653,7 +653,25 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             InvokeCommandButton(FindButton("複製文件")!);
             Assert.Contains("NewMachine1Copy1", workspace.Documents.Select(d => d.Name));
 
-            InvokeCommandButton(FindButton("刪除文件")!);
+            var deleteButton = FindButton("刪除文件")!;
+            var promptedNames = new List<string>();
+            var confirmResult = false;
+            view.ConfirmDeleteDocumentAsync = doc =>
+            {
+                promptedNames.Add(doc.Name);
+                return Task.FromResult(confirmResult);
+            };
+
+            deleteButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["NewMachine1Copy1"], promptedNames);
+            Assert.Contains("NewMachine1Copy1", workspace.Documents.Select(d => d.Name));
+            Assert.Equal(3, workspace.Documents.Count);
+
+            confirmResult = true;
+            deleteButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["NewMachine1Copy1", "NewMachine1Copy1"], promptedNames);
             Assert.DoesNotContain("NewMachine1Copy1", workspace.Documents.Select(d => d.Name));
             Assert.Equal(2, workspace.Documents.Count);
 

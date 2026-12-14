@@ -1,8 +1,11 @@
 using System.ComponentModel;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using StateMachine.Avalonia.Docking;
@@ -22,6 +25,8 @@ public partial class StateMachineWorkspaceView : UserControl
     private PointerPressedEventArgs? _toolboxDragStartPressedArgs;
 
     public event EventHandler<OpenCodeRequestedEventArgs>? OpenCodeRequested;
+
+    internal Func<GraphDocumentViewModel, Task<bool>>? ConfirmDeleteDocumentAsync { get; set; }
 
     public StateMachineWorkspaceView()
     {
@@ -148,6 +153,78 @@ public partial class StateMachineWorkspaceView : UserControl
     private async void OnSaveDocumentClick(object? sender, RoutedEventArgs e) => await SaveActiveDocumentAsync(saveAs: false);
 
     private async void OnSaveDocumentAsClick(object? sender, RoutedEventArgs e) => await SaveActiveDocumentAsync(saveAs: true);
+
+    private async void OnDeleteDocumentClick(object? sender, RoutedEventArgs e)
+    {
+        if (Workspace is not { } workspace ||
+            workspace.IsReadOnlyMonitor ||
+            !workspace.IsDesignMode ||
+            workspace.ActiveDocument is not { } document)
+        {
+            return;
+        }
+
+        var confirmed = ConfirmDeleteDocumentAsync is not null
+            ? await ConfirmDeleteDocumentAsync(document)
+            : await ShowDeleteConfirmationDialogAsync(document);
+
+        if (confirmed)
+            workspace.RemoveDocument(document);
+    }
+
+    private async Task<bool> ShowDeleteConfirmationDialogAsync(GraphDocumentViewModel document)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+            return false;
+
+        var dialog = new Window
+        {
+            Title = "確認刪除流程圖",
+            CanResize = false,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            MinWidth = 340,
+        };
+
+        var cancelButton = new Button
+        {
+            Content = "取消",
+            IsCancel = true,
+            MinWidth = 76,
+        };
+        cancelButton.Click += (_, _) => dialog.Close(false);
+
+        var confirmButton = new Button
+        {
+            Content = "刪除",
+            MinWidth = 76,
+        };
+        AutomationProperties.SetName(confirmButton, "確認刪除");
+        confirmButton.Click += (_, _) => dialog.Close(true);
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 16,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = $"確定要刪除流程圖「{document.Name}」嗎？",
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { cancelButton, confirmButton },
+                },
+            },
+        };
+
+        return await dialog.ShowDialog<bool>(owner);
+    }
 
     private async void OnOpenDocumentClick(object? sender, RoutedEventArgs e)
     {
