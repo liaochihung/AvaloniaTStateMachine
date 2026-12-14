@@ -182,6 +182,7 @@
                         Command="{Binding TriggerEmergencyStopCommand}"
                         AutomationProperties.Name="E-STOP"
                         Margin="0,2,0,2" />
+
             </WrapPanel>
         </Border>
 
@@ -195,7 +196,7 @@
             <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0"
                            Text="{Binding LastCommandFeedback}"
-                           Foreground="{DynamicResource SmTextOnDanger}"
+                           Foreground="{DynamicResource SmTextOnBannerDanger}"
                            VerticalAlignment="Center"
                            TextWrapping="Wrap" />
                 <Button Grid.Column="1" Classes="toolbar" Content="✕"

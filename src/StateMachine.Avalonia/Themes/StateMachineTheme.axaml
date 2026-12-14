@@ -24,6 +24,8 @@
           <SolidColorBrush x:Key="SmTextSecondary" Color="#94A3B8" />
           <SolidColorBrush x:Key="SmTextMuted" Color="#94A3B8" />
           <SolidColorBrush x:Key="SmTextOnDanger" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SmTextOnBannerDanger" Color="#FCA5A5" />
+          <SolidColorBrush x:Key="SmIconOnBannerDanger" Color="#F87171" />
           <SolidColorBrush x:Key="SmAccentPrimary" Color="#38BDF8" />
           <SolidColorBrush x:Key="SmStatusRunning" Color="#22C55E" />
           <SolidColorBrush x:Key="SmStatusCompleted" Color="#38BDF8" />
@@ -48,6 +50,8 @@
           <SolidColorBrush x:Key="SmTextSecondary" Color="#334155" />
           <SolidColorBrush x:Key="SmTextMuted" Color="#475569" />
           <SolidColorBrush x:Key="SmTextOnDanger" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SmTextOnBannerDanger" Color="#7F1D1D" />
+          <SolidColorBrush x:Key="SmIconOnBannerDanger" Color="#B91C1C" />
           <SolidColorBrush x:Key="SmAccentPrimary" Color="#0284C7" />
           <SolidColorBrush x:Key="SmStatusRunning" Color="#16A34A" />
           <SolidColorBrush x:Key="SmStatusCompleted" Color="#0284C7" />
@@ -62,11 +66,10 @@
     </ResourceDictionary>
   </Styles.Resources>
 
-  <!-- Dock.Avalonia control theme (dock control templates, drag targets, floating windows).
-       DockFluentTheme is a Styles-derived theme class (same pattern as FluentTheme), so it is
-       instantiated directly here. It relies on FluentTheme resources being present, which the
-       host App guarantees by loading FluentTheme before including this file. -->
-  <dock:DockFluentTheme />
+  <!-- Dock.Avalonia classic theme (dock control templates, drag targets, floating windows).
+       App 使用 ClassicTheme，故原 Depend on Fluent resources 的 DockFluentTheme 改為
+       Classic.Avalonia.Theme.Dock 套件的 classic Dock 樣式。 -->
+  <StyleInclude Source="avares://Classic.Avalonia.Theme.Dock/Classic.axaml" />
 
   <!-- Official Avalonia ColorPicker Fluent theme -->
   <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />

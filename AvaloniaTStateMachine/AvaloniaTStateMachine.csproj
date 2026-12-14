@@ -22,15 +22,15 @@
       <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
     </PackageReference>
+    <PackageReference Include="Classic.Avalonia.Theme" Version="12.0.1-beta1" />
+    <PackageReference Include="Classic.Avalonia.Theme.Dock" Version="12.0.1-beta1" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="$(CommunityToolkitMvvmVersion)" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="../src/StateMachine.Core/StateMachine.Core.csproj" />
     <ProjectReference Include="../src/StateMachine.Avalonia/StateMachine.Avalonia.csproj" />
-    <ProjectReference Include="../src/StateMachine.Generators/StateMachine.Generators.csproj"
-                      OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../src/StateMachine.Generators/StateMachine.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../src/StateMachine.Supervisory/StateMachine.Supervisory.csproj" />
   </ItemGroup>
 

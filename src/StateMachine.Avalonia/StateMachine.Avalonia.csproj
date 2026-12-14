@@ -8,6 +8,7 @@
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Controls.ColorPicker" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Classic.Avalonia.Theme.Dock" Version="12.0.1-beta1" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="$(CommunityToolkitMvvmVersion)" />
     <PackageReference Include="Nodify.Avalonia" Version="$(NodifyAvaloniaVersion)" />
     <PackageReference Include="Dock.Avalonia" Version="$(DockVersion)" />

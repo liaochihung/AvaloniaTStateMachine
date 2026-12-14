@@ -10,7 +10,7 @@
     </Application.DataTemplates>
 
     <Application.Styles>
-        <FluentTheme />
+        <ClassicTheme FontAliasing="False" />
         <StyleInclude Source="avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml" />
     </Application.Styles>
 </Application>
