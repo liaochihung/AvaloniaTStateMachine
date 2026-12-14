@@ -16,7 +16,7 @@
   - 於 `MainWindow.axaml` 為整機主控列與模擬控制列按鈕綁定 `ToolTip.ShowOnDisabled="True"` 及對應停用原因屬性，確保停用按鈕視覺清楚且有明確原因提示。
   - 擴充 `tests/StateMachine.Avalonia.Tests/HmiWindowSmokeTests.cs`：驗證按鈕 `IsEnabled`（與 `HMI Reset` 的 `resetReady` 樣式類別）隨 `Standby (Auto vs Manual)` → `Step (直接進 Paused)` / `Start (Running)` → `EmergencyStopped` → `Ack` → `Reset` 正確切換。
 
-- [ ] **切片 4：全專案建置與完整測試回歸驗證**
+- [x] **切片 4：全專案建置與完整測試回歸驗證**
   - 執行下方所有驗證閘門指令並確認 0 warnings、全數測試通過。
 
 ---
