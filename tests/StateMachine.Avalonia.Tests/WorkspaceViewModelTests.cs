@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Reflection;
 using StateMachine.Avalonia.Controls;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
@@ -602,6 +603,425 @@ public class WorkspaceViewModelTests
         // 卸除 coordinator 後輪詢終止
         workspace.AttachCoordinator(null);
         Assert.False(workspace.IsPollingActive);
+    }
+
+    [Fact]
+    public void CreateBlank_BuildsMinimalValidGraphAndCarriesNamespace()
+    {
+        var document = GraphDocumentViewModel.CreateBlank("FreshFlow", "Plant.Line2");
+
+        Assert.Equal("FreshFlow", document.Name);
+        Assert.Equal("Plant.Line2", document.GraphNamespace);
+        Assert.Equal([NodeKind.Start, NodeKind.Stop], document.Nodes.Select(n => n.Kind).ToList());
+        Assert.Single(document.Transitions);
+        Assert.True(document.Validate().IsValid);
+        Assert.Empty(document.Diagnostics);
+        Assert.Null(document.SourceFilePath);
+        Assert.False(document.CanUndo);
+    }
+
+    [Fact]
+    public void CreateNewDocument_GeneratesUniqueNamesAndOpensValidBlankGraph()
+    {
+        using var workspace = CreateDesignWorkspace();
+
+        Assert.True(workspace.CreateNewDocument());
+        var first = Assert.Single(workspace.Documents);
+        Assert.Equal("NewMachine1", first.Name);
+        Assert.True(first.Validate().IsValid);
+        Assert.Null(first.SourceFilePath);
+        Assert.Contains(first, workspace.Panes[0].Tabs);
+        Assert.Same(first, workspace.ActiveDocument);
+
+        Assert.True(workspace.CreateNewDocument());
+        Assert.True(workspace.CreateNewDocument("CustomFlow"));
+        Assert.Equal(3, workspace.Documents.Select(d => d.Name).Distinct(StringComparer.Ordinal).Count());
+        Assert.Contains(workspace.Documents, d => d.Name == "NewMachine2");
+        Assert.Contains(workspace.Documents, d => d.Name == "CustomFlow");
+
+        Assert.False(workspace.CreateNewDocument("CustomFlow"));
+        Assert.Contains("已存在", workspace.DocumentOperationError);
+        Assert.False(workspace.CreateNewDocument("Bad Name"));
+        Assert.Contains("識別字", workspace.DocumentOperationError);
+        Assert.Equal(3, workspace.Documents.Count);
+    }
+
+    [Fact]
+    public void CloneDocument_DeepCopiesGraphAndNeverSharesSourceFilePath()
+    {
+        var path = TempJsonPath();
+        try
+        {
+            var original = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+            original.SaveToFile(path);
+            using var workspace = CreateDesignWorkspace(original);
+            workspace.OpenDocument("FlowA");
+
+            Assert.True(workspace.CloneDocument());
+            var copy = workspace.Documents.Single(d => d.Name == "FlowACopy1");
+            Assert.Null(copy.SourceFilePath);
+            Assert.Equal(original.Nodes.Select(n => n.Id), copy.Nodes.Select(n => n.Id));
+            Assert.Equal(original.Transitions.Select(t => t.SourcePort.NodeId), copy.Transitions.Select(t => t.SourcePort.NodeId));
+            Assert.Same(copy, workspace.ActiveDocument);
+
+            copy.AddNode(NodeKind.Step);
+            Assert.Equal(3, original.Nodes.Count);
+            Assert.Equal(4, copy.Nodes.Count);
+
+            Assert.True(workspace.CloneDocument(copy, "RenamedCopy"));
+            Assert.Contains("RenamedCopy", workspace.Documents.Select(d => d.Name));
+            Assert.False(workspace.CloneDocument(copy, "RenamedCopy"));
+            Assert.False(workspace.CloneDocument(MakeDocument("NotRegistered")));
+            Assert.Equal(3, workspace.Documents.Count);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void RemoveDocument_ClosesTabsRebuildsTreeAndUnsubscribes_AndIsIdempotent()
+    {
+        var child = MakeDocument("ChildFlow", ("start", "work"), ("work", "stop"));
+        var parentDefinition = new StateMachineBuilder("ParentFlow")
+            .Start("start")
+            .SubMachine("child", "ChildFlow")
+            .Stop("stop")
+            .Transition("start", "child")
+            .Transition("child", "stop")
+            .BuildDefinition();
+        var parent = GraphDocumentViewModel.FromDefinition(parentDefinition);
+        using var workspace = CreateDesignWorkspace(parent, child);
+
+        workspace.ApplyLayoutPreset(WorkspaceLayoutMode.SplitHorizontal);
+        workspace.Panes[0].OpenTab(parent);
+        workspace.Panes[1].OpenTab(child);
+        Assert.Same(child, workspace.ActiveDocument);
+        Assert.Contains("ChildFlow", workspace.TreeItems.Select(i => i.Name));
+        Assert.True(IsSubscribedToWorkspace(child, workspace));
+
+        Assert.True(workspace.RemoveDocument());
+
+        Assert.DoesNotContain(child, workspace.Documents);
+        Assert.All(workspace.Panes, pane => Assert.DoesNotContain(child, pane.Tabs));
+        Assert.DoesNotContain("ChildFlow", workspace.TreeItems.Select(i => i.Name));
+        Assert.Same(parent, workspace.ActiveDocument);
+        Assert.False(IsSubscribedToWorkspace(child, workspace));
+
+        Assert.False(workspace.RemoveDocument(child));
+        Assert.Single(workspace.Documents);
+    }
+
+    [Fact]
+    public void RemoveDocument_DetachesDocumentFromPoller()
+    {
+        using var coordinator = new ScanCoordinator();
+        var station = new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("work", onTick: _ => StepOutcome.Stay)
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop");
+        coordinator.AddStation(station.BuildInstance());
+
+        var document = GraphDocumentViewModel.FromDefinition(station.BuildDefinition());
+        using var workspace = CreateDesignWorkspace(document);
+        workspace.AttachCoordinator(coordinator);
+
+        Assert.True(workspace.RemoveDocument(document));
+        Assert.True(workspace.IsPollingActive);
+
+        coordinator.StartAll();
+        coordinator.ExecuteSingleCycle();
+        workspace.ApplySystemSnapshot(coordinator.CurrentSnapshot!);
+
+        Assert.DoesNotContain(document.Nodes, n => n.IsActive);
+    }
+
+    [Fact]
+    public void ReloadDocumentFromFile_OverwritesGraphAndResetsUndoRedo()
+    {
+        var path = TempJsonPath();
+        try
+        {
+            var document = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+            document.SaveToFile(path);
+            Assert.Equal(path, document.SourceFilePath);
+            using var workspace = CreateDesignWorkspace(document);
+            workspace.OpenDocument("FlowA");
+
+            document.AddNode(NodeKind.Step);
+            Assert.True(document.CanUndo);
+
+            var replacement = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+            {
+                Name = "FlowA",
+                Nodes =
+                [
+                    new NodeDefinition { Id = "go", Kind = NodeKind.Start, X = 40, Y = 40 },
+                    new NodeDefinition { Id = "end", Kind = NodeKind.Stop, X = 40, Y = 240 },
+                ],
+                Transitions = [new TransitionDefinition { Source = "go", Target = "end" }],
+            });
+            File.WriteAllText(path, replacement.ToJson());
+
+            Assert.True(workspace.ReloadDocumentFromFile());
+            Assert.Equal(["go", "end"], document.Nodes.Select(n => n.Id).ToList());
+            Assert.Single(document.Transitions);
+            Assert.False(document.CanUndo);
+            Assert.False(document.CanRedo);
+            Assert.True(document.Validate().IsValid);
+            Assert.Equal(path, document.SourceFilePath);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void ReloadDocumentFromFile_CorruptOrMissingFileKeepsDocumentAndReportsError()
+    {
+        var path = TempJsonPath();
+        try
+        {
+            var document = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+            document.SaveToFile(path);
+            using var workspace = CreateDesignWorkspace(document);
+
+            document.AddNode(NodeKind.Decision);
+            var nodeCount = document.Nodes.Count;
+            var currentJson = document.ToJson();
+
+            File.WriteAllText(path, "{ this is not valid json");
+            Assert.False(workspace.ReloadDocumentFromFile(document));
+            Assert.Contains("JSON", workspace.DocumentOperationError);
+
+            File.Delete(path);
+            Assert.False(workspace.ReloadDocumentFromFile(document));
+            Assert.Contains(path, workspace.DocumentOperationError);
+
+            var detached = MakeDocument("NoFileFlow", ("start", "work"), ("work", "stop"));
+            Assert.False(workspace.ReloadDocumentFromFile(detached));
+            Assert.NotNull(workspace.DocumentOperationError);
+
+            Assert.Equal(nodeCount, document.Nodes.Count);
+            Assert.Equal(currentJson, document.ToJson());
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void OpenDocumentFromFile_RegistersNewOrUpdateExistingWithSourceFilePath()
+    {
+        var path = TempJsonPath();
+        try
+        {
+            var definition = new StateMachineBuilder("ImportedFlow")
+                .Start("start")
+                .Step("work")
+                .Stop("stop")
+                .Transition("start", "work")
+                .Transition("work", "stop")
+                .BuildDefinition();
+            File.WriteAllText(path, StateMachineJsonSerializer.Serialize(definition));
+
+            using var workspace = CreateDesignWorkspace();
+            Assert.True(workspace.OpenDocumentFromFile(path));
+            var document = Assert.Single(workspace.Documents);
+            Assert.Equal("ImportedFlow", document.Name);
+            Assert.Equal(path, document.SourceFilePath);
+            Assert.True(document.Validate().IsValid);
+            Assert.Same(document, workspace.ActiveDocument);
+            Assert.Contains(document, workspace.Panes[0].Tabs);
+
+            File.WriteAllText(path, StateMachineJsonSerializer.Serialize(definition with { Version = 2 }));
+            Assert.True(workspace.OpenDocumentFromFile(path));
+            Assert.Single(workspace.Documents);
+            Assert.Same(document, workspace.Documents[0]);
+            Assert.Equal(2, document.Version);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void OpenDocumentFromFile_MissingOrInvalidFilePreservesWorkspaceAndReportsError()
+    {
+        var existing = MakeDocument("Existing", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateDesignWorkspace(existing);
+        workspace.OpenDocument("Existing");
+        var beforeJson = existing.ToJson();
+
+        Assert.False(workspace.OpenDocumentFromFile("/nonexistent/dir/missing.sm.json"));
+        Assert.Contains("找不到檔案", workspace.DocumentOperationError);
+
+        var corruptPath = TempJsonPath();
+        var invalidPath = TempJsonPath();
+        try
+        {
+            File.WriteAllText(corruptPath, "{{{");
+            Assert.False(workspace.OpenDocumentFromFile(corruptPath));
+            Assert.Contains("JSON", workspace.DocumentOperationError);
+
+            var brokenDefinition = new StateMachineDefinition
+            {
+                Name = "BrokenFlow",
+                Nodes = [new NodeDefinition { Id = "orphan", Kind = NodeKind.Step }],
+                Transitions = [],
+            };
+            File.WriteAllText(invalidPath, StateMachineJsonSerializer.Serialize(brokenDefinition));
+            Assert.False(workspace.OpenDocumentFromFile(invalidPath));
+            Assert.False(string.IsNullOrWhiteSpace(workspace.DocumentOperationError));
+        }
+        finally
+        {
+            File.Delete(corruptPath);
+            File.Delete(invalidPath);
+        }
+
+        Assert.Single(workspace.Documents);
+        Assert.DoesNotContain("BrokenFlow", workspace.Documents.Select(d => d.Name));
+        Assert.Equal(beforeJson, existing.ToJson());
+        Assert.Same(existing, workspace.ActiveDocument);
+    }
+
+    [Fact]
+    public void OpenDocumentFromFile_DanglingSubMachineRefStillRegisters()
+    {
+        var path = TempJsonPath();
+        try
+        {
+            var definition = new StateMachineBuilder("ParentImport")
+                .Start("start")
+                .SubMachine("child", "NotYetOpened")
+                .Stop("stop")
+                .Transition("start", "child")
+                .Transition("child", "stop")
+                .BuildDefinition();
+            File.WriteAllText(path, StateMachineJsonSerializer.Serialize(definition));
+
+            using var workspace = CreateDesignWorkspace();
+            Assert.True(workspace.OpenDocumentFromFile(path));
+            var document = Assert.Single(workspace.Documents);
+            Assert.Empty(document.Diagnostics);
+            Assert.Null(workspace.DocumentOperationError);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void SourceFilePath_FollowsSuccessfulSaveAndLoadButNotFailedLoad()
+    {
+        var firstPath = TempJsonPath();
+        var secondPath = TempJsonPath();
+        var brokenPath = TempJsonPath();
+        try
+        {
+            var document = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+            Assert.Null(document.SourceFilePath);
+
+            document.SaveToFile(firstPath);
+            Assert.Equal(firstPath, document.SourceFilePath);
+
+            var other = GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+            {
+                Name = "Other",
+                Nodes =
+                [
+                    new NodeDefinition { Id = "go", Kind = NodeKind.Start },
+                    new NodeDefinition { Id = "end", Kind = NodeKind.Stop },
+                ],
+                Transitions = [new TransitionDefinition { Source = "go", Target = "end" }],
+            });
+            other.SaveToFile(secondPath);
+
+            document.LoadFromFile(secondPath);
+            Assert.Equal(secondPath, document.SourceFilePath);
+            Assert.Equal(other.Nodes.Select(n => n.Id), document.Nodes.Select(n => n.Id));
+
+            File.WriteAllText(brokenPath, "{ not valid json");
+            Assert.Throws<InvalidDataException>(() => document.LoadFromFile(brokenPath));
+            Assert.Equal(secondPath, document.SourceFilePath);
+        }
+        finally
+        {
+            File.Delete(firstPath);
+            File.Delete(secondPath);
+            File.Delete(brokenPath);
+        }
+    }
+
+    [Fact]
+    public void DocumentLifecycleOperationsGuardedByDesignModeAndReadOnlyMonitor()
+    {
+        var document = MakeDocument("FlowA", ("start", "work"), ("work", "stop"));
+        using var workspace = CreateWorkspace(document);
+
+        Assert.False(workspace.CreateNewDocument());
+        Assert.False(workspace.CloneDocument(document, "FlowACopy1"));
+        Assert.False(workspace.RemoveDocument(document));
+        Assert.False(workspace.OpenDocumentFromFile("missing.sm.json"));
+        Assert.False(workspace.ReloadDocumentFromFile(document));
+        workspace.CreateNewDocumentCommand.Execute(null);
+        Assert.Single(workspace.Documents);
+        Assert.Empty(workspace.Panes[0].Tabs);
+
+        workspace.EditorMode = EditorMode.Design;
+        workspace.IsReadOnlyMonitor = true;
+        Assert.Equal(EditorMode.Monitor, workspace.EditorMode);
+        Assert.False(workspace.CreateNewDocument("Whatever"));
+        Assert.False(workspace.CloneDocument(document));
+        Assert.False(workspace.RemoveDocument());
+        Assert.False(workspace.OpenDocumentFromFile("missing.sm.json"));
+        Assert.False(workspace.ReloadDocumentFromFile(document));
+        Assert.Single(workspace.Documents);
+
+        workspace.IsReadOnlyMonitor = false;
+        workspace.EditorMode = EditorMode.Design;
+        Assert.True(workspace.IsDesignMode);
+
+        workspace.CreateNewDocumentCommand.Execute(null);
+        Assert.Contains("NewMachine1", workspace.Documents.Select(d => d.Name));
+
+        workspace.OpenDocument("FlowA");
+        workspace.CloneActiveDocumentCommand.Execute(null);
+        Assert.Contains("FlowACopy1", workspace.Documents.Select(d => d.Name));
+
+        workspace.RemoveDocumentCommand.Execute(null);
+        Assert.DoesNotContain("FlowACopy1", workspace.Documents.Select(d => d.Name));
+        Assert.Equal(2, workspace.Documents.Count);
+    }
+
+    private static StateMachineWorkspaceViewModel CreateDesignWorkspace(params GraphDocumentViewModel[] documents)
+    {
+        var workspace = CreateWorkspace(documents);
+        workspace.EditorMode = EditorMode.Design;
+        return workspace;
+    }
+
+    private static string TempJsonPath() =>
+        Path.Combine(Path.GetTempPath(), $"sm-ws-{Guid.NewGuid():N}.sm.json");
+
+    private static bool IsSubscribedToWorkspace(
+        GraphDocumentViewModel document,
+        StateMachineWorkspaceViewModel workspace)
+    {
+        var field = typeof(GraphDocumentViewModel)
+            .GetField("StructureChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+        var handlers = (MulticastDelegate?)field?.GetValue(document);
+        return handlers is not null
+            && handlers.GetInvocationList().Any(handler => ReferenceEquals(handler.Target, workspace));
     }
 
     private static MachineTreeItemViewModel TreeItem(StateMachineWorkspaceViewModel workspace, string name) =>

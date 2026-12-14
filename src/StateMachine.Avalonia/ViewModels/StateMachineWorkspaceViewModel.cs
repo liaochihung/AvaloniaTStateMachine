@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Dock.Model.Controls;
@@ -43,6 +44,12 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     public ObservableCollection<MachineTreeItemViewModel> TreeItems { get; } = [];
     public ObservableCollection<WorkspacePaneViewModel> Panes { get; } = [];
     public ObservableCollection<TransitionRecord> RecentTransitions { get; } = [];
+
+    public IRelayCommand<string?> CreateNewDocumentCommand { get; }
+    public IRelayCommand CloneActiveDocumentCommand { get; }
+    public IRelayCommand<GraphDocumentViewModel?> RemoveDocumentCommand { get; }
+    public IRelayCommand<string?> OpenDocumentFromFileCommand { get; }
+    public IRelayCommand<GraphDocumentViewModel?> ReloadDocumentFromFileCommand { get; }
 
     public event EventHandler<OpenCodeRequestedEventArgs>? OpenCodeRequested;
 
@@ -111,8 +118,12 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
     [ObservableProperty]
     private bool _isPollingPaused;
 
+    [ObservableProperty]
+    private string? _documentOperationError;
+
     public bool IsDesignMode => EditorMode == EditorMode.Design;
     public bool IsMonitorMode => EditorMode == EditorMode.Monitor;
+    private bool CanEditDocuments => !IsReadOnlyMonitor && IsDesignMode;
     public bool ShowModeAndExecutionToolbar => !IsReadOnlyMonitor;
     public bool ShowModeToolbar => !IsReadOnlyMonitor;
     public bool ShowExecutionControls => !IsReadOnlyMonitor && IsExecutionToolbarVisible;
@@ -145,6 +156,12 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         DockFactory = new WorkspaceDockFactory(SyncFromDockTree, WorkspaceDockFactory.CreateDocumentTemplate);
         _dockLayout = DockFactory.BuildPresetLayout(WorkspaceLayoutMode.Single, out _);
         SyncFromDockTree();
+
+        CreateNewDocumentCommand = new RelayCommand<string?>(name => CreateNewDocument(name));
+        CloneActiveDocumentCommand = new RelayCommand(() => CloneDocument());
+        RemoveDocumentCommand = new RelayCommand<GraphDocumentViewModel?>(document => RemoveDocument(document));
+        OpenDocumentFromFileCommand = new RelayCommand<string?>(path => OpenDocumentFromFile(path));
+        ReloadDocumentFromFileCommand = new RelayCommand<GraphDocumentViewModel?>(document => ReloadDocumentFromFile(document));
     }
 
     partial void OnLayoutModeChanged(WorkspaceLayoutMode value)
@@ -581,6 +598,233 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
         string.IsNullOrWhiteSpace(name)
             ? null
             : Documents.FirstOrDefault(d => string.Equals(d.Name, name, StringComparison.Ordinal));
+
+    // ------------------------------------------------------------
+    // Design-mode document lifecycle
+    // ------------------------------------------------------------
+
+    public bool CreateNewDocument(string? name = null)
+    {
+        if (!CanEditDocuments)
+            return false;
+
+        DocumentOperationError = null;
+        if (!TryResolveNewDocumentName(name, "NewMachine", out var targetName))
+            return false;
+
+        var document = GraphDocumentViewModel.CreateBlank(targetName);
+        RegisterDocument(document);
+        OpenDocument(document.Name);
+        return true;
+    }
+
+    public bool CloneDocument(GraphDocumentViewModel? source = null, string? newName = null)
+    {
+        if (!CanEditDocuments)
+            return false;
+
+        DocumentOperationError = null;
+        var origin = source ?? ActiveDocument;
+        if (origin is null || !Documents.Contains(origin))
+        {
+            DocumentOperationError = "沒有可複製的文件。";
+            return false;
+        }
+
+        if (!TryResolveNewDocumentName(newName, origin.Name + "Copy", out var targetName))
+            return false;
+
+        var copy = GraphDocumentViewModel.FromDefinition(origin.ToDefinition() with { Name = targetName });
+        RegisterDocument(copy);
+        OpenDocument(copy.Name);
+        return true;
+    }
+
+    public bool RemoveDocument(GraphDocumentViewModel? document = null)
+    {
+        if (!CanEditDocuments)
+            return false;
+
+        DocumentOperationError = null;
+        var target = document ?? ActiveDocument;
+        if (target is null || !Documents.Contains(target))
+            return false;
+
+        target.StructureChanged -= OnDocumentStructureChanged;
+
+        foreach (var dock in DockFactory.GetAllDocumentDocks(DockLayout))
+        {
+            if (dock.VisibleDockables is null)
+                continue;
+            foreach (var dockDoc in dock.VisibleDockables
+                     .OfType<GraphDockDocument>()
+                     .Where(d => ReferenceEquals(d.Document, target))
+                     .ToList())
+            {
+                DockFactory.CloseDockable(dockDoc);
+            }
+        }
+
+        Documents.Remove(target);
+        BuildTree();
+        SyncFromDockTree();
+
+        if (_coordinator is not null)
+            AttachCoordinator(_coordinator);
+
+        return true;
+    }
+
+    public bool OpenDocumentFromFile(string? path)
+    {
+        if (!CanEditDocuments)
+            return false;
+
+        DocumentOperationError = null;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            DocumentOperationError = "未指定檔案路徑。";
+            return false;
+        }
+
+        if (!TryReadDefinitionFrom(path, out var definition) || definition is null)
+            return false;
+
+        if (FirstBlockingValidationMessage(definition) is { } failure)
+        {
+            DocumentOperationError = failure;
+            return false;
+        }
+
+        if (FindDocument(definition.Name) is { } existing)
+        {
+            existing.ResetToDefinition(definition);
+            existing.SourceFilePath = path;
+            OpenDocument(existing.Name);
+            return true;
+        }
+
+        var document = GraphDocumentViewModel.FromDefinition(definition);
+        document.SourceFilePath = path;
+        if (!RegisterDocument(document))
+        {
+            DocumentOperationError = $"文件名稱 '{definition.Name}' 已存在，無法重複註冊。";
+            return false;
+        }
+
+        OpenDocument(document.Name);
+        return true;
+    }
+
+    public bool ReloadDocumentFromFile(GraphDocumentViewModel? document = null)
+    {
+        if (!CanEditDocuments)
+            return false;
+
+        DocumentOperationError = null;
+        var target = document ?? ActiveDocument;
+        if (target is null || !Documents.Contains(target))
+        {
+            DocumentOperationError = "沒有可重載的文件。";
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(target.SourceFilePath))
+        {
+            DocumentOperationError = $"文件 '{target.Name}' 尚未關聯 .sm.json 檔案，無法重載。";
+            return false;
+        }
+
+        if (!TryReadDefinitionFrom(target.SourceFilePath, out var definition) || definition is null)
+            return false;
+
+        if (!string.Equals(definition.Name, target.Name, StringComparison.Ordinal))
+        {
+            DocumentOperationError = $"檔案內容的機器名稱 '{definition.Name}' 與目前文件不符，已取消重載。";
+            return false;
+        }
+
+        if (FirstBlockingValidationMessage(definition) is { } failure)
+        {
+            DocumentOperationError = failure;
+            return false;
+        }
+
+        target.ResetToDefinition(definition);
+        return true;
+    }
+
+    private bool TryResolveNewDocumentName(string? requestedName, string stem, out string name)
+    {
+        if (!string.IsNullOrWhiteSpace(requestedName))
+        {
+            if (!GraphValidator.IsValidIdentifier(requestedName))
+            {
+                DocumentOperationError = $"名稱 '{requestedName}' 不是合法的狀態機識別字。";
+                name = string.Empty;
+                return false;
+            }
+
+            if (!IsNameAvailable(requestedName))
+            {
+                DocumentOperationError = $"文件名稱 '{requestedName}' 已存在。";
+                name = string.Empty;
+                return false;
+            }
+
+            name = requestedName;
+            return true;
+        }
+
+        name = UniqueName(stem);
+        return true;
+    }
+
+    private bool IsNameAvailable(string name) =>
+        !Documents.Any(d => string.Equals(d.Name, name, StringComparison.Ordinal));
+
+    private string UniqueName(string stem)
+    {
+        for (var n = 1; ; n++)
+        {
+            var candidate = $"{stem}{n}";
+            if (IsNameAvailable(candidate))
+                return candidate;
+        }
+    }
+
+    private bool TryReadDefinitionFrom(string path, out StateMachineDefinition? definition)
+    {
+        definition = null;
+        try
+        {
+            if (!File.Exists(path))
+            {
+                DocumentOperationError = $"找不到檔案：{path}";
+                return false;
+            }
+
+            var result = StateMachineJsonSerializer.Deserialize(File.ReadAllText(path));
+            if (!result.Success || result.Definition is null)
+            {
+                DocumentOperationError = result.Diagnostics.FirstOrDefault()?.Message ?? "無法解析 .sm.json 檔案。";
+                return false;
+            }
+
+            definition = result.Definition;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            DocumentOperationError = $"讀取檔案失敗：{ex.Message}";
+            return false;
+        }
+    }
+
+    private static string? FirstBlockingValidationMessage(StateMachineDefinition definition) =>
+        GraphValidator.Validate(definition).Diagnostics
+            .FirstOrDefault(d => d.Severity == GraphDiagnosticSeverity.Error)?
+            .Message;
 
     private void BuildTree()
     {

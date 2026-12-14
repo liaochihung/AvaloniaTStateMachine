@@ -30,10 +30,13 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     public event EventHandler? StructureChanged;
 
     public required string Name { get; init; }
-    public string? GraphNamespace { get; init; }
+    public string? GraphNamespace { get; set; }
 
     [ObservableProperty]
     private int _version = 1;
+
+    [ObservableProperty]
+    private string? _sourceFilePath;
 
     public ObservableCollection<NodeViewModel> Nodes { get; } = [];
     public ObservableCollection<TransitionViewModel> Transitions { get; } = [];
@@ -355,6 +358,22 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         document.BuildGraph(definition);
         return document;
     }
+
+    public static GraphDocumentViewModel CreateBlank(string name, string? graphNamespace = null) =>
+        FromDefinition(new StateMachineDefinition
+        {
+            Name = name,
+            Namespace = graphNamespace,
+            Nodes =
+            [
+                new NodeDefinition { Id = "Start", Kind = NodeKind.Start, X = 80, Y = 80 },
+                new NodeDefinition { Id = "Stop", Kind = NodeKind.Stop, StopOutcome = StateMachineInstance.DefaultStopOutcome, X = 80, Y = 300 },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "Start", Target = "Stop" },
+            ],
+        });
 
     public StateMachineDefinition ToDefinition() => new()
     {
@@ -930,9 +949,28 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         RaiseHistoryChanged();
     }
 
-    public void SaveToFile(string path) => File.WriteAllText(path, ToJson());
+    public void ResetToDefinition(StateMachineDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        GraphNamespace = definition.Namespace;
+        Version = definition.Version;
+        _undoStack.Clear();
+        _redoStack.Clear();
+        ReplaceGraph(definition);
+        RaiseHistoryChanged();
+    }
 
-    public void LoadFromFile(string path) => LoadFromJson(File.ReadAllText(path));
+    public void SaveToFile(string path)
+    {
+        File.WriteAllText(path, ToJson());
+        SourceFilePath = path;
+    }
+
+    public void LoadFromFile(string path)
+    {
+        LoadFromJson(File.ReadAllText(path));
+        SourceFilePath = path;
+    }
 
     // ------------------------------------------------------------
     // Runtime snapshot
