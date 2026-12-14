@@ -3,6 +3,7 @@
         xmlns:vm="using:AvaloniaTStateMachine.ViewModels"
         xmlns:sm="clr-namespace:StateMachine.Avalonia.Controls;assembly=StateMachine.Avalonia"
         xmlns:sup="clr-namespace:StateMachine.Supervisory;assembly=StateMachine.Supervisory"
+        xmlns:iconPacks="https://github.com/MahApps/IconPacks.Avalonia"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="1680" d:DesignHeight="940"
@@ -145,63 +146,105 @@
                 <!-- 模式切換（全走 SupervisoryHost.SetModeCommand） -->
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding AutoModeToolTip}">
                     <Button Classes="toolbar" Classes.active="{Binding IsAutoMode}"
-                            Content="Auto"
                             Command="{Binding SetModeCommand}"
                             CommandParameter="{x:Static sup:SystemMode.Auto}"
-                            AutomationProperties.Name="Auto Mode" />
+                            AutomationProperties.Name="Auto Mode">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="WandSparkles" Width="12" Height="12" />
+                        <TextBlock Text="Auto" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding ManualModeToolTip}">
                     <Button Classes="toolbar" Classes.active="{Binding IsManualMode}"
-                            Content="Manual"
                             Command="{Binding SetModeCommand}"
                             CommandParameter="{x:Static sup:SystemMode.Manual}"
-                            AutomationProperties.Name="Manual Mode" />
+                            AutomationProperties.Name="Manual Mode">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="User" Width="12" Height="12" />
+                        <TextBlock Text="Manual" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,14,2" ToolTip.Tip="{Binding MaintenanceModeToolTip}">
                     <Button Classes="toolbar" Classes.active="{Binding IsMaintenanceMode}"
-                            Content="Maintenance"
                             Command="{Binding SetModeCommand}"
                             CommandParameter="{x:Static sup:SystemMode.Maintenance}"
-                            AutomationProperties.Name="Maintenance Mode" />
+                            AutomationProperties.Name="Maintenance Mode">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="Wrench" Width="12" Height="12" />
+                        <TextBlock Text="Maintenance" />
+                      </StackPanel>
+                    </Button>
                 </Border>
 
                 <Border Width="1" Height="22" Background="{DynamicResource SmBorderStrong}" Margin="0,2,14,2" />
 
                 <!-- 運轉控制區（Start / Pause / Resume / Step / Stop） -->
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding StartToolTip}">
-                    <Button Classes="toolbar" Content="Start"
+                    <Button Classes="toolbar"
                             Command="{Binding StartCommand}"
-                            AutomationProperties.Name="HMI Start" />
+                            AutomationProperties.Name="HMI Start">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="Play" Width="12" Height="12" Foreground="{DynamicResource SmStatusRunning}" />
+                        <TextBlock Text="Start" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding PauseToolTip}">
-                    <Button Classes="toolbar" Content="Pause"
+                    <Button Classes="toolbar"
                             Command="{Binding PauseCommand}"
-                            AutomationProperties.Name="HMI Pause" />
+                            AutomationProperties.Name="HMI Pause">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="Pause" Width="12" Height="12" Foreground="{DynamicResource SmStatusPaused}" />
+                        <TextBlock Text="Pause" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding ResumeToolTip}">
-                    <Button Classes="toolbar" Content="Resume"
+                    <Button Classes="toolbar"
                             Command="{Binding ResumeCommand}"
-                            AutomationProperties.Name="HMI Resume" />
+                            AutomationProperties.Name="HMI Resume">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="Play" Width="12" Height="12" Foreground="{DynamicResource SmStatusCompleted}" />
+                        <TextBlock Text="Resume" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding StepOnceToolTip}">
-                    <Button Classes="toolbar" Content="Step"
+                    <Button Classes="toolbar"
                             Command="{Binding StepOnceCommand}"
-                            AutomationProperties.Name="HMI Step" />
+                            AutomationProperties.Name="HMI Step">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="StepForward" Width="12" Height="12" />
+                        <TextBlock Text="Step" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,14,2" ToolTip.Tip="{Binding StopToolTip}">
-                    <Button Classes="toolbar" Content="Stop"
+                    <Button Classes="toolbar"
                             Command="{Binding StopCommand}"
-                            AutomationProperties.Name="HMI Stop" />
+                            AutomationProperties.Name="HMI Stop">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="OctagonX" Width="12" Height="12" />
+                        <TextBlock Text="Stop" />
+                      </StackPanel>
+                    </Button>
                 </Border>
 
                 <Border Width="1" Height="22" Background="{DynamicResource SmBorderStrong}" Margin="0,2,14,2" />
 
                 <!-- 診斷工具區（View 層經 StorageProvider 存檔） -->
-                <Button Classes="toolbar" Content="Export Diagnostics"
+                <Button Classes="toolbar"
                         Click="OnExportDiagnosticsClick"
                         ToolTip.Tip="Export system diagnostics snapshot to JSON."
                         AutomationProperties.Name="Export Diagnostics"
-                        Margin="0,2,14,2" />
+                        Margin="0,2,14,2">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <iconPacks:PackIconLucide Kind="FileDown" Width="12" Height="12" />
+                    <TextBlock Text="Export Diagnostics" />
+                  </StackPanel>
+                </Button>
 
                 <Border Width="1" Height="22" Background="{DynamicResource SmBorderDanger}" Margin="0,2,14,2" />
 
@@ -213,6 +256,7 @@
                         AutomationProperties.Name="Alarm Count Badge"
                         Margin="0,2,8,2">
                     <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="BellRing" Width="12" Height="12" />
                         <TextBlock Classes="metricLabel" Text="ALERTS" />
                         <TextBlock Classes="metricValue" Text="{Binding ActiveAlarmCount}" />
                     </StackPanel>
@@ -220,33 +264,50 @@
 
                 <Border Classes="tooltipHost" Margin="0,2,8,2" ToolTip.Tip="{Binding ResetToolTip}">
                     <Button Classes="toolbar" Classes.resetReady="{Binding CanReset}"
-                            Content="Reset"
                             Command="{Binding ResetCommand}"
-                            AutomationProperties.Name="HMI Reset" />
+                            AutomationProperties.Name="HMI Reset">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="RotateCcw" Width="12" Height="12" />
+                        <TextBlock Text="Reset" />
+                      </StackPanel>
+                    </Button>
                 </Border>
 
                 <Border Classes="tooltipHost" Margin="0,2,0,2" ToolTip.Tip="{Binding EmergencyStopToolTip}">
-                    <Button Classes="estop" Content="E-STOP"
+                    <Button Classes="estop"
                             Command="{Binding TriggerEmergencyStopCommand}"
-                            AutomationProperties.Name="E-STOP" />
+                            AutomationProperties.Name="E-STOP">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="TriangleAlert" Width="12" Height="12" />
+                        <TextBlock Text="E-STOP" />
+                      </StackPanel>
+                    </Button>
                 </Border>
 
             </WrapPanel>
 
             <!-- 視窗控制（無邊框壳層由本列承載 Minimize／Maximize／Close 與全螢幕） -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="12,0,0,0">
-                <Button Classes="toolbar" Content="⛶" Click="OnToggleFullScreenClick"
+                <Button Classes="toolbarIcon" Click="OnToggleFullScreenClick"
                         ToolTip.Tip="Enter / Exit Full Screen (F11)"
-                        AutomationProperties.Name="Toggle Fullscreen" />
-                <Button Classes="toolbar" Content="—" Click="OnMinimizeWindowClick"
+                        AutomationProperties.Name="Toggle Fullscreen">
+                  <iconPacks:PackIconLucide Kind="Maximize2" Width="12" Height="12" />
+                </Button>
+                <Button Classes="toolbarIcon" Click="OnMinimizeWindowClick"
                         ToolTip.Tip="Minimize"
-                        AutomationProperties.Name="Minimize Window" />
-                <Button Classes="toolbar" Content="▢" Click="OnMaximizeRestoreClick"
+                        AutomationProperties.Name="Minimize Window">
+                  <iconPacks:PackIconLucide Kind="Minus" Width="12" Height="12" />
+                </Button>
+                <Button Classes="toolbarIcon" Click="OnMaximizeRestoreClick"
                         ToolTip.Tip="Maximize / Restore"
-                        AutomationProperties.Name="Maximize Restore Window" />
-                <Button Classes="toolbar" Content="✕" Click="OnCloseWindowClick"
+                        AutomationProperties.Name="Maximize Restore Window">
+                  <iconPacks:PackIconLucide Kind="Square" Width="12" Height="12" />
+                </Button>
+                <Button Classes="toolbarIcon" Click="OnCloseWindowClick"
                         ToolTip.Tip="Close"
-                        AutomationProperties.Name="Close Window" />
+                        AutomationProperties.Name="Close Window">
+                  <iconPacks:PackIconLucide Kind="X" Width="12" Height="12" />
+                </Button>
             </StackPanel>
             </Grid>
         </Border>
@@ -264,10 +325,12 @@
                            Foreground="{DynamicResource SmTextOnBannerDanger}"
                            VerticalAlignment="Center"
                            TextWrapping="Wrap" />
-                <Button Grid.Column="1" Classes="toolbar" Content="✕"
+                <Button Grid.Column="1" Classes="toolbarIcon"
                         Command="{Binding ClearFeedbackCommand}"
                         AutomationProperties.Name="Clear Feedback"
-                        Margin="12,0,0,0" />
+                        Margin="12,0,0,0">
+                  <iconPacks:PackIconLucide Kind="X" Width="12" Height="12" />
+                </Button>
             </Grid>
         </Border>
 
@@ -280,20 +343,32 @@
             <Grid ColumnDefinitions="Auto,*">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <Button Classes="toolbar" Classes.active="{Binding IsFlowMonitorPage}"
-                            Content="Flow &amp; Control"
                             Command="{Binding SelectPageCommand}"
                             CommandParameter="{x:Static vm:HmiPage.FlowMonitor}"
-                            AutomationProperties.Name="Flow Monitor Page" />
+                            AutomationProperties.Name="Flow Monitor Page">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="MonitorPlay" Width="12" Height="12" />
+                        <TextBlock Text="Flow &amp; Control" />
+                      </StackPanel>
+                    </Button>
                     <Button Classes="toolbar" Classes.active="{Binding IsDesignerPage}"
-                            Content="Designer"
                             Command="{Binding SelectPageCommand}"
                             CommandParameter="{x:Static vm:HmiPage.Designer}"
-                            AutomationProperties.Name="Designer Page" />
+                            AutomationProperties.Name="Designer Page">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="PencilRuler" Width="12" Height="12" />
+                        <TextBlock Text="Designer" />
+                      </StackPanel>
+                    </Button>
                     <Button Classes="toolbar" Classes.active="{Binding IsAlarmsPage}"
-                            Content="Alarms"
                             Command="{Binding SelectPageCommand}"
                             CommandParameter="{x:Static vm:HmiPage.Alarms}"
-                            AutomationProperties.Name="Alarms Page" />
+                            AutomationProperties.Name="Alarms Page">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="BellRing" Width="12" Height="12" />
+                        <TextBlock Text="Alarms" />
+                      </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <WrapPanel Grid.Column="1"
@@ -345,10 +420,15 @@
                             BorderThickness="0,0,0,1">
                         <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Border Classes="tooltipHost" Margin="0,2,12,2" ToolTip.Tip="{Binding MakeCallToolTip}">
-                                <Button Classes="toolbar primary" Content="Make a Call"
+                                <Button Classes="toolbar primary"
                                         Command="{Binding MakeCallCommand}"
                                         AutomationProperties.Name="Make a Call"
-                                        FontWeight="Bold" />
+                                        FontWeight="Bold">
+                                  <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <iconPacks:PackIconLucide Kind="Phone" Width="12" Height="12" />
+                                    <TextBlock Text="Make a Call" />
+                                  </StackPanel>
+                                </Button>
                             </Border>
 
                             <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
@@ -368,9 +448,14 @@
                                       VerticalAlignment="Center"
                                       Margin="0,2,12,2" />
                             <Border Classes="tooltipHost" Margin="0,2,12,2" ToolTip.Tip="{Binding InjectKitchenFaultToolTip}">
-                                <Button Classes="toolbar" Content="Inject Kitchen Fault"
+                                <Button Classes="toolbar"
                                         Command="{Binding InjectKitchenFaultCommand}"
-                                        AutomationProperties.Name="Inject Kitchen Fault" />
+                                        AutomationProperties.Name="Inject Kitchen Fault">
+                                  <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <iconPacks:PackIconLucide Kind="CookingPot" Width="12" Height="12" />
+                                    <TextBlock Text="Inject Kitchen Fault" />
+                                  </StackPanel>
+                                </Button>
                             </Border>
 
                             <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
@@ -400,15 +485,30 @@
                 <Grid RowDefinitions="Auto,*">
 
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
-                        <Button Classes="toolbar" Content="Raise Warning"
+                        <Button Classes="toolbar"
                                 Command="{Binding RaiseWarningAlarmCommand}"
-                                AutomationProperties.Name="Raise Warning" />
-                        <Button Classes="toolbar" Content="Raise Blocking Error"
+                                AutomationProperties.Name="Raise Warning">
+                          <StackPanel Orientation="Horizontal" Spacing="5">
+                            <iconPacks:PackIconLucide Kind="TriangleAlert" Width="12" Height="12" />
+                            <TextBlock Text="Raise Warning" />
+                          </StackPanel>
+                        </Button>
+                        <Button Classes="toolbar"
                                 Command="{Binding RaiseBlockingAlarmCommand}"
-                                AutomationProperties.Name="Raise Blocking Error" />
-                        <Button Classes="toolbar" Content="Ack All"
+                                AutomationProperties.Name="Raise Blocking Error">
+                          <StackPanel Orientation="Horizontal" Spacing="5">
+                            <iconPacks:PackIconLucide Kind="OctagonAlert" Width="12" Height="12" />
+                            <TextBlock Text="Raise Blocking Error" />
+                          </StackPanel>
+                        </Button>
+                        <Button Classes="toolbar"
                                 Command="{Binding AcknowledgeAllAlarmsCommand}"
-                                AutomationProperties.Name="Ack All" />
+                                AutomationProperties.Name="Ack All">
+                          <StackPanel Orientation="Horizontal" Spacing="5">
+                            <iconPacks:PackIconLucide Kind="CheckCheck" Width="12" Height="12" />
+                            <TextBlock Text="Ack All" />
+                          </StackPanel>
+                        </Button>
                     </StackPanel>
 
                     <Grid Grid.Row="1" ColumnDefinitions="*,*">
@@ -436,15 +536,25 @@
                                                            Text="{Binding OccurrenceCount}" />
                                                 <TextBlock Grid.Column="4" Classes="metricLabel" Margin="0,0,8,0"
                                                            Text="{Binding State}" />
-                                                <Button Grid.Column="5" Classes="toolbar" Content="Ack"
+                                                <Button Grid.Column="5" Classes="toolbar"
                                                         Command="{Binding #ShellRoot.DataContext.AcknowledgeAlarmCommand}"
                                                         CommandParameter="{Binding AlarmId}"
                                                         AutomationProperties.Name="Ack Alarm"
-                                                        Margin="0,0,4,0" />
-                                                <Button Grid.Column="6" Classes="toolbar" Content="Clear"
+                                                        Margin="0,0,4,0">
+                                                  <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <iconPacks:PackIconLucide Kind="Check" Width="12" Height="12" />
+                                                    <TextBlock Text="Ack" />
+                                                  </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="6" Classes="toolbar"
                                                         Command="{Binding #ShellRoot.DataContext.ClearAlarmCommand}"
                                                         CommandParameter="{Binding AlarmId}"
-                                                        AutomationProperties.Name="Clear Alarm" />
+                                                        AutomationProperties.Name="Clear Alarm">
+                                                  <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <iconPacks:PackIconLucide Kind="CircleX" Width="12" Height="12" />
+                                                    <TextBlock Text="Clear" />
+                                                  </StackPanel>
+                                                </Button>
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

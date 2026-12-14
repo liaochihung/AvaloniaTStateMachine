@@ -370,10 +370,14 @@
             AutomationProperties.LiveSetting="Assertive">
       <DockPanel LastChildFill="True">
         <Button DockPanel.Dock="Right"
-                Content="Reset 復歸"
                 Classes="toolbar"
                 Command="{Binding ResetCommand}"
-                AutomationProperties.Name="Reset Interrupt" />
+                AutomationProperties.Name="Reset Interrupt">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <iconPacks:PackIconLucide Kind="RotateCcw" Width="12" Height="12" />
+            <TextBlock Text="Reset 復歸" />
+          </StackPanel>
+        </Button>
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <iconPacks:PackIconLucide Kind="TriangleAlert" Width="15" Height="15"
                                     Foreground="{DynamicResource SmIconOnBannerDanger}" />
@@ -650,15 +654,23 @@
                 </WrapPanel>
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                   <Button Grid.Column="0"
-                          Content="設為此類型預設"
                           Command="{Binding ActiveDocument.SetSelectedNodeStyleAsKindDefaultCommand}"
                           AutomationProperties.Name="設為此類型預設樣式"
-                          HorizontalAlignment="Stretch" />
+                          HorizontalAlignment="Stretch">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <iconPacks:PackIconLucide Kind="Bookmark" Width="12" Height="12" />
+                      <TextBlock Text="設為此類型預設" />
+                    </StackPanel>
+                  </Button>
                   <Button Grid.Column="1"
-                          Content="重設預設"
                           Command="{Binding ActiveDocument.ResetSelectedNodeStyleCommand}"
                           AutomationProperties.Name="重設節點預設樣式"
-                          HorizontalAlignment="Stretch" />
+                          HorizontalAlignment="Stretch">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <iconPacks:PackIconLucide Kind="RotateCcw" Width="12" Height="12" />
+                      <TextBlock Text="重設預設" />
+                    </StackPanel>
+                  </Button>
                 </Grid>
               </StackPanel>
 
@@ -711,15 +723,23 @@
 
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                   <Button Grid.Column="0"
-                          Content="重設樣式"
                           Command="{Binding ActiveDocument.ResetSelectedTransitionStyleCommand}"
                           AutomationProperties.Name="重設連線樣式"
-                          HorizontalAlignment="Stretch" />
+                          HorizontalAlignment="Stretch">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <iconPacks:PackIconLucide Kind="RotateCcw" Width="12" Height="12" />
+                      <TextBlock Text="重設樣式" />
+                    </StackPanel>
+                  </Button>
                   <Button Grid.Column="1"
-                          Content="重設自動路徑"
                           Command="{Binding ActiveDocument.ResetSelectedTransitionWaypointsCommand}"
                           AutomationProperties.Name="重設連線路徑"
-                          HorizontalAlignment="Stretch" />
+                          HorizontalAlignment="Stretch">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <iconPacks:PackIconLucide Kind="RotateCcw" Width="12" Height="12" />
+                      <TextBlock Text="重設自動路徑" />
+                    </StackPanel>
+                  </Button>
                 </Grid>
               </StackPanel>
 
@@ -747,32 +767,52 @@
                        AutomationProperties.Name="連線出口名稱"
                        IsEnabled="{Binding HasActiveDocument}"
                        PlaceholderText="Port（可留空＝Next）" />
-              <Button Content="建立連線"
-                      Command="{Binding AddConnectionCommand}"
+              <Button Command="{Binding AddConnectionCommand}"
                       AutomationProperties.Name="建立連線"
-                      HorizontalAlignment="Stretch" />
+                      HorizontalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <iconPacks:PackIconLucide Kind="Link" Width="12" Height="12" />
+                  <TextBlock Text="建立連線" />
+                </StackPanel>
+              </Button>
 
               <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" />
               <StackPanel Orientation="Horizontal" Spacing="6">
-                <Button Content="刪除選取"
-                        Command="{Binding ActiveDocument.DeleteSelectedCommand}"
+                <Button Command="{Binding ActiveDocument.DeleteSelectedCommand}"
                         ToolTip.Tip="刪除選取節點或連線 (Delete)"
-                        AutomationProperties.Name="刪除選取" />
-                <Button Content="Undo"
-                        Command="{Binding ActiveDocument.UndoCommand}"
+                        AutomationProperties.Name="刪除選取">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <iconPacks:PackIconLucide Kind="Trash2" Width="12" Height="12" />
+                    <TextBlock Text="刪除選取" />
+                  </StackPanel>
+                </Button>
+                <Button Command="{Binding ActiveDocument.UndoCommand}"
                         ToolTip.Tip="復原 (Ctrl+Z)"
-                        AutomationProperties.Name="Undo" />
-                <Button Content="Redo"
-                        Command="{Binding ActiveDocument.RedoCommand}"
+                        AutomationProperties.Name="Undo">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <iconPacks:PackIconLucide Kind="Undo2" Width="12" Height="12" />
+                    <TextBlock Text="Undo" />
+                  </StackPanel>
+                </Button>
+                <Button Command="{Binding ActiveDocument.RedoCommand}"
                         ToolTip.Tip="重做 (Ctrl+Y)"
-                        AutomationProperties.Name="Redo" />
+                        AutomationProperties.Name="Redo">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <iconPacks:PackIconLucide Kind="Redo2" Width="12" Height="12" />
+                    <TextBlock Text="Redo" />
+                  </StackPanel>
+                </Button>
               </StackPanel>
-              <Button Content="儲存 .sm.json"
-                      Click="OnSaveJsonClick"
+              <Button Click="OnSaveJsonClick"
                       ToolTip.Tip="儲存狀態機定義 (Ctrl+S)"
                       AutomationProperties.Name="儲存 .sm.json"
                       IsEnabled="{Binding HasActiveDocument}"
-                      HorizontalAlignment="Stretch" />
+                      HorizontalAlignment="Stretch">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <iconPacks:PackIconLucide Kind="Save" Width="12" Height="12" />
+                  <TextBlock Text="儲存 .sm.json" />
+                </StackPanel>
+              </Button>
 
               <Rectangle Height="1" Fill="{DynamicResource SmBorderSubtle}" />
               <TextBlock Text="即時診斷" Foreground="{DynamicResource SmTextSecondary}" FontSize="11" FontWeight="Bold" />

@@ -5,8 +5,7 @@
         xmlns:controls="clr-namespace:StateMachine.Avalonia.Controls"
         xmlns:dock="clr-namespace:Dock.Avalonia.Themes.Fluent;assembly=Dock.Avalonia.Themes.Fluent"
         xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels"
-        xmlns:iconPacks="https://github.com/MahApps/IconPacks.Avalonia"
-        xmlns:conv="clr-namespace:StateMachine.Avalonia.Converters">
+        xmlns:iconPacks="https://github.com/MahApps/IconPacks.Avalonia">
 
   <Styles.Resources>
     <ResourceDictionary>
@@ -186,11 +185,14 @@
                     BorderBrush="{TemplateBinding BorderBrush}"
                     BorderThickness="{TemplateBinding BorderThickness}"
                     Padding="{TemplateBinding Padding}">
-              <Path Stretch="Uniform"
-                    Fill="{TemplateBinding Foreground}"
-                    Data="{TemplateBinding Data, Converter={x:Static conv:StringToGeometryConverter.Instance}}"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center" />
+              <Grid Name="PART_InnerGrid">
+                <Path Name="PART_IconPath"
+                      Stretch="Uniform"
+                      Fill="{TemplateBinding Foreground}"
+                      Data="{TemplateBinding Data}"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center" />
+              </Grid>
             </Border>
           </ControlTemplate>
         </Setter>
