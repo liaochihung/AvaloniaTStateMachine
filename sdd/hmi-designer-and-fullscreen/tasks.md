@@ -5,7 +5,7 @@
   - 於 `StateMachineWorkspaceViewModel` 實作 `CreateNewDocument`、`CloneDocument`、`RemoveDocument`、`OpenDocumentFromFile`、`ReloadDocumentFromFile` 與對應 `RelayCommand`（嚴格守衛 `!IsReadOnlyMonitor && IsDesignMode`）。
   - 於 `tests/StateMachine.Avalonia.Tests/WorkspaceViewModelTests.cs` 補齊行為測試：唯一命名、深拷貝（不複製 `SourceFilePath`）、移除清理所有 Dock 窗格與事件訂閱、原檔重載重置 Undo/Redo、壞檔／缺檔保護、唯讀監控下拒絕操作。
 
-- [ ] **切片 2：`StateMachineWorkspaceView` 設計模式文件工具列（New / Clone / Open / Reload / Delete / Save）**
+- [x] **切片 2：`StateMachineWorkspaceView` 設計模式文件工具列（New / Clone / Open / Reload / Delete / Save）**
   - 於 `StateMachineWorkspaceView.axaml` 與 `StateMachineWorkspaceView.cs` 的 `Design` 模式工具列綁定 `New`、`Clone`、`Open`、`Reload`、`Delete`、`Save` / `Save As` 按鈕與 `StorageProvider` 開檔／存檔對話框，`IsReadOnlyMonitor` 下完整隱藏。
   - 補齊 Headless UI 測試驗證工具列可見性與基本按鈕互動不崩潰。
 

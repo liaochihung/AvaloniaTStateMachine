@@ -143,7 +143,39 @@ public partial class StateMachineWorkspaceView : UserControl
         _toolboxDragStartPressedArgs = null;
     }
 
-    private async void OnSaveJsonClick(object? sender, RoutedEventArgs e) => await SaveActiveDocumentAsync();
+    private async void OnSaveJsonClick(object? sender, RoutedEventArgs e) => await SaveActiveDocumentAsync(saveAs: false);
+
+    private async void OnSaveDocumentClick(object? sender, RoutedEventArgs e) => await SaveActiveDocumentAsync(saveAs: false);
+
+    private async void OnSaveDocumentAsClick(object? sender, RoutedEventArgs e) => await SaveActiveDocumentAsync(saveAs: true);
+
+    private async void OnOpenDocumentClick(object? sender, RoutedEventArgs e)
+    {
+        if (Workspace is not { } workspace)
+            return;
+
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null)
+            return;
+
+        try
+        {
+            var files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("State Machine JSON") { Patterns = ["*.sm.json"] },
+                ],
+            });
+            if (files.Count > 0)
+                workspace.OpenDocumentFromFile(files[0].Path.LocalPath);
+        }
+        catch (Exception ex)
+        {
+            workspace.DocumentOperationError = $"無法開啟檔案對話框：{ex.Message}";
+        }
+    }
 
     private void OnNodeSwatchClick(object? sender, RoutedEventArgs e)
     {
@@ -154,25 +186,59 @@ public partial class StateMachineWorkspaceView : UserControl
         document.SelectedNodeBorderColor = hex;
     }
 
-    private async Task SaveActiveDocumentAsync()
+    private async Task SaveActiveDocumentAsync(bool saveAs)
     {
-        if (Workspace?.ActiveDocument is not { } document)
+        if (Workspace is not { } workspace || workspace.ActiveDocument is not { } document)
             return;
+
+        if (!saveAs && !string.IsNullOrWhiteSpace(document.SourceFilePath))
+        {
+            TrySaveDocumentToFile(document, document.SourceFilePath);
+            return;
+        }
 
         var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (provider is null)
             return;
-        var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+
+        IStorageFile? file;
+        try
         {
-            SuggestedFileName = $"{document.Name}.sm.json",
-            DefaultExtension = ".sm.json",
-            FileTypeChoices =
-            [
-                new FilePickerFileType("State Machine JSON") { Patterns = ["*.sm.json"] },
-            ],
-        });
-        if (file is not null)
-            document.SaveToFile(file.Path.LocalPath);
+            file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                SuggestedFileName = $"{document.Name}.sm.json",
+                DefaultExtension = ".sm.json",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("State Machine JSON") { Patterns = ["*.sm.json"] },
+                ],
+            });
+        }
+        catch (Exception ex)
+        {
+            workspace.DocumentOperationError = $"無法開啟存檔對話框：{ex.Message}";
+            return;
+        }
+
+        if (file is null)
+            return;
+
+        TrySaveDocumentToFile(document, file.Path.LocalPath);
+    }
+
+    private void TrySaveDocumentToFile(GraphDocumentViewModel document, string path)
+    {
+        try
+        {
+            document.SaveToFile(path);
+            if (Workspace is not null)
+                Workspace.DocumentOperationError = null;
+        }
+        catch (Exception ex)
+        {
+            if (Workspace is not null)
+                Workspace.DocumentOperationError = $"儲存失敗：{ex.Message}";
+        }
     }
 
     private async void OnWorkspaceKeyDown(object? sender, KeyEventArgs e)
@@ -193,7 +259,7 @@ public partial class StateMachineWorkspaceView : UserControl
         if (e.Key == Key.S && workspace.IsDesignMode)
         {
             e.Handled = true;
-            await SaveActiveDocumentAsync();
+            await SaveActiveDocumentAsync(saveAs: false);
             return;
         }
 

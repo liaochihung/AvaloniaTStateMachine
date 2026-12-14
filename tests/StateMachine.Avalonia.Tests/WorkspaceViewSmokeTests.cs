@@ -1,3 +1,4 @@
+using System.IO;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -610,6 +611,176 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             Assert.Equal(originalX, selectedNode.X);
 
             window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_DesignDocumentToolbar_ButtonsVisibleAndOperational()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateDocument());
+            workspace.OpenDocument("SmokeFlow");
+            workspace.EditorMode = EditorMode.Design;
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var descendants = view.GetVisualDescendants().ToList();
+            Button? FindButton(string name) =>
+                descendants.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetName(b) == name);
+
+            foreach (var name in new[] { "新增文件", "複製文件", "開啟文件", "重載文件", "刪除文件", "儲存文件", "另存文件" })
+            {
+                var button = FindButton(name);
+                Assert.NotNull(button);
+                Assert.True(button.IsEffectivelyVisible, $"'{name}' 應於 Design 模式可見。");
+            }
+
+            static void InvokeCommandButton(Button button)
+            {
+                Assert.NotNull(button.Command);
+                button.Command.Execute(button.CommandParameter);
+            }
+
+            InvokeCommandButton(FindButton("新增文件")!);
+            Assert.Contains("NewMachine1", workspace.Documents.Select(d => d.Name));
+
+            InvokeCommandButton(FindButton("複製文件")!);
+            Assert.Contains("NewMachine1Copy1", workspace.Documents.Select(d => d.Name));
+
+            InvokeCommandButton(FindButton("刪除文件")!);
+            Assert.DoesNotContain("NewMachine1Copy1", workspace.Documents.Select(d => d.Name));
+            Assert.Equal(2, workspace.Documents.Count);
+
+            var errorText = view.FindControl<TextBlock>("DocumentOperationErrorText");
+            Assert.NotNull(errorText);
+            Assert.False(errorText.IsEffectivelyVisible);
+
+            workspace.DocumentOperationError = "模擬文件操作錯誤";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(errorText.IsEffectivelyVisible);
+            Assert.Equal("模擬文件操作錯誤", errorText.Text);
+
+            workspace.DocumentOperationError = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(errorText.IsEffectivelyVisible);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_DesignDocumentToolbar_HiddenInMonitorAndReadOnlyMonitor()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateDocument());
+            workspace.OpenDocument("SmokeFlow");
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var descendants = view.GetVisualDescendants().ToList();
+            Button? FindButton(string name) =>
+                descendants.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetName(b) == name);
+
+            foreach (var name in new[] { "新增文件", "複製文件", "開啟文件", "重載文件", "刪除文件", "儲存文件", "另存文件" })
+            {
+                var button = FindButton(name);
+                Assert.NotNull(button);
+                Assert.False(button.IsEffectivelyVisible, $"'{name}' 應於 Monitor 模式隱藏。");
+            }
+
+            workspace.IsReadOnlyMonitor = true;
+            workspace.EditorMode = EditorMode.Design;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.Equal(EditorMode.Monitor, workspace.EditorMode);
+            Assert.False(FindButton("新增文件")!.IsEffectivelyVisible);
+            Assert.False(FindButton("儲存文件")!.IsEffectivelyVisible);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_DesignDocumentToolbar_FileDialogsInHeadless_DoNotCrash()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateDocument());
+            workspace.OpenDocument("SmokeFlow");
+            workspace.EditorMode = EditorMode.Design;
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var descendants = view.GetVisualDescendants().ToList();
+            Button? FindButton(string name) =>
+                descendants.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetName(b) == name);
+
+            foreach (var name in new[] { "開啟文件", "儲存文件", "另存文件" })
+                FindButton(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(workspace.Documents);
+            Assert.Equal("SmokeFlow", workspace.ActiveDocument!.Name);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_DesignDocumentToolbar_SaveWritesToSourceFilePathDirectly()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"ws-smoke-{Guid.NewGuid():N}.sm.json");
+            File.WriteAllText(path, "{}");
+            try
+            {
+                using var workspace = new StateMachineWorkspaceViewModel();
+                var document = CreateDocument();
+                document.SourceFilePath = path;
+                workspace.RegisterDocument(document);
+                workspace.OpenDocument("SmokeFlow");
+                workspace.EditorMode = EditorMode.Design;
+
+                var view = new StateMachineWorkspaceView { DataContext = workspace };
+                var window = new Window { Width = 1400, Height = 800, Content = view };
+                window.Show();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+
+                var saveButton = view.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetName(b) == "儲存文件");
+                saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(document.ToJson(), File.ReadAllText(path));
+                Assert.Null(workspace.DocumentOperationError);
+
+                window.Close();
+            }
+            finally
+            {
+                File.Delete(path);
+            }
         }, CancellationToken.None);
     }
 
