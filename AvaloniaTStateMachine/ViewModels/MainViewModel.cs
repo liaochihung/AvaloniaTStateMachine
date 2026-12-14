@@ -9,10 +9,11 @@ using StateMachine.Supervisory;
 
 namespace AvaloniaTStateMachine.ViewModels;
 
-/// <summary>HMI 殼層分頁：流程監控與模擬控制／警報中心。</summary>
+/// <summary>HMI 殼層分頁：流程監控與模擬控制／離線設計／警報中心。</summary>
 public enum HmiPage
 {
     FlowMonitor,
+    Designer,
     Alarms,
 }
 
@@ -25,7 +26,12 @@ public sealed partial class MainViewModel : ViewModelBase
     private readonly TimeProvider _timeProvider;
     private SupervisoryCapabilities _capabilities;
 
+    /// <summary>FlowMonitor 頁專用：恆定唯讀監控，掛載線上 ScanCoordinator。</summary>
     public StateMachineWorkspaceViewModel Workspace { get; }
+
+    /// <summary>Designer 頁專用：離線設計工作區，與線上 Workspace 完全隔離（不共用文件實例、不掛載 ScanCoordinator）。</summary>
+    public StateMachineWorkspaceViewModel DesignerWorkspace { get; }
+
     public PizzaShopSimulation Simulation { get; }
 
     /// <summary>整機控制權威：所有生命週期指令與模式切換皆經此授權，HMI 不繞過重寫控制規則。</summary>
@@ -114,11 +120,14 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>目前選取的 HMI 分頁；預設流程監控主頁。僅 FlowMonitor 頁允許背景輪詢。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsFlowMonitorPage), nameof(IsAlarmsPage))]
+    [NotifyPropertyChangedFor(nameof(IsFlowMonitorPage), nameof(IsDesignerPage), nameof(IsAlarmsPage))]
     private HmiPage _selectedPage = HmiPage.FlowMonitor;
 
     /// <summary>目前為流程監控主頁（同屏模擬控制 + 內嵌唯讀狀態機監控）。</summary>
     public bool IsFlowMonitorPage => SelectedPage == HmiPage.FlowMonitor;
+
+    /// <summary>目前為離線設計頁（DesignerWorkspace）。</summary>
+    public bool IsDesignerPage => SelectedPage == HmiPage.Designer;
 
     /// <summary>目前為警報中心頁。</summary>
     public bool IsAlarmsPage => SelectedPage == HmiPage.Alarms;
@@ -144,6 +153,7 @@ public sealed partial class MainViewModel : ViewModelBase
             });
         _capabilities = SupervisoryHost.CurrentSnapshot.Capabilities;
         Workspace = BuildWorkspace();
+        DesignerWorkspace = BuildDesignerWorkspace();
 
         // 不變量：非流程監控頁暫停輪詢（預設 FlowMonitor 頁於建構後即啟動輪詢）。
         Workspace.IsPollingPaused = SelectedPage != HmiPage.FlowMonitor;
@@ -404,7 +414,6 @@ public sealed partial class MainViewModel : ViewModelBase
         SystemState = supervisory.State;
         SystemMode = supervisory.Mode;
         _capabilities = supervisory.Capabilities;
-        Workspace.IsReadOnlyMonitor = SystemState != SystemState.Standby;
         SyncAlarmProjections(supervisory);
 
         if (!Equals(previousCapabilities, _capabilities) ||
@@ -542,6 +551,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         Simulation.Dispose();
         Workspace.Dispose();
+        DesignerWorkspace.Dispose();
     }
 
     /// <summary>供 MainWindow.Closed 呼叫的同步包裝；內部已於非 UI 同步內容等待，不死鎖 UI 執行緒。</summary>
@@ -565,10 +575,40 @@ public sealed partial class MainViewModel : ViewModelBase
         workspace.LayoutMode = WorkspaceLayoutMode.Single;
         workspace.Panes[0].OpenTab(pizzaDoc);
         workspace.ActiveDocument = pizzaDoc;
-        workspace.IsReadOnlyMonitor = false;
+        workspace.IsReadOnlyMonitor = true;
         workspace.IsExecutionToolbarVisible = false;
         workspace.EditorMode = EditorMode.Monitor;
         workspace.AttachCoordinator(Simulation.Coordinator);
+        return workspace;
+    }
+
+    /// <summary>
+    /// 離線設計工作區：預載 3 台範本機器的獨立定義複本（不與 Workspace 共用實例），
+    /// 不掛載 ScanCoordinator，任何設計編輯皆不影響線上掃描與站別運行。
+    /// </summary>
+    private StateMachineWorkspaceViewModel BuildDesignerWorkspace()
+    {
+        var workspace = new StateMachineWorkspaceViewModel
+        {
+            IsReadOnlyMonitor = false,
+            IsExecutionToolbarVisible = false,
+            EditorMode = EditorMode.Design,
+        };
+
+        var pizzaDoc = GraphDocumentViewModel.FromDefinition(
+            PizzaOrderMachineBase.Definition, Simulation.Resolver);
+        var addressDoc = GraphDocumentViewModel.FromDefinition(
+            AddressVerificationMachineBase.Definition);
+        var kitchenDoc = GraphDocumentViewModel.FromDefinition(
+            Simulation.KitchenDefinition);
+
+        workspace.RegisterDocument(pizzaDoc);
+        workspace.RegisterDocument(addressDoc);
+        workspace.RegisterDocument(kitchenDoc);
+
+        workspace.LayoutMode = WorkspaceLayoutMode.Single;
+        workspace.Panes[0].OpenTab(pizzaDoc);
+        workspace.ActiveDocument = pizzaDoc;
         return workspace;
     }
 }

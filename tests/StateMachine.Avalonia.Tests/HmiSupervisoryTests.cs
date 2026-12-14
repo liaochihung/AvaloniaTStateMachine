@@ -3,6 +3,7 @@ using System.Text.Json;
 using AvaloniaTStateMachine.Simulation;
 using AvaloniaTStateMachine.ViewModels;
 using Microsoft.Extensions.Time.Testing;
+using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
 using StateMachine.Supervisory;
 using Xunit;
@@ -14,6 +15,7 @@ namespace StateMachine.Avalonia.Tests;
 /// 模式切換互鎖、整機生命週期（含 StepOnce 模式限制與 E-Stop 復歸）、
 /// MakeCall 啟動／拒絕互鎖、警報中心投影與阻擋啟動互鎖（Raise/Ack/AckAll/Clear）、
 /// 模式／語意狀態旗標同步、站別摘要投影、廚房故障注入互鎖與 OVEN_OVERHEAT 跨站聯動復歸，
+/// 雙工作區隔離（Workspace 恆唯讀監控、DesignerWorkspace 離線設計）與分頁輪詢暫停，
 /// 以及 ShutdownAsync 冪等釋放。
 /// </summary>
 public sealed class HmiSupervisoryTests
@@ -452,6 +454,9 @@ public sealed class HmiSupervisoryTests
         await vm.ShutdownAsync();
         await vm.ShutdownAsync(); // 冪等：第二次呼叫為 no-op，不拋例外
 
+        // 兩個工作區皆已釋放：輪詢不再運行
+        Assert.False(vm.Workspace.IsPollingActive);
+        Assert.False(vm.DesignerWorkspace.IsPollingActive);
         Assert.Equal(SystemState.Standby, vm.SystemState);
     }
 
@@ -591,6 +596,15 @@ public sealed class HmiSupervisoryTests
             Assert.Equal(HmiPage.Alarms, vm.SelectedPage);
             Assert.True(vm.IsAlarmsPage);
             Assert.False(vm.IsFlowMonitorPage);
+            Assert.True(vm.Workspace.IsPollingPaused);
+            Assert.False(vm.Workspace.IsPollingActive);
+
+            // 切至 Designer：同樣暫停輪詢
+            vm.SelectPageCommand.Execute(HmiPage.Designer);
+            Assert.Equal(HmiPage.Designer, vm.SelectedPage);
+            Assert.True(vm.IsDesignerPage);
+            Assert.False(vm.IsFlowMonitorPage);
+            Assert.False(vm.IsAlarmsPage);
             Assert.True(vm.Workspace.IsPollingPaused);
             Assert.False(vm.Workspace.IsPollingActive);
 
@@ -1144,37 +1158,88 @@ public sealed class HmiSupervisoryTests
     }
 
     [Fact]
-    public async Task Workspace_LocksToMonitorWhenNotStandby_AndUnlocksInStandby()
+    public async Task Workspace_RemainsReadOnlyMonitor_AllStates_DesignerWorkspaceStaysOfflineDesign()
     {
         var vm = CreateViewModel(new FakeTimeProvider());
         try
         {
-            // Standby：允許切換至 Design 模式編輯
+            // Standby：不再依 SystemState 解鎖；Workspace 恆定唯讀監控，無法切入 Design
             Assert.Equal(SystemState.Standby, vm.SystemState);
-            Assert.False(vm.Workspace.IsReadOnlyMonitor);
-            vm.Workspace.EditorMode = StateMachine.Avalonia.ViewModels.EditorMode.Design;
-            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Design, vm.Workspace.EditorMode);
+            Assert.True(vm.Workspace.IsReadOnlyMonitor);
+            Assert.Equal(EditorMode.Monitor, vm.Workspace.EditorMode);
+            vm.Workspace.EditorMode = EditorMode.Design;
+            Assert.Equal(EditorMode.Monitor, vm.Workspace.EditorMode);
+            Assert.True(vm.Workspace.IsMonitorMode);
+            Assert.False(vm.Workspace.IsExecutionToolbarVisible);
 
-            // Start 進入 Running：強制鎖回 Monitor 且禁止再切回 Design
+            // DesignerWorkspace：離線設計，不受整機狀態影響
+            Assert.False(vm.DesignerWorkspace.IsReadOnlyMonitor);
+            Assert.Equal(EditorMode.Design, vm.DesignerWorkspace.EditorMode);
+            Assert.True(vm.DesignerWorkspace.IsDesignMode);
+            Assert.False(vm.DesignerWorkspace.ShowExecutionControls);
+
+            // Running：兩工作區設定不變
             await vm.StartCommand.ExecuteAsync(null);
-            Assert.Equal(SystemState.Running, vm.SystemState);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
             Assert.True(vm.Workspace.IsReadOnlyMonitor);
-            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Monitor, vm.Workspace.EditorMode);
+            Assert.Equal(EditorMode.Monitor, vm.Workspace.EditorMode);
+            Assert.False(vm.DesignerWorkspace.IsReadOnlyMonitor);
+            Assert.True(vm.DesignerWorkspace.IsDesignMode);
 
-            vm.Workspace.EditorMode = StateMachine.Avalonia.ViewModels.EditorMode.Design;
-            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Monitor, vm.Workspace.EditorMode);
-
-            // Pause 後仍非 Standby，繼續鎖定 Monitor
-            await vm.PauseCommand.ExecuteAsync(null);
-            Assert.Equal(SystemState.Paused, vm.SystemState);
-            Assert.True(vm.Workspace.IsReadOnlyMonitor);
-
-            // Stop 回到 Standby：解鎖可重新切入 Design
+            // 回到 Standby：Workspace 仍恆鎖唯讀監控
             await vm.StopCommand.ExecuteAsync(null);
-            Assert.Equal(SystemState.Standby, vm.SystemState);
-            Assert.False(vm.Workspace.IsReadOnlyMonitor);
-            vm.Workspace.EditorMode = StateMachine.Avalonia.ViewModels.EditorMode.Design;
-            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Design, vm.Workspace.EditorMode);
+            await WaitForAsync(() => vm.SystemState == SystemState.Standby);
+            Assert.True(vm.Workspace.IsReadOnlyMonitor);
+            vm.Workspace.EditorMode = EditorMode.Design;
+            Assert.Equal(EditorMode.Monitor, vm.Workspace.EditorMode);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task DesignerWorkspace_PresloadsIndependentTemplateCopies_EditsDoNotAffectOnline()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // 預載 3 台範本定義複本：名稱集合相同但皆為獨立實例
+            Assert.Equal(3, vm.DesignerWorkspace.Documents.Count);
+            Assert.Equal(
+                vm.Workspace.Documents.Select(d => d.Name).OrderBy(n => n, StringComparer.Ordinal),
+                vm.DesignerWorkspace.Documents.Select(d => d.Name).OrderBy(n => n, StringComparer.Ordinal));
+
+            foreach (var designerDoc in vm.DesignerWorkspace.Documents)
+            {
+                Assert.True(designerDoc.IsDesignMode);
+                var onlineDoc = vm.Workspace.Documents.Single(d => d.Name == designerDoc.Name);
+                Assert.NotSame(onlineDoc, designerDoc);
+                Assert.False(onlineDoc.IsDesignMode);
+            }
+
+            // 設計編輯僅影響 DesignerWorkspace 複本
+            var designerPizza = vm.DesignerWorkspace.Documents.Single(d => d.Name == "PizzaOrder");
+            var onlinePizza = vm.Workspace.Documents.Single(d => d.Name == "PizzaOrder");
+            var designerNodeCount = designerPizza.Nodes.Count;
+            var onlineNodeCount = onlinePizza.Nodes.Count;
+            designerPizza.AddNode(NodeKind.Step);
+            Assert.Equal(designerNodeCount + 1, designerPizza.Nodes.Count);
+            Assert.Equal(onlineNodeCount, onlinePizza.Nodes.Count);
+
+            // DesignerWorkspace 未掛載 ScanCoordinator：線上掃描與設計工作區完全隔離
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            await vm.StartCommand.ExecuteAsync(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            Assert.Equal("WaitForCall", vm.Simulation.PizzaOrder.CurrentNodeId);
+
+            Assert.False(vm.DesignerWorkspace.IsPollingActive);
+            Assert.Equal(0L, vm.DesignerWorkspace.TickCount);
+            Assert.DoesNotContain(designerPizza.Nodes, n => n.IsActive);
+            Assert.Equal(onlineNodeCount, onlinePizza.Nodes.Count);
         }
         finally
         {

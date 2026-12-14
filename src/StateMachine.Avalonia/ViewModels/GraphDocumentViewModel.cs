@@ -21,19 +21,37 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
 {
     private const int MaxUndoDepth = 100;
 
+    private readonly record struct HistoryEntry(StateMachineDefinition Snapshot, int Revision);
+
     private readonly ISubMachineResolver? _resolver;
-    private readonly List<StateMachineDefinition> _undoStack = [];
-    private readonly List<StateMachineDefinition> _redoStack = [];
+    private readonly List<HistoryEntry> _undoStack = [];
+    private readonly List<HistoryEntry> _redoStack = [];
     private readonly Dictionary<NodeKind, NodeStyleDefaults> _kindDefaultStyles = [];
     private StateMachineDefinition? _pendingDragSnapshot;
+    private StateMachineDefinition? _cleanSnapshot;
+    private int _nextRevision = 1;
+    private int _currentRevision;
+    private int _savedRevision;
 
     public event EventHandler? StructureChanged;
 
-    public required string Name { get; init; }
-    public string? GraphNamespace { get; init; }
+    public string? GraphNamespace { get; set; }
+
+    private string _name = string.Empty;
+
+    /// <summary>狀態機名稱。唯一建立入口是 <see cref="FromDefinition"/> / <see cref="CreateBlank"/>；
+    /// 之後的變更只經 <see cref="ApplyRename"/>（工作區層級的 RenameDocument 呼叫）。</summary>
+    public string Name
+    {
+        get => _name;
+        private set => SetProperty(ref _name, value);
+    }
 
     [ObservableProperty]
     private int _version = 1;
+
+    [ObservableProperty]
+    private string? _sourceFilePath;
 
     public ObservableCollection<NodeViewModel> Nodes { get; } = [];
     public ObservableCollection<TransitionViewModel> Transitions { get; } = [];
@@ -73,6 +91,24 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     public bool IsDesignMode => EditorMode == EditorMode.Design;
     public bool CanUndo => _undoStack.Count > 0;
     public bool CanRedo => _redoStack.Count > 0;
+    public bool IsDirty => _currentRevision != _savedRevision;
+    public string DisplayTitle => IsDirty ? $"{Name} *" : Name;
+
+    public void MarkClean()
+    {
+        _savedRevision = _currentRevision;
+        _cleanSnapshot = ToDefinition();
+        NotifyDirtyChanged();
+    }
+
+    public bool DiscardChanges()
+    {
+        if (!IsDirty || _cleanSnapshot is null)
+            return false;
+
+        ResetToDefinition(_cleanSnapshot);
+        return true;
+    }
 
     public bool HasSelectedNode => SelectedNode is not null;
     public bool SelectedNodeSupportsTimeout => SelectedNode?.Kind is NodeKind.Step or NodeKind.SubMachine;
@@ -297,15 +333,29 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
     {
         foreach (var node in Nodes)
             node.RaiseDraggabilityChanged();
+        SyncSelectedNodeAnchorPoints();
         OnPropertyChanged(nameof(IsDesignMode));
     }
 
     partial void OnSelectedNodeChanged(NodeViewModel? value)
     {
+        SyncSelectedNodeAnchorPoints();
         DeleteSelectedCommand.NotifyCanExecuteChanged();
         ResetSelectedNodeStyleCommand.NotifyCanExecuteChanged();
         SetSelectedNodeStyleAsKindDefaultCommand.NotifyCanExecuteChanged();
         NotifySelectedNodeInspectorProperties();
+    }
+
+    internal void SyncSelectedNodeAnchorPoints()
+    {
+        var isDesign = EditorMode == EditorMode.Design;
+        foreach (var node in Nodes)
+        {
+            node.ShowAnchorPoints = isDesign
+                && ReferenceEquals(node, SelectedNode)
+                && node.Kind != NodeKind.Stop;
+            node.HighlightedAnchor = null;
+        }
     }
 
     partial void OnSelectedTransitionChanged(TransitionViewModel? oldValue, TransitionViewModel? newValue)
@@ -353,8 +403,25 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
             Version = definition.Version,
         };
         document.BuildGraph(definition);
+        document.MarkClean();
         return document;
     }
+
+    public static GraphDocumentViewModel CreateBlank(string name, string? graphNamespace = null) =>
+        FromDefinition(new StateMachineDefinition
+        {
+            Name = name,
+            Namespace = graphNamespace,
+            Nodes =
+            [
+                new NodeDefinition { Id = "Start", Kind = NodeKind.Start, X = 80, Y = 80 },
+                new NodeDefinition { Id = "Stop", Kind = NodeKind.Stop, StopOutcome = StateMachineInstance.DefaultStopOutcome, X = 80, Y = 300 },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "Start", Target = "Stop" },
+            ],
+        });
 
     public StateMachineDefinition ToDefinition() => new()
     {
@@ -467,7 +534,12 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         return true;
     }
 
-    public bool AddTransition(NodeViewModel source, NodeViewModel target, string? portName = null)
+    public bool AddTransition(
+        NodeViewModel source,
+        NodeViewModel target,
+        string? portName = null,
+        AnchorSide? sourceAnchor = null,
+        AnchorSide? targetAnchor = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(target);
@@ -490,6 +562,8 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
             SourcePort = output,
             TargetPort = input,
             PortName = portName,
+            SourceAnchor = sourceAnchor,
+            TargetAnchor = targetAnchor,
             SemanticTone = SemanticToneExtensions.FromPortName(normalized),
         };
         Transitions.Add(transition);
@@ -499,6 +573,59 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         UpdatePortAnchors(source);
         RefreshDiagnostics();
         return true;
+    }
+
+    public TransitionViewModel? AddTransitionFromAnchor(
+        NodeViewModel source,
+        NodeViewModel target,
+        AnchorSide sourceAnchor,
+        AnchorSide? targetAnchor = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(target);
+        if (!Nodes.Contains(source) || !Nodes.Contains(target)
+            || ReferenceEquals(source, target)
+            || source.Kind == NodeKind.Stop)
+            return null;
+
+        var portName = ResolveAutoPortName(source);
+        if (!AddTransition(source, target, portName, sourceAnchor, targetAnchor))
+            return null;
+
+        var created = Transitions[^1];
+        SelectedNode = null;
+        SelectedTransition = created;
+        return created;
+    }
+
+    private static string? ResolveAutoPortName(NodeViewModel source)
+    {
+        var openPort = source.OutputPorts.FirstOrDefault(p => !p.IsConnected);
+        if (openPort is not null)
+            return string.Equals(openPort.Name, "Next", StringComparison.Ordinal) ? null : openPort.Name;
+
+        bool HasPort(string name) =>
+            source.OutputPorts.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal));
+
+        if (source.Kind == NodeKind.Decision)
+        {
+            if (!HasPort("True"))
+                return "True";
+            if (!HasPort("False"))
+                return "False";
+        }
+        else if (!HasPort("Next"))
+        {
+            return null;
+        }
+
+        if (source.TimeoutMs is > 0 && !HasPort("Timeout"))
+            return "Timeout";
+
+        var suffix = 2;
+        while (HasPort($"Port{suffix}"))
+            suffix++;
+        return $"Port{suffix}";
     }
 
     /// <summary>
@@ -846,8 +973,9 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         if (!HasNodePositionsChanged(before))
             return false;
 
-        _undoStack.Add(before);
+        _undoStack.Add(new HistoryEntry(before, _currentRevision));
         Trim(_undoStack);
+        _currentRevision = _nextRevision++;
         _redoStack.Clear();
         RaiseHistoryChanged();
         return true;
@@ -887,11 +1015,12 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         if (_undoStack.Count == 0)
             return;
 
-        _redoStack.Add(ToDefinition());
+        _redoStack.Add(new HistoryEntry(ToDefinition(), _currentRevision));
         Trim(_redoStack);
         var previous = _undoStack[^1];
         _undoStack.RemoveAt(_undoStack.Count - 1);
-        ReplaceGraph(previous);
+        _currentRevision = previous.Revision;
+        ReplaceGraph(previous.Snapshot);
         RaiseHistoryChanged();
     }
 
@@ -900,12 +1029,75 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         if (_redoStack.Count == 0)
             return;
 
-        _undoStack.Add(ToDefinition());
+        _undoStack.Add(new HistoryEntry(ToDefinition(), _currentRevision));
         Trim(_undoStack);
         var next = _redoStack[^1];
         _redoStack.RemoveAt(_redoStack.Count - 1);
-        ReplaceGraph(next);
+        _currentRevision = next.Revision;
+        ReplaceGraph(next.Snapshot);
         RaiseHistoryChanged();
+    }
+
+    // ------------------------------------------------------------
+    // Rename (workspace-level; intentionally excluded from per-document Undo)
+    // ------------------------------------------------------------
+
+    /// <summary>
+    /// 改名：不推 Undo 棧（名稱屬工作區層級唯一性，納入單文件 Undo 會造成跨文件撞名與斷鏈）。
+    /// 同時更新本文件中以自身舊名為 <c>SubMachineRef</c> 的節點。識別字與唯一性驗證由工作區層負責。
+    /// </summary>
+    internal void ApplyRename(string newName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newName);
+
+        var oldName = Name;
+        if (string.Equals(oldName, newName, StringComparison.Ordinal))
+            return;
+
+        Name = newName;
+        _currentRevision = _nextRevision++;
+        UpdateSubMachineReferences(oldName, newName);
+        RefreshDiagnostics();
+        NotifyDirtyChanged();
+        StructureChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 將所有 <c>SubMachineRef == oldName</c> 的節點改指向 <c>newName</c>，回傳受影響節點數；
+    /// 沒有任何引用時回傳 0，且不產生任何變化（不推 Undo、不觸發事件）。
+    /// </summary>
+    internal int ApplySubMachineRename(string oldName, string newName)
+    {
+        var affected = UpdateSubMachineReferences(oldName, newName);
+        if (affected == 0)
+            return 0;
+
+        RefreshDiagnostics();
+        StructureChanged?.Invoke(this, EventArgs.Empty);
+        return affected;
+    }
+
+    private int UpdateSubMachineReferences(string oldName, string newName)
+    {
+        var affected = 0;
+        var selectedAffected = false;
+        foreach (var node in Nodes)
+        {
+            if (!string.Equals(node.SubMachineRef, oldName, StringComparison.Ordinal))
+                continue;
+            node.SubMachineRef = newName;
+            affected++;
+            if (ReferenceEquals(node, SelectedNode))
+                selectedAffected = true;
+        }
+
+        if (affected == 0)
+            return 0;
+
+        if (selectedAffected && SelectedNode is not null)
+            OnPropertyChanged(nameof(SelectedNodeSubMachineRef));
+
+        return affected;
     }
 
     // ------------------------------------------------------------
@@ -930,9 +1122,33 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         RaiseHistoryChanged();
     }
 
-    public void SaveToFile(string path) => File.WriteAllText(path, ToJson());
+    public void ResetToDefinition(StateMachineDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        GraphNamespace = definition.Namespace;
+        Version = definition.Version;
+        _undoStack.Clear();
+        _redoStack.Clear();
+        _currentRevision = 0;
+        _savedRevision = 0;
+        ReplaceGraph(definition);
+        _cleanSnapshot = ToDefinition();
+        RaiseHistoryChanged();
+    }
 
-    public void LoadFromFile(string path) => LoadFromJson(File.ReadAllText(path));
+    public void SaveToFile(string path)
+    {
+        File.WriteAllText(path, ToJson());
+        SourceFilePath = path;
+        MarkClean();
+    }
+
+    public void LoadFromFile(string path)
+    {
+        LoadFromJson(File.ReadAllText(path));
+        SourceFilePath = path;
+        MarkClean();
+    }
 
     // ------------------------------------------------------------
     // Runtime snapshot
@@ -1092,6 +1308,10 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
         RefreshDiagnostics();
     }
 
+    /// <summary>
+    /// Undo/Redo、ResetToDefinition、LoadFromJson 共用的圖形置換。<c>Name</c> 刻意不在此覆寫：
+    /// 改名屬工作區層級操作，圖形歷史不應把名稱改回舊值。
+    /// </summary>
     private void ReplaceGraph(StateMachineDefinition definition)
     {
         BuildGraph(definition);
@@ -1233,22 +1453,30 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
 
     private void PushUndo()
     {
-        _undoStack.Add(ToDefinition());
+        _undoStack.Add(new HistoryEntry(ToDefinition(), _currentRevision));
         Trim(_undoStack);
+        _currentRevision = _nextRevision++;
         _redoStack.Clear();
         RaiseHistoryChanged();
     }
 
-    private static void Trim(List<StateMachineDefinition> stack)
+    private static void Trim(List<HistoryEntry> stack)
     {
         if (stack.Count > MaxUndoDepth)
             stack.RemoveAt(0);
+    }
+
+    private void NotifyDirtyChanged()
+    {
+        OnPropertyChanged(nameof(IsDirty));
+        OnPropertyChanged(nameof(DisplayTitle));
     }
 
     private void RaiseHistoryChanged()
     {
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanRedo));
+        NotifyDirtyChanged();
         UndoCommand.NotifyCanExecuteChanged();
         RedoCommand.NotifyCanExecuteChanged();
         DeleteSelectedCommand.NotifyCanExecuteChanged();

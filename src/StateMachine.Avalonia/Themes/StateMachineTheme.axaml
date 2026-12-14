@@ -4,7 +4,9 @@
         xmlns:connections="clr-namespace:Nodify.Avalonia.Connections;assembly=Nodify.Avalonia"
         xmlns:controls="clr-namespace:StateMachine.Avalonia.Controls"
         xmlns:dock="clr-namespace:Dock.Avalonia.Themes.Fluent;assembly=Dock.Avalonia.Themes.Fluent"
-        xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels">
+        xmlns:vm="clr-namespace:StateMachine.Avalonia.ViewModels"
+        xmlns:iconPacks="https://github.com/MahApps/IconPacks.Avalonia"
+        xmlns:conv="clr-namespace:StateMachine.Avalonia.Converters">
 
   <Styles.Resources>
     <ResourceDictionary>
@@ -170,6 +172,29 @@
           <Setter Property="RenderTransform" Value="none" />
         </Style>
       </ControlTheme>
+
+      <!-- Avalonia 12 ControlTheme for IconPacks.Avalonia.Lucide (avoids Avalonia 11-compiled Lucide.axaml). -->
+      <ControlTheme x:Key="{x:Type iconPacks:PackIconLucide}" TargetType="iconPacks:PackIconLucide">
+        <Setter Property="Width" Value="16" />
+        <Setter Property="Height" Value="16" />
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Padding="{TemplateBinding Padding}">
+              <Path Stretch="Uniform"
+                    Fill="{TemplateBinding Foreground}"
+                    Data="{TemplateBinding Data, Converter={x:Static conv:StringToGeometryConverter.Instance}}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>
 
@@ -264,11 +289,22 @@
 
   <Style Selector="Button.treeRow">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="4,3" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="2,0,0,0" />
+    <Setter Property="Padding" Value="6,3,4,3" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="CornerRadius" Value="4" />
+  </Style>
+
+  <Style Selector="Button.treeRow.selected">
+    <Setter Property="Background" Value="{DynamicResource SmSurfaceElevated}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SmAccentPrimary}" />
+  </Style>
+
+  <Style Selector="Button.treeRow.selected:pointerover">
+    <Setter Property="Background" Value="{DynamicResource SmClassicButtonHoverFace}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SmAccentPrimary}" />
   </Style>
 
   <Style Selector="Button.diagRow">

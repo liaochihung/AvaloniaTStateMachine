@@ -11,7 +11,10 @@
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
         Title="AvaloniaTStateMachine — Pizza Shop Demo"
-        Width="1680" Height="940">
+        Width="1680" Height="940"
+        ExtendClientAreaToDecorationsHint="True"
+        WindowDecorations="BorderOnly"
+        ExtendClientAreaTitleBarHeightHint="-1">
 
     <Window.Styles>
         <StyleInclude Source="avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml" />
@@ -111,15 +114,20 @@
         <vm:MainViewModel />
     </Design.DataContext>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*" Background="{DynamicResource SmSurfaceCanvas}">
+    <!-- OffScreenMargin 內距補償 Windows 最大化時被虛擬工作區裁掉的邊框／標題列區域。 -->
+    <Border Background="{DynamicResource SmSurfaceCanvas}" Padding="{Binding #ShellRoot.OffScreenMargin}">
+    <Grid RowDefinitions="Auto,Auto,Auto,*">
 
         <!-- ==================== 頂部整機主控列 ==================== -->
-        <Border Grid.Row="0"
+        <Border x:Name="SystemControlBar"
+                Grid.Row="0"
                 Padding="16,10"
                 Background="{DynamicResource SmSurfaceToolbar}"
                 BorderBrush="{DynamicResource SmBorderSubtle}"
-                BorderThickness="0,0,0,1">
-            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                BorderThickness="0,0,0,1"
+                PointerPressed="OnSystemControlBarPointerPressed">
+            <Grid ColumnDefinitions="*,Auto">
+            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
 
                 <!-- 整機狀態徽章 -->
                 <Border Classes="metricPill"
@@ -224,6 +232,23 @@
                 </Border>
 
             </WrapPanel>
+
+            <!-- 視窗控制（無邊框壳層由本列承載 Minimize／Maximize／Close 與全螢幕） -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="12,0,0,0">
+                <Button Classes="toolbar" Content="⛶" Click="OnToggleFullScreenClick"
+                        ToolTip.Tip="Enter / Exit Full Screen (F11)"
+                        AutomationProperties.Name="Toggle Fullscreen" />
+                <Button Classes="toolbar" Content="—" Click="OnMinimizeWindowClick"
+                        ToolTip.Tip="Minimize"
+                        AutomationProperties.Name="Minimize Window" />
+                <Button Classes="toolbar" Content="▢" Click="OnMaximizeRestoreClick"
+                        ToolTip.Tip="Maximize / Restore"
+                        AutomationProperties.Name="Maximize Restore Window" />
+                <Button Classes="toolbar" Content="✕" Click="OnCloseWindowClick"
+                        ToolTip.Tip="Close"
+                        AutomationProperties.Name="Close Window" />
+            </StackPanel>
+            </Grid>
         </Border>
 
         <!-- ==================== 命令回饋橫幅 ==================== -->
@@ -259,6 +284,11 @@
                             Command="{Binding SelectPageCommand}"
                             CommandParameter="{x:Static vm:HmiPage.FlowMonitor}"
                             AutomationProperties.Name="Flow Monitor Page" />
+                    <Button Classes="toolbar" Classes.active="{Binding IsDesignerPage}"
+                            Content="Designer"
+                            Command="{Binding SelectPageCommand}"
+                            CommandParameter="{x:Static vm:HmiPage.Designer}"
+                            AutomationProperties.Name="Designer Page" />
                     <Button Classes="toolbar" Classes.active="{Binding IsAlarmsPage}"
                             Content="Alarms"
                             Command="{Binding SelectPageCommand}"
@@ -299,7 +329,7 @@
             </Grid>
         </Border>
 
-        <!-- ==================== 主內容區（兩分頁） ==================== -->
+        <!-- ==================== 主內容區（三分頁） ==================== -->
         <Grid Grid.Row="3">
 
             <!-- FlowMonitor：同屏模擬控制列 + 唯讀流程監控（IsReadOnlyMonitor = true，於 VM 層設定） -->
@@ -355,6 +385,12 @@
                     <!-- 唯讀流程監控工作區 -->
                     <sm:StateMachineWorkspaceView Grid.Row="1" DataContext="{Binding Workspace}" />
                 </Grid>
+            </Panel>
+
+            <!-- Designer：離線設計工作區（DesignerWorkspace，與線上監控完全隔離） -->
+            <Panel IsVisible="{Binding IsDesignerPage}"
+                   AutomationProperties.Name="Designer Page Content">
+                <sm:StateMachineWorkspaceView DataContext="{Binding DesignerWorkspace}" />
             </Panel>
 
             <!-- Alarms：警報中心 -->
@@ -448,5 +484,6 @@
             </Panel>
         </Grid>
     </Grid>
+    </Border>
 
 </Window>

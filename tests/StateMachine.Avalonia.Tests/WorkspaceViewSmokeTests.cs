@@ -1,3 +1,4 @@
+using System.IO;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -613,6 +614,194 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task StateMachineWorkspaceView_DesignDocumentToolbar_ButtonsVisibleAndOperational()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateDocument());
+            workspace.OpenDocument("SmokeFlow");
+            workspace.EditorMode = EditorMode.Design;
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var descendants = view.GetVisualDescendants().ToList();
+            Button? FindButton(string name) =>
+                descendants.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetName(b) == name);
+
+            foreach (var name in new[] { "新增文件", "複製文件", "開啟文件", "重載文件", "刪除文件", "儲存文件", "另存文件" })
+            {
+                var button = FindButton(name);
+                Assert.NotNull(button);
+                Assert.True(button.IsEffectivelyVisible, $"'{name}' 應於 Design 模式可見。");
+            }
+
+            static void InvokeCommandButton(Button button)
+            {
+                Assert.NotNull(button.Command);
+                button.Command.Execute(button.CommandParameter);
+            }
+
+            InvokeCommandButton(FindButton("新增文件")!);
+            Assert.Contains("NewMachine1", workspace.Documents.Select(d => d.Name));
+
+            InvokeCommandButton(FindButton("複製文件")!);
+            Assert.Contains("NewMachine1Copy1", workspace.Documents.Select(d => d.Name));
+
+            var deleteButton = FindButton("刪除文件")!;
+            var promptedNames = new List<string>();
+            var confirmResult = false;
+            view.ConfirmDeleteDocumentAsync = doc =>
+            {
+                promptedNames.Add(doc.Name);
+                return Task.FromResult(confirmResult);
+            };
+
+            deleteButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["NewMachine1Copy1"], promptedNames);
+            Assert.Contains("NewMachine1Copy1", workspace.Documents.Select(d => d.Name));
+            Assert.Equal(3, workspace.Documents.Count);
+
+            confirmResult = true;
+            deleteButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["NewMachine1Copy1", "NewMachine1Copy1"], promptedNames);
+            Assert.DoesNotContain("NewMachine1Copy1", workspace.Documents.Select(d => d.Name));
+            Assert.Equal(2, workspace.Documents.Count);
+
+            var errorText = view.FindControl<TextBlock>("DocumentOperationErrorText");
+            Assert.NotNull(errorText);
+            Assert.False(errorText.IsEffectivelyVisible);
+
+            workspace.DocumentOperationError = "模擬文件操作錯誤";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(errorText.IsEffectivelyVisible);
+            Assert.Equal("模擬文件操作錯誤", errorText.Text);
+
+            workspace.DocumentOperationError = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(errorText.IsEffectivelyVisible);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_DesignDocumentToolbar_HiddenInMonitorAndReadOnlyMonitor()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateDocument());
+            workspace.OpenDocument("SmokeFlow");
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var descendants = view.GetVisualDescendants().ToList();
+            Button? FindButton(string name) =>
+                descendants.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetName(b) == name);
+
+            foreach (var name in new[] { "新增文件", "複製文件", "開啟文件", "重載文件", "刪除文件", "儲存文件", "另存文件" })
+            {
+                var button = FindButton(name);
+                Assert.NotNull(button);
+                Assert.False(button.IsEffectivelyVisible, $"'{name}' 應於 Monitor 模式隱藏。");
+            }
+
+            workspace.IsReadOnlyMonitor = true;
+            workspace.EditorMode = EditorMode.Design;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.Equal(EditorMode.Monitor, workspace.EditorMode);
+            Assert.False(FindButton("新增文件")!.IsEffectivelyVisible);
+            Assert.False(FindButton("儲存文件")!.IsEffectivelyVisible);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_DesignDocumentToolbar_FileDialogsInHeadless_DoNotCrash()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateDocument());
+            workspace.OpenDocument("SmokeFlow");
+            workspace.EditorMode = EditorMode.Design;
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var descendants = view.GetVisualDescendants().ToList();
+            Button? FindButton(string name) =>
+                descendants.OfType<Button>().FirstOrDefault(b => AutomationProperties.GetName(b) == name);
+
+            foreach (var name in new[] { "開啟文件", "儲存文件", "另存文件" })
+                FindButton(name)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(workspace.Documents);
+            Assert.Equal("SmokeFlow", workspace.ActiveDocument!.Name);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_DesignDocumentToolbar_SaveWritesToSourceFilePathDirectly()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"ws-smoke-{Guid.NewGuid():N}.sm.json");
+            File.WriteAllText(path, "{}");
+            try
+            {
+                using var workspace = new StateMachineWorkspaceViewModel();
+                var document = CreateDocument();
+                document.SourceFilePath = path;
+                workspace.RegisterDocument(document);
+                workspace.OpenDocument("SmokeFlow");
+                workspace.EditorMode = EditorMode.Design;
+
+                var view = new StateMachineWorkspaceView { DataContext = workspace };
+                var window = new Window { Width = 1400, Height = 800, Content = view };
+                window.Show();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+
+                var saveButton = view.GetVisualDescendants().OfType<Button>()
+                    .Single(b => AutomationProperties.GetName(b) == "儲存文件");
+                saveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(document.ToJson(), File.ReadAllText(path));
+                Assert.Null(workspace.DocumentOperationError);
+
+                window.Close();
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }, CancellationToken.None);
+    }
+
     private static GraphDocumentViewModel CreateWideDocument(string name) =>
         GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
         {
@@ -791,6 +980,344 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
 
             window.Close();
             return 0;
+        }, CancellationToken.None);
+    }
+
+    private static GraphDocumentViewModel CreateNamedDocument(string name) =>
+        GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+        {
+            Name = name,
+            Nodes =
+            [
+                new NodeDefinition { Id = "Start", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "Work", Kind = NodeKind.Step },
+                new NodeDefinition { Id = "Stop", Kind = NodeKind.Stop },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "Start", Target = "Work" },
+                new TransitionDefinition { Source = "Work", Target = "Stop" },
+            ],
+        });
+
+    private static Button? FindTreeRow(Visual view, string name) =>
+        view.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(b => AutomationProperties.GetName(b) == name);
+
+    private static TextBox? FindRenameBox(Visual view, object dataContext) =>
+        view.GetVisualDescendants().OfType<TextBox>()
+            .FirstOrDefault(box => ReferenceEquals(box.DataContext, dataContext));
+
+    private static PointerPressedEventArgs DoubleTap(
+        InputElement target,
+        RawInputModifiers modifiers = RawInputModifiers.LeftMouseButton,
+        PointerUpdateKind updateKind = PointerUpdateKind.LeftButtonPressed)
+    {
+        var pointer = new Pointer(1, PointerType.Mouse, isPrimary: true);
+        var props = new PointerPointProperties(modifiers, updateKind);
+        var args = new PointerPressedEventArgs(
+            target, pointer, (Visual)target, new Point(6, 6), 0, props, KeyModifiers.None, clickCount: 2)
+        {
+            RoutedEvent = InputElement.PointerPressedEvent,
+        };
+        target.RaiseEvent(args);
+        return args;
+    }
+
+    private static void PressKey(InputElement target, Key key) =>
+        target.RaiseEvent(new KeyEventArgs
+        {
+            RoutedEvent = InputElement.KeyDownEvent,
+            Key = key,
+            Source = target,
+        });
+
+    private static void LoseFocus(InputElement target) =>
+        target.RaiseEvent(new FocusChangedEventArgs(InputElement.LostFocusEvent)
+        {
+            Source = target,
+            OldFocusedElement = target,
+        });
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_MachineTreeInlineRename_EntersByDoubleClickOrF2_AndCommitsOnEnter()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateNamedDocument("KitchenStation"));
+            workspace.EditorMode = EditorMode.Design;
+            workspace.OpenDocument("KitchenStation");
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var item = workspace.TreeItems.Single(i => i.Name == "KitchenStation");
+            var row = FindTreeRow(view, "KitchenStation");
+            Assert.NotNull(row);
+
+            // 先聚焦列按鈕再雙擊：隱藏列按鈕引發的 LostFocus 不得取消剛進入的編輯狀態
+            row.Focus();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(row.IsFocused);
+            DoubleTap(row);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(item.IsEditing);
+            Assert.Equal("KitchenStation", item.RenameDraft);
+            Assert.False(row.IsEffectivelyVisible, "編輯時應隱藏列按鈕。");
+
+            var box = FindRenameBox(view, item);
+            Assert.NotNull(box);
+            Assert.True(box.IsEffectivelyVisible);
+            Assert.Equal("KitchenStation", box.Text);
+            Assert.True(box.IsFocused, "進入編輯時應自動聚焦輸入框。");
+            Assert.Equal(0, box.SelectionStart);
+            Assert.Equal("KitchenStation".Length, box.SelectionEnd);
+
+            // 編輯中在 TextBox 內雙擊選字不得被 Tunnel 階段攔截
+            box.SelectionStart = 0;
+            box.SelectionEnd = 0;
+            DoubleTap(box);
+            Assert.Equal("KitchenStation", box.SelectedText);
+
+            box.Text = "KitchenPrep";
+            PressKey(box, Key.Enter);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("KitchenPrep", workspace.Documents.Single().Name);
+            Assert.False(workspace.TreeItems.Single(i => i.Name == "KitchenPrep").IsEditing);
+            Assert.Null(workspace.DocumentOperationError);
+
+            // 先聚焦列按鈕再按 F2 也能進入編輯；Esc 取消且名稱不變
+            var renamedRow = FindTreeRow(view, "KitchenPrep");
+            Assert.NotNull(renamedRow);
+            renamedRow.Focus();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(renamedRow.IsFocused);
+            PressKey(renamedRow, Key.F2);
+            Dispatcher.UIThread.RunJobs();
+            var secondItem = workspace.TreeItems.Single(i => i.Name == "KitchenPrep");
+            Assert.True(secondItem.IsEditing);
+            var secondBox = FindRenameBox(view, secondItem);
+            Assert.NotNull(secondBox);
+            Assert.Equal("KitchenPrep", secondBox.Text);
+
+            // 右鍵雙擊或雙擊並排開啟按鈕不得誤觸發改名
+            secondBox.Text = "ShouldNotApply";
+            PressKey(secondBox, Key.Escape);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(secondItem.IsEditing);
+            Assert.Equal("KitchenPrep", workspace.Documents.Single().Name);
+            Assert.True(renamedRow.IsEffectivelyVisible);
+
+            DoubleTap(renamedRow, RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed);
+            var sideButton = FindTreeRow(view, "於並排窗格開啟");
+            Assert.NotNull(sideButton);
+            DoubleTap(sideButton);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(secondItem.IsEditing);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_MachineTreeInlineRename_InvalidNameKeepsEditingOnEnterAndCancelsOnLostFocus()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateNamedDocument("KitchenStation"));
+            workspace.EditorMode = EditorMode.Design;
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var errorText = view.FindControl<TextBlock>("DocumentOperationErrorText");
+            Assert.NotNull(errorText);
+            Assert.False(errorText.IsEffectivelyVisible);
+
+            var item = workspace.TreeItems.Single(i => i.Name == "KitchenStation");
+            DoubleTap(FindTreeRow(view, "KitchenStation")!);
+            Dispatcher.UIThread.RunJobs();
+
+            var box = FindRenameBox(view, item)!;
+            box.Text = "Kitchen Prep";
+            PressKey(box, Key.Enter);
+            Dispatcher.UIThread.RunJobs();
+
+            // 非法名：保持編輯、名稱不变、工具列顯示错误
+            Assert.True(item.IsEditing);
+            Assert.Equal("KitchenStation", workspace.Documents.Single().Name);
+            Assert.Contains("識別字", workspace.DocumentOperationError);
+            Assert.True(errorText.IsEffectivelyVisible);
+
+            // 非法名下失焦：自動取消編輯、還原原名並清除工具列錯誤訊息
+            LoseFocus(box);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(item.IsEditing);
+            Assert.Equal("KitchenStation", workspace.Documents.Single().Name);
+            Assert.Null(workspace.DocumentOperationError);
+            Assert.False(errorText.IsEffectivelyVisible);
+            Assert.False(box.IsEffectivelyVisible);
+            Assert.True(FindTreeRow(view, "KitchenStation")!.IsEffectivelyVisible);
+
+            // 非法名按 Esc 取消編輯亦應清除工具列錯誤訊息
+            DoubleTap(FindTreeRow(view, "KitchenStation")!);
+            Dispatcher.UIThread.RunJobs();
+            box = FindRenameBox(view, item)!;
+            box.Text = "Kitchen Prep";
+            PressKey(box, Key.Enter);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(item.IsEditing);
+            Assert.NotNull(workspace.DocumentOperationError);
+
+            PressKey(box, Key.Escape);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(item.IsEditing);
+            Assert.Null(workspace.DocumentOperationError);
+            Assert.False(errorText.IsEffectivelyVisible);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_MachineTreeInlineRename_BlockedInMonitorAndReadOnlyMonitor()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateNamedDocument("KitchenStation"));
+            workspace.IsReadOnlyMonitor = true;
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var item = workspace.TreeItems.Single(i => i.Name == "KitchenStation");
+            DoubleTap(FindTreeRow(view, "KitchenStation")!);
+            PressKey(FindTreeRow(view, "KitchenStation")!, Key.F2);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(item.IsEditing);
+            Assert.Equal("KitchenStation", workspace.Documents.Single().Name);
+
+            // 編輯中切到 Monitor 會自动取消編輯
+            workspace.IsReadOnlyMonitor = false;
+            workspace.EditorMode = EditorMode.Design;
+            DoubleTap(FindTreeRow(view, "KitchenStation")!);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(item.IsEditing);
+
+            workspace.EditorMode = EditorMode.Monitor;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(item.IsEditing);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_MachineTreeContextMenu_ShowsRenameWithF2_AndEntersEditOnlyInDesignMode()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateNamedDocument("KitchenStation"));
+            workspace.EditorMode = EditorMode.Monitor;
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var item = workspace.TreeItems.Single(i => i.Name == "KitchenStation");
+            var row = FindTreeRow(view, "KitchenStation");
+            Assert.NotNull(row);
+            var contextMenu = Assert.IsType<ContextMenu>(row.ContextMenu);
+            var renameMenuItem = contextMenu.Items.OfType<MenuItem>().Single();
+            Assert.Equal("Rename", renameMenuItem.Header);
+            Assert.Equal(new KeyGesture(Key.F2), renameMenuItem.InputGesture);
+
+            // Monitor 模式下不可開啟右鍵改名選單，點擊也不會進入編輯
+            row.RaiseEvent(new ContextRequestedEventArgs());
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(contextMenu.IsOpen);
+            renameMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(item.IsEditing);
+
+            // ReadOnlyMonitor 同樣攔截
+            workspace.IsReadOnlyMonitor = true;
+            row.RaiseEvent(new ContextRequestedEventArgs());
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(contextMenu.IsOpen);
+
+            // Design 模式下可開啟右鍵選單並點擊進入內聯編輯
+            workspace.IsReadOnlyMonitor = false;
+            workspace.EditorMode = EditorMode.Design;
+            row.RaiseEvent(new ContextRequestedEventArgs());
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(contextMenu.IsOpen);
+
+            renameMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            contextMenu.Close();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(item.IsEditing);
+            var box = FindRenameBox(view, item);
+            Assert.NotNull(box);
+            Assert.True(box.IsEffectivelyVisible);
+            Assert.True(box.IsFocused);
+            Assert.Equal(0, box.SelectionStart);
+            Assert.Equal("KitchenStation".Length, box.SelectionEnd);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StateMachineWorkspaceView_MachineTreeRow_AppliesSelectedClassWhenClicked()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            using var workspace = new StateMachineWorkspaceViewModel();
+            workspace.RegisterDocument(CreateNamedDocument("FlowA"));
+            workspace.RegisterDocument(CreateNamedDocument("FlowB"));
+            workspace.EditorMode = EditorMode.Design;
+
+            var view = new StateMachineWorkspaceView { DataContext = workspace };
+            var window = new Window { Width = 1400, Height = 800, Content = view };
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            var rowA = FindTreeRow(view, "FlowA")!;
+            var rowB = FindTreeRow(view, "FlowB")!;
+            Assert.DoesNotContain("selected", rowA.Classes);
+            Assert.DoesNotContain("selected", rowB.Classes);
+
+            rowA.Command!.Execute(rowA.CommandParameter);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("selected", rowA.Classes);
+            Assert.DoesNotContain("selected", rowB.Classes);
+
+            rowB.Command!.Execute(rowB.CommandParameter);
+            Dispatcher.UIThread.RunJobs();
+            Assert.DoesNotContain("selected", rowA.Classes);
+            Assert.Contains("selected", rowB.Classes);
+
+            window.Close();
         }, CancellationToken.None);
     }
 }

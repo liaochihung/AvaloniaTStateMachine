@@ -24,7 +24,7 @@ internal sealed class GraphDockDocument : Document
         _onOpenCode = onOpenCode;
 
         Id = document.Name;
-        Title = document.Name;
+        Title = document.DisplayTitle;
         CanClose = true;
         CanFloat = true;
         CanPin = false;

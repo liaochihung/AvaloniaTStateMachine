@@ -820,6 +820,307 @@ public class GraphDocumentEditingTests : IDisposable
         Assert.Contains("Right", json);
     }
 
+    private static GraphDocumentViewModel CreateSubMachineDocument(string name, string subMachineRef) =>
+        GraphDocumentViewModel.FromDefinition(new StateMachineDefinition
+        {
+            Name = name,
+            Nodes =
+            [
+                new NodeDefinition { Id = "Go", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "Sub1", Kind = NodeKind.SubMachine, SubMachineRef = subMachineRef },
+                new NodeDefinition { Id = "Sub2", Kind = NodeKind.SubMachine, SubMachineRef = subMachineRef },
+                new NodeDefinition { Id = "Done", Kind = NodeKind.Stop },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "Go", Target = "Sub1" },
+                new TransitionDefinition { Source = "Sub1", Target = "Sub2" },
+                new TransitionDefinition { Source = "Sub2", Target = "Done" },
+            ],
+        });
+
+    [Fact]
+    public void ApplyRename_RenamesDocumentInDefinitionAndJson_WithoutPushingUndo()
+    {
+        var document = CreateDocument();
+        document.AddNode(NodeKind.Step);
+        Assert.True(document.CanUndo);
+        Assert.False(document.CanRedo);
+
+        var structureChanges = 0;
+        document.StructureChanged += (_, _) => structureChanges++;
+
+        document.ApplyRename("RenamedFlow");
+
+        Assert.Equal("RenamedFlow", document.Name);
+        Assert.Equal("RenamedFlow", document.ToDefinition().Name);
+        Assert.Contains("\"name\": \"RenamedFlow\"", document.ToJson());
+        Assert.Equal(1, structureChanges);
+
+        // 改名未推 undo：一次 Undo 就回到最初狀態（CanUndo 变 false）
+        document.Undo();
+        Assert.False(document.CanUndo);
+
+        // 同名 no-op：不触发任何事件
+        var afterUndo = structureChanges;
+        document.ApplyRename("RenamedFlow");
+        Assert.Equal(afterUndo, structureChanges);
+    }
+
+    [Fact]
+    public void ApplyRename_GraphUndoRestoresNodeEditsButNotTheName()
+    {
+        var document = CreateSubMachineDocument("KitchenStation", "KitchenStation");
+        var selfRef = Node(document, "Sub1");
+        document.SetNodeTitle(selfRef, "Prep step");
+        document.SelectedNode = selfRef;
+
+        var proxyNotifications = 0;
+        document.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(GraphDocumentViewModel.SelectedNodeSubMachineRef))
+                proxyNotifications++;
+        };
+
+        document.ApplyRename("KitchenPrep");
+        Assert.Equal("KitchenPrep", document.Name);
+        Assert.Equal("KitchenPrep", Node(document, "Sub1").SubMachineRef);
+        Assert.Equal("KitchenPrep", Node(document, "Sub2").SubMachineRef);
+        Assert.Equal("KitchenPrep", document.SelectedNodeSubMachineRef);
+        Assert.Equal(1, proxyNotifications);
+
+        // 圖形 Undo 只还原节点編輯，名稱维持新名
+        document.Undo();
+        Assert.Null(Node(document, "Sub1").Title);
+        Assert.Equal("KitchenPrep", document.Name);
+    }
+
+    [Fact]
+    public void ReplaceGraph_FromJsonOrReset_PreservesCurrentName()
+    {
+        var document = CreateDocument();
+        document.ApplyRename("KeptName");
+        var foreign = CreateDocument();
+        foreign.ApplyRename("OtherFlow");
+
+        document.LoadFromJson(foreign.ToJson());
+        Assert.Equal("KeptName", document.Name);
+
+        document.ResetToDefinition(foreign.ToDefinition());
+        Assert.Equal("KeptName", document.Name);
+
+        document.Undo();
+        document.Redo();
+        Assert.Equal("KeptName", document.Name);
+    }
+
+    [Fact]
+    public void ApplySubMachineRename_UpdatesAllReferencesNotifiesSelectionAndIsNoOpWhenUnreferenced()
+    {
+        var document = CreateSubMachineDocument("PizzaOrder", "KitchenStation");
+        var untouched = CreateSubMachineDocument("Unrelated", "KitchenStation");
+        var sub1 = Node(document, "Sub1");
+        document.SelectedNode = sub1;
+
+        var structureChanges = 0;
+        document.StructureChanged += (_, _) => structureChanges++;
+        var untouchedChanges = 0;
+        untouched.StructureChanged += (_, _) => untouchedChanges++;
+
+        var proxyNotifications = 0;
+        document.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(GraphDocumentViewModel.SelectedNodeSubMachineRef))
+                proxyNotifications++;
+        };
+
+        Assert.Equal(2, document.ApplySubMachineRename("KitchenStation", "KitchenPrep"));
+        Assert.Equal("KitchenPrep", sub1.SubMachineRef);
+        Assert.Equal("KitchenPrep", Node(document, "Sub2").SubMachineRef);
+        Assert.Equal("KitchenPrep", document.SelectedNodeSubMachineRef);
+        Assert.Equal(1, proxyNotifications);
+        Assert.Equal(1, structureChanges);
+        Assert.False(document.CanUndo);
+
+        // 無引用：回傳 0，不產生事件也不改圖
+        Assert.Equal(0, document.ApplySubMachineRename("KitchenStation", "KitchenPrep"));
+        Assert.Equal(1, structureChanges);
+        Assert.Equal(2, untouched.Nodes.Count(n => n.SubMachineRef == "KitchenStation"));
+        Assert.Equal(0, untouchedChanges);
+    }
+
+    [Fact]
+    public void SelectedNode_ShowsAnchorPointsOnlyForNonStopInDesignMode()
+    {
+        var document = CreateDocument();
+        document.EditorMode = EditorMode.Design;
+        var go = Node(document, "Go");
+        var work = Node(document, "Work");
+        var done = Node(document, "Done");
+
+        document.SelectedNode = work;
+        Assert.False(go.ShowAnchorPoints);
+        Assert.True(work.ShowAnchorPoints);
+        Assert.False(done.ShowAnchorPoints);
+
+        // Stop nodes never show outgoing anchor points
+        document.SelectedNode = done;
+        Assert.False(work.ShowAnchorPoints);
+        Assert.False(done.ShowAnchorPoints);
+
+        // Monitor mode hides all anchor points
+        document.SelectedNode = work;
+        Assert.True(work.ShowAnchorPoints);
+        document.EditorMode = EditorMode.Monitor;
+        Assert.False(work.ShowAnchorPoints);
+    }
+
+    [Fact]
+    public void AddTransitionFromAnchor_AllocatesSmartMultiPortsAndSelectsNewTransition()
+    {
+        var definition = new StateMachineDefinition
+        {
+            Name = "AnchorConnectFlow",
+            Nodes =
+            [
+                new NodeDefinition { Id = "Go", Kind = NodeKind.Start },
+                new NodeDefinition { Id = "PromptPizza", Kind = NodeKind.Step, TimeoutMs = 2500 },
+                new NodeDefinition { Id = "Decide", Kind = NodeKind.Decision },
+                new NodeDefinition { Id = "NextStep", Kind = NodeKind.Step },
+                new NodeDefinition { Id = "Fallback", Kind = NodeKind.Step },
+                new NodeDefinition { Id = "Done", Kind = NodeKind.Stop },
+            ],
+            Transitions =
+            [
+                new TransitionDefinition { Source = "Go", Target = "PromptPizza" },
+            ],
+        };
+        var document = GraphDocumentViewModel.FromDefinition(definition);
+        document.EditorMode = EditorMode.Design;
+
+        var prompt = Node(document, "PromptPizza");
+        var decide = Node(document, "Decide");
+        var nextStep = Node(document, "NextStep");
+        var fallback = Node(document, "Fallback");
+        var done = Node(document, "Done");
+
+        // Rejects self-loop and Stop source
+        Assert.Null(document.AddTransitionFromAnchor(prompt, prompt, AnchorSide.Right, AnchorSide.Left));
+        Assert.Null(document.AddTransitionFromAnchor(done, nextStep, AnchorSide.Right, AnchorSide.Left));
+
+        // 1. Fresh Step uses default Next (PortName == null)
+        var t1 = document.AddTransitionFromAnchor(prompt, nextStep, AnchorSide.Bottom, AnchorSide.Top);
+        Assert.NotNull(t1);
+        Assert.Null(t1.PortName);
+        Assert.Equal("Next", t1.SourcePort.Name);
+        Assert.Equal(AnchorSide.Bottom, t1.SourceAnchor);
+        Assert.Equal(AnchorSide.Top, t1.TargetAnchor);
+        Assert.Same(t1, document.SelectedTransition);
+        Assert.Null(document.SelectedNode);
+
+        // 2. Step with TimeoutMs > 0 and Next connected automatically gets "Timeout" without overwriting Next
+        var t2 = document.AddTransitionFromAnchor(prompt, done, AnchorSide.Right, AnchorSide.Left);
+        Assert.NotNull(t2);
+        Assert.Equal("Timeout", t2.PortName);
+        Assert.Equal("Timeout", t2.SourcePort.Name);
+        Assert.Equal(2, prompt.OutputPorts.Count(p => p.IsConnected));
+
+        // 3. Subsequent anchor connections on same Step allocate Port2, Port3 without overwriting
+        var t3 = document.AddTransitionFromAnchor(prompt, fallback, AnchorSide.Left, AnchorSide.Right);
+        Assert.NotNull(t3);
+        Assert.Equal("Port2", t3.PortName);
+
+        var t4 = document.AddTransitionFromAnchor(prompt, decide, AnchorSide.TopRight, AnchorSide.Left);
+        Assert.NotNull(t4);
+        Assert.Equal("Port3", t4.PortName);
+
+        // 4. Decision node uses its open True port, then open False port
+        var d1 = document.AddTransitionFromAnchor(decide, nextStep, AnchorSide.Right, AnchorSide.Left);
+        Assert.NotNull(d1);
+        Assert.Equal("True", d1.PortName);
+
+        var d2 = document.AddTransitionFromAnchor(decide, done, AnchorSide.Bottom, AnchorSide.Top);
+        Assert.NotNull(d2);
+        Assert.Equal("False", d2.PortName);
+    }
+
+    [Fact]
+    public void IsDirty_TracksEditsUndoRedoSaveRenameAndReset()
+    {
+        var document = CreateDocument();
+        document.EditorMode = EditorMode.Design;
+        Assert.False(document.IsDirty);
+        Assert.Equal("EditFlow", document.DisplayTitle);
+
+        // Edit marks dirty
+        document.AddNode(NodeKind.Step);
+        Assert.True(document.IsDirty);
+        Assert.Equal("EditFlow *", document.DisplayTitle);
+
+        // Undo back to saved revision clears dirty
+        document.Undo();
+        Assert.False(document.IsDirty);
+        Assert.Equal("EditFlow", document.DisplayTitle);
+
+        // Redo marks dirty again
+        document.Redo();
+        Assert.True(document.IsDirty);
+        Assert.Equal("EditFlow *", document.DisplayTitle);
+
+        // SaveToFile clears dirty
+        var path = Path.Combine(Path.GetTempPath(), $"sm-dirty-{Guid.NewGuid():N}.sm.json");
+        _tempFiles.Add(path);
+        document.SaveToFile(path);
+        Assert.False(document.IsDirty);
+        Assert.Equal("EditFlow", document.DisplayTitle);
+
+        // Rename marks dirty
+        document.ApplyRename("RenamedFlow");
+        Assert.True(document.IsDirty);
+        Assert.Equal("RenamedFlow *", document.DisplayTitle);
+
+        // ResetToDefinition clears dirty
+        document.ResetToDefinition(BaseDefinition());
+        Assert.False(document.IsDirty);
+    }
+
+    [Fact]
+    public void DiscardChanges_RevertsToLastSavedOrInitialCleanState()
+    {
+        var document = CreateDocument();
+        document.EditorMode = EditorMode.Design;
+        var initialNodeCount = document.Nodes.Count;
+
+        // 1. Edit and discard reverts to initial state
+        var work = Node(document, "Work");
+        document.SetNodeTitle(work, "EditedBeforeSave");
+        document.AddNode(NodeKind.Step);
+        Assert.True(document.IsDirty);
+        Assert.Equal(initialNodeCount + 1, document.Nodes.Count);
+
+        Assert.True(document.DiscardChanges());
+        Assert.False(document.IsDirty);
+        Assert.Equal(initialNodeCount, document.Nodes.Count);
+        Assert.Null(Node(document, "Work").Title);
+
+        // 2. Save, then edit again, then discard reverts to last saved state
+        document.SetNodeTitle(Node(document, "Work"), "SavedTitle");
+        var path = Path.Combine(Path.GetTempPath(), $"sm-discard-{Guid.NewGuid():N}.sm.json");
+        _tempFiles.Add(path);
+        document.SaveToFile(path);
+        Assert.False(document.IsDirty);
+
+        document.SetNodeTitle(Node(document, "Work"), "UnsavedTitle");
+        document.AddNode(NodeKind.Step);
+        Assert.True(document.IsDirty);
+
+        Assert.True(document.DiscardChanges());
+        Assert.False(document.IsDirty);
+        Assert.Equal(initialNodeCount, document.Nodes.Count);
+        Assert.Equal("SavedTitle", Node(document, "Work").Title);
+        Assert.False(document.DiscardChanges());
+    }
+
     public void Dispose()
     {
         foreach (var path in _tempFiles)
