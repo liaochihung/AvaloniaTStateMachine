@@ -33,13 +33,43 @@
 
   <UserControl.Styles>
     <StyleInclude Source="avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml" />
+    <Style Selector="StackPanel#CanvasHud Button, StackPanel#CanvasHud ToggleButton, StackPanel#CanvasHud Grid#ZoomDisplayGrid">
+      <Setter Property="ToolTip.Placement" Value="Top" />
+      <Setter Property="ToolTip.VerticalOffset" Value="-6" />
+    </Style>
   </UserControl.Styles>
 
   <Panel>
+    <Border x:Name="GridBackground"
+            IsHitTestVisible="False"
+            IsVisible="True">
+      <Border.Background>
+        <DrawingBrush TileMode="Tile"
+                      SourceRect="0,0,20,20"
+                      DestinationRect="0,0,20,20"
+                      Transform="{Binding #Editor.ViewportTransform}">
+          <DrawingBrush.Drawing>
+            <GeometryDrawing>
+              <GeometryDrawing.Pen>
+                <Pen Brush="{DynamicResource SmCanvasGridLine}" Thickness="1" />
+              </GeometryDrawing.Pen>
+              <GeometryDrawing.Geometry>
+                <GeometryGroup>
+                  <LineGeometry StartPoint="0,0" EndPoint="20,0" />
+                  <LineGeometry StartPoint="0,0" EndPoint="0,20" />
+                </GeometryGroup>
+              </GeometryDrawing.Geometry>
+            </GeometryDrawing>
+          </DrawingBrush.Drawing>
+        </DrawingBrush>
+      </Border.Background>
+    </Border>
+
     <nodify:NodifyEditor x:Name="Editor"
                          Background="Transparent"
                          DisplayConnectionsOnTop="True"
                          DragDrop.AllowDrop="True"
+                         GridCellSize="20"
                          ItemsSource="{Binding #CanvasRoot.GraphDocument.Nodes}"
                          SelectedItem="{Binding #CanvasRoot.GraphDocument.SelectedNode}"
                          Connections="{Binding #CanvasRoot.GraphDocument.Transitions}"
@@ -202,7 +232,8 @@
                 VerticalAlignment="Bottom"
                 Margin="12"
                 Spacing="6">
-      <Border Background="{DynamicResource SmSurfacePanel}"
+      <Border x:Name="MinimapPanel"
+              Background="{DynamicResource SmSurfacePanel}"
               BorderBrush="{DynamicResource SmBorderStrong}"
               BorderThickness="1"
               CornerRadius="8"
@@ -272,13 +303,25 @@
                     Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.5" StrokeLineCap="Round" />
             </Canvas>
           </Button>
-          <Button Click="OnResetZoomClick"
-                  MinWidth="46" Height="28" Padding="4,0"
-                  HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                  ToolTip.Tip="點擊重設為 100%"
-                  AutomationProperties.Name="重設縮放比例">
-            <TextBlock x:Name="ZoomPercentText" Text="100%" FontSize="11" FontWeight="SemiBold" />
-          </Button>
+          <Grid x:Name="ZoomDisplayGrid"
+                MinWidth="46" Height="28"
+                Background="Transparent"
+                Cursor="Hand"
+                PointerPressed="OnZoomDisplayPointerPressed"
+                ToolTip.Tip="點擊輸入縮放比例（Enter 套用、Esc 取消）"
+                AutomationProperties.Name="縮放比例">
+            <TextBlock x:Name="ZoomPercentText" Text="100%" FontSize="11" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <TextBox x:Name="ZoomInputBox" FontSize="11" FontWeight="SemiBold"
+                     MaxWidth="52"
+                     TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     VerticalContentAlignment="Center"
+                     IsVisible="False"
+                     BorderThickness="0" Background="Transparent" Padding="0"
+                     AutomationProperties.Name="縮放比例輸入"
+                     KeyDown="OnZoomInputKeyDown"
+                     LostFocus="OnZoomInputLostFocus" />
+          </Grid>
           <Button Click="OnZoomInClick"
                   Width="28" Height="28" Padding="0"
                   HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
@@ -304,6 +347,53 @@
                   Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.6" StrokeLineCap="Round"
                   Data="M2,6 V2 H6 M10,2 H14 V6 M14,10 V14 H10 M6,14 H2 V10" />
           </Button>
+
+          <Rectangle Width="1" Height="18" Fill="{DynamicResource SmBorderStrong}" Margin="3,0" />
+
+          <ToggleButton x:Name="MinimapToggleButton"
+                        Click="OnToggleMinimapClick"
+                        IsChecked="True"
+                        Width="28" Height="28" Padding="4"
+                        ToolTip.Tip="顯示/隱藏 minimap"
+                        AutomationProperties.Name="minimap 切換">
+            <Canvas Width="14" Height="14">
+              <Rectangle Canvas.Left="1" Canvas.Top="2" Width="12" Height="10"
+                         Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.4" RadiusX="1.5" RadiusY="1.5" />
+              <Rectangle Canvas.Left="3" Canvas.Top="4.5" Width="5" Height="4"
+                         Fill="{DynamicResource SmAccentPrimary}" Opacity="0.7"
+                         RadiusX="0.8" RadiusY="0.8" />
+            </Canvas>
+          </ToggleButton>
+
+          <Rectangle Width="1" Height="18" Fill="{DynamicResource SmBorderStrong}" Margin="3,0" />
+
+          <ToggleButton x:Name="GridShowToggleButton"
+                        Click="OnToggleGridShowClick"
+                        IsChecked="True"
+                        Width="28" Height="28" Padding="4"
+                        ToolTip.Tip="顯示/隱藏網格背景"
+                        AutomationProperties.Name="網格顯示">
+            <Canvas Width="14" Height="14">
+              <Line StartPoint="0,4.5" EndPoint="14,4.5" Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1" />
+              <Line StartPoint="0,9.5" EndPoint="14,9.5" Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1" />
+              <Line StartPoint="4.5,0" EndPoint="4.5,14" Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1" />
+              <Line StartPoint="9.5,0" EndPoint="9.5,14" Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1" />
+            </Canvas>
+          </ToggleButton>
+
+          <ToggleButton x:Name="GridSnapToggleButton"
+                        Click="OnToggleGridSnapClick"
+                        IsChecked="True"
+                        Width="28" Height="28" Padding="4"
+                        ToolTip.Tip="啟用/關閉網格對齊"
+                        AutomationProperties.Name="網格對齊">
+            <Canvas Width="14" Height="14">
+              <Rectangle Canvas.Left="2" Canvas.Top="2" Width="10" Height="10"
+                         Stroke="{DynamicResource SmTextPrimary}" StrokeThickness="1.2" />
+              <Rectangle Canvas.Left="5" Canvas.Top="5" Width="4" Height="4"
+                         Fill="{DynamicResource SmAccentPrimary}" />
+            </Canvas>
+          </ToggleButton>
         </StackPanel>
       </Border>
     </StackPanel>
