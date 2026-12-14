@@ -339,4 +339,99 @@ public class HmiWindowSmokeTests(HeadlessSessionFixture fixture) : IClassFixture
             Assert.Equal(HmiPage.Alarms, vm.SelectedPage);
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task CommandButtons_TrackIsEnabledTooltipsAndResetReadyHighlight()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            var vm = new MainViewModel(new FakeTimeProvider());
+            try
+            {
+                var window = new MainWindow { DataContext = vm };
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                Button Button(string name) => (Button)FindByName(window, name)!;
+                Control TooltipHost(string name) => (Control)Button(name).Parent!;
+                void FlushUi()
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                }
+
+                // 1. Standby (Auto)：Start / Manual / Maintenance / MakeCall / E-STOP 啟用，Step / Pause / Reset 停用
+                Assert.True(Button("HMI Start").IsEnabled);
+                Assert.False(Button("Auto Mode").IsEnabled);
+                Assert.True(Button("Manual Mode").IsEnabled);
+                Assert.False(Button("HMI Pause").IsEnabled);
+                Assert.False(Button("HMI Step").IsEnabled);
+                Assert.False(Button("HMI Reset").IsEnabled);
+                Assert.DoesNotContain("resetReady", Button("HMI Reset").Classes);
+                Assert.True(Button("E-STOP").IsEnabled);
+                Assert.True(Button("Make a Call").IsEnabled);
+                Assert.False(Button("Inject Kitchen Fault").IsEnabled);
+                Assert.True(TooltipHost("HMI Step").IsEnabled);
+                Assert.Contains("Manual", ToolTip.GetTip(TooltipHost("HMI Step")) as string, StringComparison.Ordinal);
+
+                // 2. 切 Manual：Step 立即啟用
+                await vm.SetModeCommand.ExecuteAsync(SystemMode.Manual);
+                FlushUi();
+                Assert.True(Button("HMI Step").IsEnabled);
+                Assert.Null(ToolTip.GetTip(TooltipHost("HMI Step")));
+
+                // 3. 直接按 Step：進入 Paused，Start 停用、Resume/Step/Stop 啟用
+                await vm.StepOnceCommand.ExecuteAsync(null);
+                FlushUi();
+                Assert.Equal(SystemState.Paused, vm.SystemState);
+                Assert.False(Button("HMI Start").IsEnabled);
+                Assert.True(Button("HMI Resume").IsEnabled);
+                Assert.True(Button("HMI Step").IsEnabled);
+                Assert.True(Button("HMI Stop").IsEnabled);
+                Assert.True(Button("Make a Call").IsEnabled);
+
+                // 4. Resume 進入 Running：Start / Step / Resume 停用，Pause / Stop / InjectFault / MakeCall 啟用
+                await vm.ResumeCommand.ExecuteAsync(null);
+                FlushUi();
+                Assert.Equal(SystemState.Running, vm.SystemState);
+                Assert.False(Button("HMI Start").IsEnabled);
+                Assert.False(Button("HMI Step").IsEnabled);
+                Assert.True(Button("HMI Pause").IsEnabled);
+                Assert.True(Button("Inject Kitchen Fault").IsEnabled);
+                Assert.True(Button("Make a Call").IsEnabled);
+
+                // 5. E-STOP：E-STOP 自身停用，未 Ack 前 Reset 停用且無 resetReady
+                await vm.TriggerEmergencyStopCommand.ExecuteAsync(null);
+                FlushUi();
+                Assert.Equal(SystemState.EmergencyStopped, vm.SystemState);
+                Assert.False(Button("E-STOP").IsEnabled);
+                Assert.False(Button("HMI Reset").IsEnabled);
+                Assert.DoesNotContain("resetReady", Button("HMI Reset").Classes);
+                Assert.True(TooltipHost("HMI Reset").IsEnabled);
+                Assert.Contains("Acknowledge", ToolTip.GetTip(TooltipHost("HMI Reset")) as string, StringComparison.OrdinalIgnoreCase);
+
+                // 6. Ack All 後 Reset 啟用並套用 resetReady 高亮
+                await vm.AcknowledgeAllAlarmsCommand.ExecuteAsync(null);
+                FlushUi();
+                Assert.True(Button("HMI Reset").IsEnabled);
+                Assert.Contains("resetReady", Button("HMI Reset").Classes);
+
+                // 7. Reset 回 Standby：Start 與 E-STOP 恢復啟用，Reset 停用並卸除 resetReady
+                await vm.ResetCommand.ExecuteAsync(null);
+                FlushUi();
+                Assert.Equal(SystemState.Standby, vm.SystemState);
+                Assert.True(Button("HMI Start").IsEnabled);
+                Assert.True(Button("E-STOP").IsEnabled);
+                Assert.False(Button("HMI Reset").IsEnabled);
+                Assert.DoesNotContain("resetReady", Button("HMI Reset").Classes);
+
+                window.Close();
+            }
+            finally
+            {
+                await vm.ShutdownAsync();
+            }
+        }, CancellationToken.None);
+    }
 }

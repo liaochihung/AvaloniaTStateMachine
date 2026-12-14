@@ -43,7 +43,7 @@ public sealed class SystemControlLifecycleTests
 
         Assert.Equal("INVALID_STATE", (await host.PauseAsync()).RejectionCode);
         Assert.Equal("INVALID_STATE", (await host.ResumeAsync()).RejectionCode);
-        Assert.Equal("INVALID_STATE", (await host.StepOnceAsync()).RejectionCode);
+        Assert.Equal("INVALID_MODE", (await host.StepOnceAsync()).RejectionCode);
         Assert.Equal("INVALID_STATE", (await host.StopAsync()).RejectionCode);
         Assert.Equal("INVALID_STATE", (await host.ResetAsync()).RejectionCode);
 
@@ -161,5 +161,123 @@ public sealed class SystemControlLifecycleTests
         await using var eStopHost = new SupervisoryHost(coordinator);
         var eStopSnap = await eStopHost.GetSnapshotAsync();
         Assert.Equal(SystemState.EmergencyStopped, eStopSnap.State);
+    }
+
+    [Fact]
+    public async Task StepOnceAsync_FromStandbyInManual_StartsPausedAndAdvancesStepByStep()
+    {
+        using var coordinator = new ScanCoordinator();
+        var stepTicks = 0;
+        var station = new StateMachineBuilder("StationA")
+            .Start("start")
+            .Step("work", onTick: _ => { stepTicks++; return StepOutcome.Next; })
+            .Stop("stop")
+            .Transition("start", "work")
+            .Transition("work", "stop")
+            .BuildInstance();
+        coordinator.AddStation(station);
+
+        await using var host = new SupervisoryHost(coordinator);
+        Assert.True((await host.SetModeAsync(SystemMode.Manual)).IsAccepted);
+
+        var snapManual = await host.GetSnapshotAsync();
+        Assert.True(snapManual.Capabilities.StepOnce.IsAllowed);
+
+        var stepStart = await host.StepOnceAsync();
+        Assert.True(stepStart.IsAccepted);
+        var afterStart = await host.GetSnapshotAsync();
+        Assert.Equal(SystemState.Paused, afterStart.State);
+        Assert.Equal(MachineRunState.Paused, station.State);
+        Assert.Equal("work", station.CurrentNodeId);
+        Assert.Equal(0, stepTicks);
+        Assert.True(afterStart.Capabilities.StepOnce.IsAllowed);
+        Assert.False(afterStart.Capabilities.Start.IsAllowed);
+
+        Assert.True((await host.StepOnceAsync()).IsAccepted);
+        var afterSecond = await host.GetSnapshotAsync();
+        Assert.Equal(1, stepTicks);
+        Assert.Equal(SystemState.Completed, afterSecond.State);
+        Assert.Equal(MachineRunState.Completed, station.State);
+    }
+
+    [Fact]
+    public async Task StepOnceAsync_FromStandbyInManual_IsRejectedWhenBlockingAlarmActive()
+    {
+        using var coordinator = new ScanCoordinator();
+        coordinator.AddStation(CreateTwoStepStation("StationA"));
+        await using var host = new SupervisoryHost(coordinator);
+
+        Assert.True((await host.SetModeAsync(SystemMode.Manual)).IsAccepted);
+        await host.RaiseAlarmAsync("Safety", "BLOCK", "Blocking alarm", AlarmSeverity.Error);
+
+        var snap = await host.GetSnapshotAsync();
+        Assert.False(snap.Capabilities.Start.IsAllowed);
+        Assert.False(snap.Capabilities.StepOnce.IsAllowed);
+        Assert.Contains("blocking", snap.Capabilities.StepOnce.Reason!, StringComparison.OrdinalIgnoreCase);
+
+        var result = await host.StepOnceAsync();
+        Assert.False(result.IsAccepted);
+        Assert.Equal("ACTIVE_BLOCKING_ALARMS", result.RejectionCode);
+        Assert.Equal(SystemState.Standby, (await host.GetSnapshotAsync()).State);
+    }
+
+    [Fact]
+    public async Task Capabilities_MatchLifecycleStateModeAndAlarmInterlocks()
+    {
+        using var emptyCoordinator = new ScanCoordinator();
+        await using var emptyHost = new SupervisoryHost(emptyCoordinator);
+        var emptySnap = await emptyHost.GetSnapshotAsync();
+        Assert.False(emptySnap.Capabilities.Start.IsAllowed);
+        Assert.False(emptySnap.Capabilities.StepOnce.IsAllowed);
+        Assert.True(emptySnap.Capabilities.SetMode.IsAllowed);
+        Assert.True(emptySnap.Capabilities.EmergencyStop.IsAllowed);
+
+        using var coordinator = new ScanCoordinator();
+        coordinator.AddStation(CreateTwoStepStation("StationA"));
+        await using var host = new SupervisoryHost(coordinator);
+
+        var standbyAuto = await host.GetSnapshotAsync();
+        Assert.True(standbyAuto.Capabilities.Start.IsAllowed);
+        Assert.False(standbyAuto.Capabilities.Pause.IsAllowed);
+        Assert.False(standbyAuto.Capabilities.Resume.IsAllowed);
+        Assert.False(standbyAuto.Capabilities.StepOnce.IsAllowed);
+        Assert.False(standbyAuto.Capabilities.Stop.IsAllowed);
+        Assert.False(standbyAuto.Capabilities.Reset.IsAllowed);
+        Assert.True(standbyAuto.Capabilities.SetMode.IsAllowed);
+        Assert.True(standbyAuto.Capabilities.EmergencyStop.IsAllowed);
+
+        Assert.True((await host.StartAsync()).IsAccepted);
+        var running = await host.GetSnapshotAsync();
+        Assert.False(running.Capabilities.Start.IsAllowed);
+        Assert.True(running.Capabilities.Pause.IsAllowed);
+        Assert.False(running.Capabilities.Resume.IsAllowed);
+        Assert.False(running.Capabilities.StepOnce.IsAllowed);
+        Assert.True(running.Capabilities.Stop.IsAllowed);
+        Assert.False(running.Capabilities.Reset.IsAllowed);
+        Assert.False(running.Capabilities.SetMode.IsAllowed);
+        Assert.True(running.Capabilities.EmergencyStop.IsAllowed);
+
+        Assert.True((await host.PauseAsync()).IsAccepted);
+        var pausedAuto = await host.GetSnapshotAsync();
+        Assert.False(pausedAuto.Capabilities.Pause.IsAllowed);
+        Assert.True(pausedAuto.Capabilities.Resume.IsAllowed);
+        Assert.False(pausedAuto.Capabilities.StepOnce.IsAllowed);
+        Assert.True(pausedAuto.Capabilities.Stop.IsAllowed);
+
+        Assert.True((await host.TriggerEmergencyStopAsync("Operator E-STOP")).IsAccepted);
+        var eStopped = await host.GetSnapshotAsync();
+        Assert.False(eStopped.Capabilities.EmergencyStop.IsAllowed);
+        Assert.False(eStopped.Capabilities.Reset.IsAllowed);
+        // Host API 端重複急停仍維持冪等接受
+        Assert.True((await host.TriggerEmergencyStopAsync("Repeated E-STOP")).IsAccepted);
+
+        Assert.True((await host.AcknowledgeAllAlarmsAsync()).IsAccepted);
+        var acked = await host.GetSnapshotAsync();
+        Assert.True(acked.Capabilities.Reset.IsAllowed);
+
+        Assert.True((await host.ResetAsync()).IsAccepted);
+        var backToStandby = await host.GetSnapshotAsync();
+        Assert.True(backToStandby.Capabilities.Start.IsAllowed);
+        Assert.True(backToStandby.Capabilities.EmergencyStop.IsAllowed);
     }
 }

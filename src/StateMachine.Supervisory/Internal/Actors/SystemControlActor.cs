@@ -171,16 +171,25 @@ internal sealed class SystemControlActor : IActor
 
     private async Task<CommandResult> HandleStepOnceAsync(IContext context)
     {
-        var check = SupervisoryStateMachine.EvaluateStepOnce(_state, _mode);
+        var stationsBefore = _coordinator.Stations;
+        var check = SupervisoryStateMachine.EvaluateStepOnce(_state, _mode, stationsBefore.Count, _alarms.HasActiveBlockingAlarms);
         if (!check.IsAccepted)
             return check;
 
-        var stationsBefore = _coordinator.Stations;
+        var startedFromStandby = _state == SystemState.Standby;
         var previousStates = new Dictionary<StateMachineInstance, MachineRunState>(stationsBefore.Count);
         for (var i = 0; i < stationsBefore.Count; i++)
             previousStates[stationsBefore[i]] = stationsBefore[i].State;
 
-        _coordinator.StepAllOnce();
+        if (startedFromStandby)
+        {
+            _softwareEStopLatchPending = false;
+            _coordinator.StartAllPaused();
+        }
+        else
+        {
+            _coordinator.StepAllOnce();
+        }
         var stations = _coordinator.Stations;
         var now = _timeProvider.GetUtcNow();
 
@@ -238,6 +247,8 @@ internal sealed class SystemControlActor : IActor
 
         if (SupervisoryStateMachine.AreAllStationsCompleted(stations))
             TransitionState(context, SystemState.Completed, "AllStationsCompleted");
+        else if (startedFromStandby)
+            TransitionState(context, SystemState.Paused, "StepStart");
         else
             PublishCurrentSnapshot();
 
@@ -402,6 +413,13 @@ internal sealed class SystemControlActor : IActor
 
     private SupervisorySnapshot PublishCurrentSnapshot()
     {
+        var capabilities = SupervisoryStateMachine.EvaluateCapabilities(
+            _state,
+            _mode,
+            _coordinator.Stations.Count,
+            _alarms.HasActiveBlockingAlarms,
+            _alarms.HasUnacknowledgedBlockingAlarms);
+
         var snapshot = new SupervisorySnapshot(
             _state,
             _mode,
@@ -409,7 +427,8 @@ internal sealed class SystemControlActor : IActor
             _alarms.AlarmHistory,
             _getDroppedEventCount(),
             _coordinator.CurrentSnapshot,
-            _timeProvider.GetUtcNow());
+            _timeProvider.GetUtcNow(),
+            capabilities);
         _publishSnapshot(snapshot);
         return snapshot;
     }

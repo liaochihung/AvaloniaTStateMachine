@@ -28,13 +28,26 @@ internal static class SupervisoryStateMachine
             ? CommandResult.Accepted
             : CommandResult.Rejected("INVALID_STATE", $"Cannot resume from state {state}.");
 
-    public static CommandResult EvaluateStepOnce(SystemState state, SystemMode mode)
+    public static CommandResult EvaluateStepOnce(
+        SystemState state,
+        SystemMode mode,
+        int stationCount,
+        bool hasActiveBlockingAlarms)
     {
-        if (state != SystemState.Paused)
+        if (state is not (SystemState.Paused or SystemState.Standby))
             return CommandResult.Rejected("INVALID_STATE", $"Cannot step once from state {state}.");
 
         if (mode == SystemMode.Auto)
             return CommandResult.Rejected("INVALID_MODE", "StepOnce is only allowed in Manual or Maintenance mode.");
+
+        if (state == SystemState.Standby)
+        {
+            if (hasActiveBlockingAlarms)
+                return CommandResult.Rejected("ACTIVE_BLOCKING_ALARMS", "Cannot start while blocking Error or Critical alarms are active.");
+
+            if (stationCount <= 0)
+                return CommandResult.Rejected("NO_STATIONS", "Cannot start with no registered stations.");
+        }
 
         return CommandResult.Accepted;
     }
@@ -59,6 +72,29 @@ internal static class SupervisoryStateMachine
         state == SystemState.Standby
             ? CommandResult.Accepted
             : CommandResult.Rejected("INVALID_STATE", $"Mode can only be changed in Standby (current: {state}).");
+
+    public static SupervisoryCapabilities EvaluateCapabilities(
+        SystemState state,
+        SystemMode mode,
+        int stationCount,
+        bool hasActiveBlockingAlarms,
+        bool hasUnacknowledgedBlockingAlarms) =>
+        new(
+            Start: ToAvailability(EvaluateStart(state, stationCount, hasActiveBlockingAlarms)),
+            Pause: ToAvailability(EvaluatePause(state)),
+            Resume: ToAvailability(EvaluateResume(state)),
+            StepOnce: ToAvailability(EvaluateStepOnce(state, mode, stationCount, hasActiveBlockingAlarms)),
+            Stop: ToAvailability(EvaluateStop(state)),
+            Reset: ToAvailability(EvaluateReset(state, hasUnacknowledgedBlockingAlarms)),
+            SetMode: ToAvailability(EvaluateSetMode(state)),
+            EmergencyStop: state == SystemState.EmergencyStopped
+                ? CommandAvailability.Blocked("System is already in EmergencyStopped state.")
+                : CommandAvailability.Allowed);
+
+    private static CommandAvailability ToAvailability(CommandResult result) =>
+        result.IsAccepted
+            ? CommandAvailability.Allowed
+            : CommandAvailability.Blocked(result.Message ?? result.RejectionCode ?? "Command is unavailable.");
 
     public static bool AreAllStationsCompleted(IReadOnlyList<StateMachineInstance> stations) =>
         stations.Count > 0 && stations.All(s => s.State == MachineRunState.Completed);

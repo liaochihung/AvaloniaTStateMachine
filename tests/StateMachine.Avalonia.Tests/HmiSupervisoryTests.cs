@@ -988,4 +988,197 @@ public sealed class HmiSupervisoryTests
             await vm.ShutdownAsync();
         }
     }
+
+    [Fact]
+    public async Task CommandCanExecute_AndBlockedReasons_TrackLifecycleModeAndStandbyStepStart()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            // 1. Standby + Auto：Start / MakeCall / Manual / Maintenance / E-STOP 可點，其餘停用
+            Assert.True(vm.StartCommand.CanExecute(null));
+            Assert.True(vm.MakeCallCommand.CanExecute(null));
+            Assert.False(vm.SetModeCommand.CanExecute(SystemMode.Auto));
+            Assert.True(vm.SetModeCommand.CanExecute(SystemMode.Manual));
+            Assert.True(vm.SetModeCommand.CanExecute(SystemMode.Maintenance));
+            Assert.True(vm.TriggerEmergencyStopCommand.CanExecute(null));
+            Assert.False(vm.PauseCommand.CanExecute(null));
+            Assert.False(vm.ResumeCommand.CanExecute(null));
+            Assert.False(vm.StepOnceCommand.CanExecute(null));
+            Assert.False(vm.StopCommand.CanExecute(null));
+            Assert.False(vm.ResetCommand.CanExecute(null));
+            Assert.False(vm.InjectKitchenFaultCommand.CanExecute(null));
+            Assert.Contains("Manual", vm.StepOnceBlockedReason, StringComparison.Ordinal);
+            Assert.Contains("Auto", vm.AutoModeBlockedReason, StringComparison.Ordinal);
+            Assert.Contains("Running", vm.InjectKitchenFaultBlockedReason, StringComparison.Ordinal);
+
+            // 2. Standby + Manual：StepOnce 立即可點
+            await vm.SetModeCommand.ExecuteAsync(SystemMode.Manual);
+            Assert.True(vm.StepOnceCommand.CanExecute(null));
+            Assert.Null(vm.StepOnceBlockedReason);
+            Assert.False(vm.SetModeCommand.CanExecute(SystemMode.Manual));
+            Assert.True(vm.SetModeCommand.CanExecute(SystemMode.Auto));
+
+            // 3. 直接按 StepOnce：原子進入 Paused，不經過 Running
+            await vm.StepOnceCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Paused, vm.SystemState);
+            Assert.Equal(MachineRunState.Paused, vm.Simulation.PizzaOrder.State);
+            Assert.Equal("Initialize", vm.Simulation.PizzaOrder.CurrentNodeId);
+            Assert.False(vm.StartCommand.CanExecute(null));
+            Assert.False(vm.PauseCommand.CanExecute(null));
+            Assert.True(vm.ResumeCommand.CanExecute(null));
+            Assert.True(vm.StepOnceCommand.CanExecute(null));
+            Assert.True(vm.StopCommand.CanExecute(null));
+            Assert.True(vm.MakeCallCommand.CanExecute(null));
+            Assert.False(vm.SetModeCommand.CanExecute(SystemMode.Auto));
+
+            // 再按一次 StepOnce 推進到 WaitForCall
+            await vm.StepOnceCommand.ExecuteAsync(null);
+            Assert.Equal("WaitForCall", vm.Simulation.PizzaOrder.CurrentNodeId);
+
+            // 4. Resume 進入 Running：Start / StepOnce / Resume / Reset / SetMode 全停用
+            await vm.ResumeCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Running, vm.SystemState);
+            Assert.False(vm.StartCommand.CanExecute(null));
+            Assert.True(vm.PauseCommand.CanExecute(null));
+            Assert.False(vm.ResumeCommand.CanExecute(null));
+            Assert.False(vm.StepOnceCommand.CanExecute(null));
+            Assert.True(vm.StopCommand.CanExecute(null));
+            Assert.True(vm.MakeCallCommand.CanExecute(null));
+            Assert.True(vm.InjectKitchenFaultCommand.CanExecute(null));
+            Assert.Null(vm.InjectKitchenFaultBlockedReason);
+
+            // 5. E-STOP 進入 EmergencyStopped：E-STOP 自身也停用，未 Ack 前 Reset 停用
+            await vm.TriggerEmergencyStopCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.EmergencyStopped, vm.SystemState);
+            Assert.False(vm.TriggerEmergencyStopCommand.CanExecute(null));
+            Assert.Contains("EmergencyStopped", vm.EmergencyStopBlockedReason, StringComparison.Ordinal);
+            Assert.False(vm.ResetCommand.CanExecute(null));
+            Assert.Contains("Acknowledge", vm.ResetBlockedReason, StringComparison.OrdinalIgnoreCase);
+
+            // 6. Ack All 後 Reset 可點，Reset 回到 Standby
+            await vm.AcknowledgeAllAlarmsCommand.ExecuteAsync(null);
+            Assert.True(vm.ResetCommand.CanExecute(null));
+            Assert.Null(vm.ResetBlockedReason);
+
+            await vm.ResetCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+            Assert.True(vm.StartCommand.CanExecute(null));
+            Assert.True(vm.TriggerEmergencyStopCommand.CanExecute(null));
+            Assert.False(vm.ResetCommand.CanExecute(null));
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task BlockingAlarm_InStandbyManual_DisablesStartStepMakeCall_UntilCleared()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            await vm.SetModeCommand.ExecuteAsync(SystemMode.Manual);
+            Assert.True(vm.StartCommand.CanExecute(null));
+            Assert.True(vm.StepOnceCommand.CanExecute(null));
+            Assert.True(vm.MakeCallCommand.CanExecute(null));
+
+            await vm.RaiseBlockingAlarmCommand.ExecuteAsync(null);
+            Assert.False(vm.StartCommand.CanExecute(null));
+            Assert.False(vm.StepOnceCommand.CanExecute(null));
+            Assert.False(vm.MakeCallCommand.CanExecute(null));
+            Assert.Contains("blocking", vm.StartBlockedReason, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("blocking", vm.StepOnceBlockedReason, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("blocking", vm.MakeCallBlockedReason, StringComparison.OrdinalIgnoreCase);
+
+            var alarmId = Assert.Single(vm.ActiveAlarms).AlarmId;
+            await vm.AcknowledgeAlarmCommand.ExecuteAsync(alarmId);
+            await vm.ClearAlarmCommand.ExecuteAsync(alarmId);
+
+            Assert.True(vm.StartCommand.CanExecute(null));
+            Assert.True(vm.StepOnceCommand.CanExecute(null));
+            Assert.True(vm.MakeCallCommand.CanExecute(null));
+            Assert.Null(vm.StartBlockedReason);
+            Assert.Null(vm.StepOnceBlockedReason);
+            Assert.Null(vm.MakeCallBlockedReason);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task StepOnce_WithDefaultDwell_AdvancesPastInitializeWithoutGettingStuck()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // 保留預設 StepDwellMs=350ms 且不推進 FakeTime，驗證 StepOnce 可單步跨過所有 dwell 節點
+            Assert.Equal(ShopControlInterlock.DefaultStepDwellMs, vm.Simulation.ShopStatus.StepDwellMs);
+
+            await vm.SetModeCommand.ExecuteAsync(SystemMode.Manual);
+            await vm.StepOnceCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Paused, vm.SystemState);
+            Assert.Equal("Initialize", vm.Simulation.PizzaOrder.CurrentNodeId);
+
+            await vm.StepOnceCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Paused, vm.SystemState);
+            Assert.Equal("WaitForCall", vm.Simulation.PizzaOrder.CurrentNodeId);
+            Assert.True(vm.MakeCallCommand.CanExecute(null));
+
+            await vm.MakeCallCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Paused, vm.SystemState);
+
+            await vm.StepOnceCommand.ExecuteAsync(null);
+            Assert.Equal("GreetCaller", vm.Simulation.PizzaOrder.CurrentNodeId);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Workspace_LocksToMonitorWhenNotStandby_AndUnlocksInStandby()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // Standby：允許切換至 Design 模式編輯
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+            Assert.False(vm.Workspace.IsReadOnlyMonitor);
+            vm.Workspace.EditorMode = StateMachine.Avalonia.ViewModels.EditorMode.Design;
+            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Design, vm.Workspace.EditorMode);
+
+            // Start 進入 Running：強制鎖回 Monitor 且禁止再切回 Design
+            await vm.StartCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Running, vm.SystemState);
+            Assert.True(vm.Workspace.IsReadOnlyMonitor);
+            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Monitor, vm.Workspace.EditorMode);
+
+            vm.Workspace.EditorMode = StateMachine.Avalonia.ViewModels.EditorMode.Design;
+            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Monitor, vm.Workspace.EditorMode);
+
+            // Pause 後仍非 Standby，繼續鎖定 Monitor
+            await vm.PauseCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Paused, vm.SystemState);
+            Assert.True(vm.Workspace.IsReadOnlyMonitor);
+
+            // Stop 回到 Standby：解鎖可重新切入 Design
+            await vm.StopCommand.ExecuteAsync(null);
+            Assert.Equal(SystemState.Standby, vm.SystemState);
+            Assert.False(vm.Workspace.IsReadOnlyMonitor);
+            vm.Workspace.EditorMode = StateMachine.Avalonia.ViewModels.EditorMode.Design;
+            Assert.Equal(StateMachine.Avalonia.ViewModels.EditorMode.Design, vm.Workspace.EditorMode);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
 }
