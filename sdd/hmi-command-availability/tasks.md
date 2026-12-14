@@ -11,7 +11,7 @@
   - 於 `RefreshTelemetry()` 更新快照投影時通知所有受控指令重新評估 `CanExecute`（`NotifyCanExecuteChanged()`）。
   - 更新並擴充 `tests/StateMachine.Avalonia.Tests/HmiSupervisoryTests.cs`：驗證各狀態／模式／阻擋警報下各指令的 `CanExecute(...)`、從 `Standby` + `Manual` 直接按 `StepOnceCommand` 進入 `Paused`、以及直接透過 `SupervisoryHost` 驗證後端權威拒絕與競態回饋。
 
-- [ ] **切片 3：`MainWindow.axaml` 四分區主控列、`Reset` 移位高亮、停用 `ToolTip` 與 Headless UI 驗證**
+- [x] **切片 3：`MainWindow.axaml` 四分區主控列、`Reset` 移位高亮、停用 `ToolTip` 與 Headless UI 驗證**
   - 將頂部主控列重組為 4 個語意分區，將 `Reset` 移至右側 `[ALERTS] [Reset] [E-STOP]` 安全復歸區並加上 `Classes.resetReady="{Binding CanReset}"` 高亮樣式。
   - 於 `MainWindow.axaml` 為整機主控列與模擬控制列按鈕綁定 `ToolTip.ShowOnDisabled="True"` 及對應停用原因屬性，確保停用按鈕視覺清楚且有明確原因提示。
   - 擴充 `tests/StateMachine.Avalonia.Tests/HmiWindowSmokeTests.cs`：驗證按鈕 `IsEnabled`（與 `HMI Reset` 的 `resetReady` 樣式類別）隨 `Standby (Auto vs Manual)` → `Step (直接進 Paused)` / `Start (Running)` → `EmergencyStopped` → `Ack` → `Reset` 正確切換。
