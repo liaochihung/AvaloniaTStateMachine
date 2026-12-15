@@ -1,0 +1,23 @@
+{
+  "$schema": "../../../schemas/sm-schema.json",
+  "name": "VisionAlignment",
+  "namespace": "WaferDicing.Demo.Machines",
+  "version": 1,
+  "nodes": [
+    { "id": "Start", "kind": "Start", "title": "Start", "x": 200, "y": 20 },
+    { "id": "TriggerCapture", "kind": "Step", "title": "Trigger Capture", "x": 180, "y": 110 },
+    { "id": "WaitResult", "kind": "Step", "title": "Wait Result", "timeoutMs": 2000, "x": 180, "y": 220 },
+    { "id": "EvaluateResult", "kind": "Decision", "title": "Aligned?", "x": 182, "y": 330 },
+    { "id": "StopAligned", "kind": "Stop", "title": "Aligned", "stopOutcome": "Aligned", "x": 90, "y": 440 },
+    { "id": "StopFailed", "kind": "Stop", "title": "Alignment Failed", "stopOutcome": "Failed", "x": 270, "y": 440 },
+    { "id": "StopTimeout", "kind": "Stop", "title": "Vision Timeout", "stopOutcome": "Timeout", "x": 430, "y": 220 }
+  ],
+  "transitions": [
+    { "source": "Start", "target": "TriggerCapture" },
+    { "source": "TriggerCapture", "target": "WaitResult" },
+    { "source": "WaitResult", "target": "EvaluateResult" },
+    { "source": "WaitResult", "port": "Timeout", "target": "StopTimeout" },
+    { "source": "EvaluateResult", "port": "Aligned", "target": "StopAligned" },
+    { "source": "EvaluateResult", "port": "Failed", "target": "StopFailed" }
+  ]
+}
