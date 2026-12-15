@@ -121,6 +121,10 @@
             <Setter Property="BorderBrush" Value="{DynamicResource SmAccentPrimary}" />
             <Setter Property="BorderThickness" Value="1.5" />
         </Style>
+        <Style Selector="Border.slotRow.statusDanger">
+            <Setter Property="Background" Value="{DynamicResource SmSurfaceBannerDanger}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SmBorderDanger}" />
+        </Style>
         <Style Selector="Ellipse.interlockLamp">
             <Setter Property="Fill" Value="{DynamicResource SmStatusIdle}" />
         </Style>
@@ -429,8 +433,8 @@
                    AutomationProperties.Name="Control Panel Page Content">
                 <Grid ColumnDefinitions="1.5*,1*" ColumnSpacing="16" Margin="16">
 
-                    <!-- 左欄：站別即時狀態 + Cassette N-Slot 狀態列 -->
-                    <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="12">
+                    <!-- 左欄：站別即時狀態 + Cassette N-Slot 狀態列 + 生產履歷 -->
+                    <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" RowSpacing="12">
 
                         <!-- 站別狀態卡（5 主站 + Vision 子機） -->
                         <Border Grid.Row="0"
@@ -637,6 +641,79 @@
                                 </ItemsControl>
                             </DockPanel>
                         </Border>
+
+                        <!-- 生產 KPI 與逐片生產履歷 -->
+                        <Border Grid.Row="2"
+                                Classes="hmiCard"
+                                AutomationProperties.Name="Production Info Panel">
+                            <DockPanel LastChildFill="True">
+                                <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" Margin="0,0,0,10">
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <iconPacks:PackIconLucide Kind="ClipboardList" Width="14" Height="14" Foreground="{DynamicResource SmAccentPrimary}" />
+                                        <TextBlock Classes="metricLabel" Text="PRODUCTION INFO &amp; WAFER LOG" />
+                                    </StackPanel>
+                                    <Border Grid.Column="2" Classes="metricPill" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <TextBlock Classes="metricLabel" Text="TOTAL" />
+                                            <TextBlock Classes="metricValue" Text="{Binding TotalWafersCompleted}" />
+                                            <TextBlock Classes="metricLabel" Text="/" />
+                                            <TextBlock Classes="metricValue" Text="{Binding TotalWafersRejected}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="3" Classes="metricPill" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <TextBlock Classes="metricLabel" Text="YIELD" />
+                                            <TextBlock Classes="metricValue" Text="{Binding YieldText}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="4" Classes="metricPill" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <TextBlock Classes="metricLabel" Text="CYCLE" />
+                                            <TextBlock Classes="metricValue" Text="{Binding LastCycleTimeText}" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="5" Classes="metricPill">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <TextBlock Classes="metricLabel" Text="UPH" />
+                                            <TextBlock Classes="metricValue" Text="{Binding EstimatedUphText}" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <Grid>
+                                    <TextBlock Text="No completed or rejected wafer records yet."
+                                               IsVisible="{Binding !HasProductionRecords}"
+                                               Foreground="{DynamicResource SmTextSecondary}"
+                                               FontSize="12"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Center" />
+                                    <ScrollViewer IsVisible="{Binding HasProductionRecords}"
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl ItemsSource="{Binding ProductionRecords}"
+                                                      AutomationProperties.Name="Production Record List">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="vm:WaferProductionRow">
+                                                    <Border Classes="slotRow"
+                                                            Classes.statusDanger="{Binding IsRejected}"
+                                                            Margin="0,2">
+                                                        <Grid ColumnDefinitions="64,95,95,82,*,62,95" ColumnSpacing="8">
+                                                            <TextBlock Grid.Column="0" Classes="metricLabel" Text="{Binding TimeText}" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="1" Classes="metricValue" FontSize="11" Text="{Binding LotSlotText}" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="2" Classes="metricLabel" Text="{Binding RecipeName}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="3" Classes="metricValue" FontSize="11" Text="{Binding Outcome}" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="4" Classes="metricLabel" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="5" Classes="metricValue" FontSize="11" Text="{Binding CycleTimeText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="6" Classes="metricLabel" Text="{Binding BladeText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Grid>
+                            </DockPanel>
+                        </Border>
                     </Grid>
 
                     <!-- 右欄：開機前置一鍵動作、安全與模擬切換、互鎖指示燈與計數 -->
@@ -686,6 +763,13 @@
                                                  ToolTip.Tip="Recipe Loaded" />
                                     </Grid>
                                     <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8" Margin="0,4,0,0">
+                                        <TextBlock Grid.Column="0" Classes="metricLabel" Text="RECIPE" />
+                                        <TextBlock Grid.Column="1" Grid.ColumnSpan="3" Classes="metricValue"
+                                                   HorizontalAlignment="Right"
+                                                   Text="{Binding LoadedRecipeText}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                    <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8">
                                         <TextBlock Grid.Column="0" Classes="metricLabel" Text="COMPLETED" />
                                         <TextBlock Grid.Column="1" Classes="metricValue" Text="{Binding WafersCompleted}" />
                                         <TextBlock Grid.Column="2" Classes="metricLabel" Text="REJECTED" />

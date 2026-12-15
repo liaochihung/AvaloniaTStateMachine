@@ -6,6 +6,9 @@ namespace WaferDicing.Demo.Simulation;
 
 public sealed class WaferDicingSimulation : IDisposable
 {
+    private const int MaxProductionRecords = 50;
+
+    private readonly TimeProvider _timeProvider;
     private readonly WaferDicingControlInterlock _control = new();
     private readonly CassetteInterlock _cassetteInterlock = new();
     private readonly TransferHandlerInterlock _transferInterlock = new();
@@ -17,12 +20,23 @@ public sealed class WaferDicingSimulation : IDisposable
     private readonly StationHandshake<SlotPositionCommand, SlotPositionResult> _slotPositionHandshake = new();
     private readonly AsyncResultSlot<AlignmentResult> _alignmentSlot = new();
     private readonly ConcurrentQueue<WaferDicingCommand> _commands = new();
+    private readonly WaferSlotStatus[] _previousSlots = new WaferSlotStatus[CassetteStationMachine.DefaultSlotCount];
+    private readonly DateTimeOffset[] _waferStartTimes = new DateTimeOffset[CassetteStationMachine.DefaultSlotCount];
+    private readonly bool[] _waferBladeReplaced = new bool[CassetteStationMachine.DefaultSlotCount];
+    private readonly List<WaferProductionRecord> _productionRecords = new();
 
     private CassetteStationMachine _cassetteHost = null!;
     private TransferHandlerMachine _transferHost = null!;
     private SpindleStationMachine _spindleHost = null!;
     private WashStationMachine _washHost = null!;
     private WaferDicingTelemetrySnapshot _telemetry;
+    private int _cassetteNumber;
+    private int _totalWafersCompleted;
+    private int _totalWafersRejected;
+    private TimeSpan? _lastCycleTime;
+    private long _previousBladeReplacementsCount;
+
+    public event Action<WaferProductionRecord>? ProductionRecorded;
 
     public ScanCoordinator Coordinator { get; } = new();
     public WaferDicingMachineResolver Resolver { get; } = new();
@@ -35,6 +49,7 @@ public sealed class WaferDicingSimulation : IDisposable
 
     public WaferDicingSimulation(TimeProvider? timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         var dicingTransport = _transport.CreateRequester("DicingSaw");
         var washTransport = _transport.CreateRequester("WashStation");
 
@@ -67,7 +82,7 @@ public sealed class WaferDicingSimulation : IDisposable
         Coordinator.AddStation(_washHost.BuildInstance(timeProvider));
 
         Coordinator.OnBeforeScan = DrainCommands;
-        Coordinator.OnAfterScan = PublishTelemetry;
+        Coordinator.OnAfterScan = OnAfterScan;
         Coordinator.PreTickSafetyGuard = () => _control.IsSafetyDoorClosed ? null : InterruptSignal.SafetyGuard;
         Coordinator.OnSafetyAbort = HandleSafetyAbort;
         Coordinator.OnReset = HandleReset;
@@ -137,6 +152,7 @@ public sealed class WaferDicingSimulation : IDisposable
                 _control.IsRecipeLoaded = true;
                 break;
             case WaferDicingCommand.LoadCassette c:
+                _cassetteNumber++;
                 _cassetteHost.RequestLoadCassette(c.SlotOccupancy);
                 break;
             case WaferDicingCommand.UnloadCassette:
@@ -191,7 +207,84 @@ public sealed class WaferDicingSimulation : IDisposable
         _spindleHost.ResetRuntimeState();
         _washHost.ResetRuntimeState();
         DicingSaw.ResetRuntimeState();
+        Array.Clear(_previousSlots);
+        Array.Clear(_waferBladeReplaced);
+        _previousBladeReplacementsCount = 0;
         PublishTelemetry();
+    }
+
+    private void OnAfterScan()
+    {
+        TrackProductionProgress();
+        PublishTelemetry();
+    }
+
+    private void TrackProductionProgress()
+    {
+        if (_spindleInterlock.BladeReplacementsCount > _previousBladeReplacementsCount)
+        {
+            if (_chuckInterlock.SourceSlotIndex is int chuckedSlot
+                && chuckedSlot >= 0
+                && chuckedSlot < _waferBladeReplaced.Length)
+            {
+                _waferBladeReplaced[chuckedSlot] = true;
+            }
+
+            _previousBladeReplacementsCount = _spindleInterlock.BladeReplacementsCount;
+        }
+
+        var slots = _cassetteInterlock.Slots;
+        var count = Math.Min(slots.Count, _previousSlots.Length);
+        for (var i = 0; i < count; i++)
+        {
+            var previous = _previousSlots[i];
+            var current = slots[i];
+            if (previous != WaferSlotStatus.InProcess && current == WaferSlotStatus.InProcess)
+            {
+                _waferStartTimes[i] = _timeProvider.GetUtcNow();
+                _waferBladeReplaced[i] = false;
+            }
+            else if (previous == WaferSlotStatus.InProcess
+                && current is WaferSlotStatus.Completed or WaferSlotStatus.Rejected)
+            {
+                var now = _timeProvider.GetUtcNow();
+                var elapsed = now - _waferStartTimes[i];
+                if (elapsed < TimeSpan.Zero)
+                    elapsed = TimeSpan.Zero;
+
+                string detail;
+                if (current == WaferSlotStatus.Completed)
+                {
+                    _totalWafersCompleted++;
+                    detail = "CH1+CH2 + Wash";
+                }
+                else
+                {
+                    _totalWafersRejected++;
+                    detail = _control.VisionMode == SimulatedVisionMode.Timeout
+                        ? "Vision Timeout"
+                        : "Alignment Failed";
+                }
+
+                _lastCycleTime = elapsed;
+                var record = new WaferProductionRecord(
+                    now,
+                    Math.Max(1, _cassetteNumber),
+                    i,
+                    DicingRecipe.Default.Name,
+                    current,
+                    detail,
+                    elapsed,
+                    _waferBladeReplaced[i]);
+                _productionRecords.Insert(0, record);
+                if (_productionRecords.Count > MaxProductionRecords)
+                    _productionRecords.RemoveAt(_productionRecords.Count - 1);
+
+                ProductionRecorded?.Invoke(record);
+            }
+
+            _previousSlots[i] = current;
+        }
     }
 
     private void PublishTelemetry() => Volatile.Write(ref _telemetry, CaptureTelemetry());
@@ -217,7 +310,13 @@ public sealed class WaferDicingSimulation : IDisposable
             _transport.IsBusy,
             _spindleInterlock.SimulatedRpm,
             _chuckInterlock.IsVacuumLocked,
-            _diceHandshake.State);
+            _diceHandshake.State,
+            _control.IsRecipeLoaded ? DicingRecipe.Default : null,
+            _cassetteNumber,
+            _totalWafersCompleted,
+            _totalWafersRejected,
+            _lastCycleTime,
+            [.. _productionRecords]);
 
     private int CountSlots(WaferSlotStatus status)
     {

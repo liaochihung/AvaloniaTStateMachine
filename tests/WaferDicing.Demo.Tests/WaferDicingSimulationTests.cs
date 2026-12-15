@@ -469,6 +469,67 @@ public sealed class WaferDicingSimulationTests
         }
     }
 
+    [Fact]
+    public async Task 生產履歷與跨匣KPI_退匣與Stop後保留完成與退片紀錄()
+    {
+        var time = new FakeTimeProvider();
+        using var simulation = CreateSimulation(time);
+        var recorded = new List<WaferProductionRecord>();
+        simulation.ProductionRecorded += recorded.Add;
+
+        simulation.CompleteHoming();
+        simulation.LoadRecipe();
+        simulation.SetBladeCheckMode(SimulatedBladeCheckMode.ReplaceRequired);
+        simulation.LoadCassette(SingleOccupancy);
+
+        await using var host = new SupervisoryHost(
+            simulation.Coordinator,
+            new SupervisoryOptions { TimeProvider = time });
+
+        Assert.True((await host.StartAsync()).IsAccepted);
+        Assert.True(RunUntil(time, simulation.Coordinator, () => simulation.CurrentTelemetry.WafersCompleted == 1));
+        RunCycles(time, simulation.Coordinator, 5);
+
+        simulation.UnloadCassette();
+        Assert.True(RunUntil(time, simulation.Coordinator, () => !simulation.CurrentTelemetry.IsCassetteLoaded));
+
+        simulation.SetBladeCheckMode(SimulatedBladeCheckMode.Ok);
+        simulation.SetVisionOutcome(SimulatedVisionMode.Fail);
+        simulation.LoadCassette(SingleOccupancy);
+        Assert.True(RunUntil(
+            time,
+            simulation.Coordinator,
+            () => simulation.CurrentTelemetry.WafersRejected == 1
+                && simulation.DicingSaw.CurrentNodeId == "WaitMappedCassette"));
+        RunCycles(time, simulation.Coordinator, 5);
+
+        Assert.True((await host.StopAsync()).IsAccepted);
+
+        var telemetry = simulation.CurrentTelemetry;
+        Assert.Equal(DicingRecipe.Default, telemetry.LoadedRecipe);
+        Assert.Equal(2, telemetry.CurrentCassetteNumber);
+        Assert.Equal(1, telemetry.TotalWafersCompleted);
+        Assert.Equal(1, telemetry.TotalWafersRejected);
+        Assert.True(telemetry.LastCycleTime > TimeSpan.Zero);
+        Assert.Equal(2, recorded.Count);
+        Assert.Equal(2, telemetry.ProductionRecords.Count);
+
+        var latest = telemetry.ProductionRecords[0];
+        Assert.Equal(2, latest.CassetteNumber);
+        Assert.Equal(0, latest.SlotIndex);
+        Assert.Equal(WaferSlotStatus.Rejected, latest.Outcome);
+        Assert.Equal("Alignment Failed", latest.Detail);
+        Assert.False(latest.BladeReplaced);
+
+        var first = telemetry.ProductionRecords[1];
+        Assert.Equal(1, first.CassetteNumber);
+        Assert.Equal(0, first.SlotIndex);
+        Assert.Equal(WaferSlotStatus.Completed, first.Outcome);
+        Assert.Equal("CH1+CH2 + Wash", first.Detail);
+        Assert.True(first.BladeReplaced);
+        Assert.True(first.CycleTime > TimeSpan.Zero);
+    }
+
     private static WaferDicingSimulation CreateSimulation(FakeTimeProvider time)
     {
         var simulation = new WaferDicingSimulation(time);

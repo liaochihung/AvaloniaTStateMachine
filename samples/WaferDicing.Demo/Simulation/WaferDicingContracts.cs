@@ -76,6 +76,16 @@ public readonly record struct DiceResult(int SlotIndex, string Receipt);
 
 public sealed record AlignmentResult(bool IsAligned, double OffsetXUm, double OffsetYUm);
 
+public sealed record WaferProductionRecord(
+    DateTimeOffset CompletedAt,
+    int CassetteNumber,
+    int SlotIndex,
+    string RecipeName,
+    WaferSlotStatus Outcome,
+    string? Detail,
+    TimeSpan CycleTime,
+    bool BladeReplaced);
+
 public interface IWaferDicingControlStatus
 {
     bool IsHomed { get; }
@@ -194,4 +204,10 @@ public sealed record WaferDicingTelemetrySnapshot(
     bool TransferBusy,
     int SimulatedRpm,
     bool IsVacuumChuckLocked,
-    HandshakeState DiceHandshakeState);
+    HandshakeState DiceHandshakeState,
+    DicingRecipe? LoadedRecipe,
+    int CurrentCassetteNumber,
+    int TotalWafersCompleted,
+    int TotalWafersRejected,
+    TimeSpan? LastCycleTime,
+    IReadOnlyList<WaferProductionRecord> ProductionRecords);

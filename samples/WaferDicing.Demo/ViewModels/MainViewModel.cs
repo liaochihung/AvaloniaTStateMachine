@@ -21,6 +21,16 @@ public enum HmiPage
 
 public sealed record CassetteSlotRow(int SlotIndex, WaferSlotStatus Status, bool IsZSlotHere);
 
+public sealed record WaferProductionRow(
+    string TimeText,
+    string LotSlotText,
+    string RecipeName,
+    WaferSlotStatus Outcome,
+    string Detail,
+    string CycleTimeText,
+    string BladeText,
+    bool IsRejected);
+
 public sealed partial class MainViewModel : ViewModelBase
 {
     private static readonly int[] SpeedDwellMs = [700, 350, 80];
@@ -191,7 +201,33 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private int _wafersRejected;
 
+    [ObservableProperty]
+    private string _loadedRecipeText = "Not Loaded";
+
+    [ObservableProperty]
+    private int _currentCassetteNumber;
+
+    [ObservableProperty]
+    private int _totalWafersCompleted;
+
+    [ObservableProperty]
+    private int _totalWafersRejected;
+
+    [ObservableProperty]
+    private string _yieldText = "--";
+
+    [ObservableProperty]
+    private string _lastCycleTimeText = "--";
+
+    [ObservableProperty]
+    private string _estimatedUphText = "--";
+
+    [ObservableProperty]
+    private bool _hasProductionRecords;
+
     public ObservableCollection<CassetteSlotRow> CassetteSlots { get; } = new();
+
+    public ObservableCollection<WaferProductionRow> ProductionRecords { get; } = new();
 
     [ObservableProperty]
     private string _dicingSawStatusText = "DicingSaw: Idle";
@@ -233,6 +269,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 FaultPolicy = FaultPolicy.AbortOtherStations,
             });
         _auditSubscription = WaferDicingLogging.AttachSupervisoryAudit(SupervisoryHost, _logger);
+        Simulation.ProductionRecorded += OnProductionRecorded;
         _capabilities = SupervisoryHost.CurrentSnapshot.Capabilities;
         Workspace = BuildWorkspace();
         DesignerWorkspace = BuildDesignerWorkspace();
@@ -528,7 +565,22 @@ public sealed partial class MainViewModel : ViewModelBase
         DetectedWaferCount = telemetry.DetectedWaferCount;
         WafersCompleted = telemetry.WafersCompleted;
         WafersRejected = telemetry.WafersRejected;
+        LoadedRecipeText = telemetry.LoadedRecipe is { } recipe
+            ? $"{recipe.Name} · {recipe.SimulatedRpm:N0} RPM"
+            : "Not Loaded";
+        CurrentCassetteNumber = telemetry.CurrentCassetteNumber;
+        TotalWafersCompleted = telemetry.TotalWafersCompleted;
+        TotalWafersRejected = telemetry.TotalWafersRejected;
+        var totalProcessed = telemetry.TotalWafersCompleted + telemetry.TotalWafersRejected;
+        YieldText = totalProcessed == 0
+            ? "--"
+            : $"{100.0 * telemetry.TotalWafersCompleted / totalProcessed:F1}%";
+        LastCycleTimeText = telemetry.LastCycleTime is { } cycle
+            ? $"{cycle.TotalSeconds:F2} s"
+            : "--";
+        EstimatedUphText = FormatEstimatedUph(telemetry.ProductionRecords);
         SyncCassetteSlots(telemetry.CassetteSlots, telemetry.CassetteZSlot);
+        SyncProductionRecords(telemetry.ProductionRecords);
 
         var nextCanUnload = telemetry.IsCassetteLoaded
             && telemetry.IsCassetteMapped
@@ -593,6 +645,51 @@ public sealed partial class MainViewModel : ViewModelBase
         foreach (var row in rows)
             CassetteSlots.Add(row);
     }
+
+    private void SyncProductionRecords(IReadOnlyList<WaferProductionRecord> records)
+    {
+        HasProductionRecords = records.Count > 0;
+        var rows = new List<WaferProductionRow>(records.Count);
+        foreach (var record in records)
+        {
+            rows.Add(new WaferProductionRow(
+                record.CompletedAt.ToLocalTime().ToString("HH:mm:ss"),
+                $"Lot #{record.CassetteNumber} · S{record.SlotIndex}",
+                record.RecipeName,
+                record.Outcome,
+                record.Detail ?? "-",
+                $"{record.CycleTime.TotalSeconds:F2} s",
+                record.BladeReplaced ? "Blade Replaced" : "Blade OK",
+                record.Outcome == WaferSlotStatus.Rejected));
+        }
+
+        if (rows.Count == ProductionRecords.Count && rows.SequenceEqual(ProductionRecords))
+            return;
+
+        ProductionRecords.Clear();
+        foreach (var row in rows)
+            ProductionRecords.Add(row);
+    }
+
+    private static string FormatEstimatedUph(IReadOnlyList<WaferProductionRecord> records)
+    {
+        if (records.Count == 0)
+            return "--";
+
+        var avgSeconds = records.Average(r => r.CycleTime.TotalSeconds);
+        return avgSeconds <= 0.001 ? "--" : $"{3600.0 / avgSeconds:F0} WPH";
+    }
+
+    private void OnProductionRecorded(WaferProductionRecord record) =>
+        _logger.Information(
+            "ProductionRecord Lot #{CassetteNumber} Slot {SlotIndex} [{Recipe}] -> {Outcome} ({Detail}), CycleTime={CycleSeconds:F2}s, BladeReplaced={BladeReplaced}",
+            record.CassetteNumber,
+            record.SlotIndex,
+            record.RecipeName,
+            record.Outcome,
+            record.Detail ?? "-",
+            record.CycleTime.TotalSeconds,
+            record.BladeReplaced);
 
     private void NotifyCommandAvailabilityChanged()
     {
@@ -677,6 +774,7 @@ public sealed partial class MainViewModel : ViewModelBase
         {
         }
 
+        Simulation.ProductionRecorded -= OnProductionRecorded;
         _auditSubscription.Dispose();
         Simulation.Dispose();
         Workspace.Dispose();
