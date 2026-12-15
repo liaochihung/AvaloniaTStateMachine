@@ -579,36 +579,37 @@ public sealed class HmiSupervisoryTests
     }
 
     [Fact]
-    public async Task SelectedPage_StartsOnFlowMonitorWithPollingActive_AlarmsPausesAndReturnResumesSnapshot()
+    public async Task SelectedPage_StartsOnControlPanelWithPollingPaused_FlowMonitorResumesAndAppliesSnapshot()
     {
         var vm = CreateViewModel(new FakeTimeProvider());
         try
         {
-            // 預設 FlowMonitor 頁：輪詢啟動
-            Assert.Equal(HmiPage.FlowMonitor, vm.SelectedPage);
-            Assert.True(vm.IsFlowMonitorPage);
+            // 預設 ControlPanel 主頁：流程圖畫布輪詢暫停
+            Assert.Equal(HmiPage.ControlPanel, vm.SelectedPage);
+            Assert.True(vm.IsControlPanelPage);
+            Assert.False(vm.IsFlowMonitorPage);
             Assert.False(vm.IsAlarmsPage);
-            Assert.False(vm.Workspace.IsPollingPaused);
-            Assert.True(vm.Workspace.IsPollingActive);
+            Assert.False(vm.IsDesignerPage);
+            Assert.True(vm.Workspace.IsPollingPaused);
+            Assert.False(vm.Workspace.IsPollingActive);
 
-            // 切至 Alarms：暫停輪詢
-            vm.SelectPageCommand.Execute(HmiPage.Alarms);
+            // 切換 ToggleAlarmsPage：Alarms ⇄ ControlPanel，輪詢維持暫停
+            vm.ToggleAlarmsPageCommand.Execute(null);
             Assert.Equal(HmiPage.Alarms, vm.SelectedPage);
             Assert.True(vm.IsAlarmsPage);
-            Assert.False(vm.IsFlowMonitorPage);
             Assert.True(vm.Workspace.IsPollingPaused);
-            Assert.False(vm.Workspace.IsPollingActive);
+            vm.ToggleAlarmsPageCommand.Execute(null);
+            Assert.Equal(HmiPage.ControlPanel, vm.SelectedPage);
+            Assert.True(vm.Workspace.IsPollingPaused);
 
-            // 切至 Designer：同樣暫停輪詢
-            vm.SelectPageCommand.Execute(HmiPage.Designer);
+            // 切至 Designer（ToggleDesignerPage）：同樣暫停輪詢
+            vm.ToggleDesignerPageCommand.Execute(null);
             Assert.Equal(HmiPage.Designer, vm.SelectedPage);
             Assert.True(vm.IsDesignerPage);
-            Assert.False(vm.IsFlowMonitorPage);
-            Assert.False(vm.IsAlarmsPage);
             Assert.True(vm.Workspace.IsPollingPaused);
             Assert.False(vm.Workspace.IsPollingActive);
 
-            // 於暫停期間將機台 Drive 至 Running 並發布新快照，供切回瞬間套用高亮
+            // 於暫停期間將機台 Drive 至 Running 並發布新快照，供切入 FlowMonitor 瞬間套用高亮
             vm.Simulation.SetStepDwellMs(0);
             vm.Simulation.Coordinator.ExecuteSingleCycle();
             vm.StartCommand.Execute(null);
@@ -619,21 +620,34 @@ public sealed class HmiSupervisoryTests
                 .Single(s => s.MachineName == "PizzaOrder").CurrentNodeId;
             Assert.NotNull(currentNodeId);
 
-            // 切回 FlowMonitor：輪詢恢復、計時器運行，且立即套用最新快照高亮當前節點
-            vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
+            // ToggleFlowMonitorPage：切入 FlowMonitor 後輪詢恢復、計時器運行，且立即套用最新快照高亮當前節點
+            vm.ToggleFlowMonitorPageCommand.Execute(null);
             Assert.Equal(HmiPage.FlowMonitor, vm.SelectedPage);
             Assert.True(vm.IsFlowMonitorPage);
-            Assert.False(vm.IsAlarmsPage);
+            Assert.False(vm.IsControlPanelPage);
             Assert.False(vm.Workspace.IsPollingPaused);
             Assert.True(vm.Workspace.IsPollingActive);
 
             var pizzaDoc = vm.Workspace.Documents.Single(d => d.Name == "PizzaOrder");
             Assert.True(pizzaDoc.Nodes.Single(n => n.Id == currentNodeId).IsActive);
 
-            // 冪等：重複選取相同分頁不拋例外且維持輪詢運行
+            // ReturnToControlPanelCommand 回到主控台並暫停輪詢
+            vm.ReturnToControlPanelCommand.Execute(null);
+            Assert.Equal(HmiPage.ControlPanel, vm.SelectedPage);
+            Assert.True(vm.IsControlPanelPage);
+            Assert.True(vm.Workspace.IsPollingPaused);
+            Assert.False(vm.Workspace.IsPollingActive);
+
+            // 冪等：重複選取相同分頁不拋例外且維持輪詢狀態
+            vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
+            Assert.False(vm.Workspace.IsPollingPaused);
             vm.SelectPageCommand.Execute(HmiPage.FlowMonitor);
             Assert.False(vm.Workspace.IsPollingPaused);
             Assert.True(vm.Workspace.IsPollingActive);
+
+            vm.ToggleFlowMonitorPageCommand.Execute(null);
+            Assert.Equal(HmiPage.ControlPanel, vm.SelectedPage);
+            Assert.True(vm.Workspace.IsPollingPaused);
         }
         finally
         {
@@ -1240,6 +1254,97 @@ public sealed class HmiSupervisoryTests
             Assert.Equal(0L, vm.DesignerWorkspace.TickCount);
             Assert.DoesNotContain(designerPizza.Nodes, n => n.IsActive);
             Assert.Equal(onlineNodeCount, onlinePizza.Nodes.Count);
+        }
+        finally
+        {
+            await vm.ShutdownAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ControlPanelTelemetry_ProjectsStationsSubMachineInterlockRecentActivityAndScanMetrics()
+    {
+        var vm = CreateViewModel(new FakeTimeProvider());
+        try
+        {
+            // 快照為 null 時安全退回預設值
+            Assert.Equal(MachineRunState.Idle, vm.PizzaOrderState);
+            Assert.Equal("Idle", vm.PizzaOrderNodeText);
+            Assert.Equal("--", vm.PizzaOrderStepElapsedText);
+            Assert.False(vm.HasPizzaOrderFault);
+            Assert.False(vm.AddressSubMachineActive);
+            Assert.Equal("Standby", vm.AddressSubMachineText);
+            Assert.Equal("Idle", vm.KitchenHandshakeStateText);
+            Assert.False(vm.IsOvenReady);
+            Assert.Equal("BUSY / OFF", vm.OvenInterlockText);
+            Assert.Equal(MachineRunState.Idle, vm.KitchenState);
+            Assert.Equal("Idle", vm.KitchenNodeText);
+            Assert.Empty(vm.RecentActivity);
+            Assert.False(vm.HasRecentActivity);
+            Assert.Equal("0.00 ms", vm.LastScanTimeText);
+            Assert.Equal("0", vm.TickCountText);
+            Assert.Equal("None", vm.ActiveInterruptText);
+
+            vm.Simulation.SetStepDwellMs(0);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+
+            await vm.StartCommand.ExecuteAsync(null);
+            await WaitForAsync(() => vm.SystemState == SystemState.Running);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            vm.RefreshTelemetry();
+
+            Assert.True(vm.IsPizzaOrderRunning);
+            Assert.Equal("WaitForCall", vm.PizzaOrderNodeText);
+            Assert.True(vm.IsKitchenRunning);
+            Assert.Equal("WaitOrder", vm.KitchenNodeText);
+            Assert.True(vm.IsOvenReady);
+            Assert.Equal("READY", vm.OvenInterlockText);
+            Assert.True(vm.HasRecentActivity);
+            Assert.True(vm.RecentActivity.Count <= 8);
+            Assert.NotEqual("0", vm.TickCountText);
+
+            // 冪等：快照未變時重複 RefreshTelemetry 不重建 RecentActivity
+            var resetEvents = 0;
+            vm.RecentActivity.CollectionChanged += (_, _) => resetEvents++;
+            vm.RefreshTelemetry();
+            Assert.Equal(0, resetEvents);
+
+            // 推進至 AddressVerification 子機台活動中
+            await vm.MakeCallCommand.ExecuteAsync(null);
+            RunUntil(
+                () => vm.Simulation.Coordinator.CurrentSnapshot?.Stations.Any(
+                    s => s.ActiveSubMachine is not null) == true,
+                vm.Simulation.Coordinator);
+            vm.RefreshTelemetry();
+            Assert.True(vm.AddressSubMachineActive);
+            Assert.Contains("Running", vm.AddressSubMachineText, StringComparison.Ordinal);
+
+            // 完成出餐後投影計數、回執與限制筆數 <= 8
+            RunUntil(() => vm.Simulation.CurrentTelemetry.PizzasBaked >= 1, vm.Simulation.Coordinator);
+            vm.RefreshTelemetry();
+            Assert.Equal(1, vm.OrdersSaved);
+            Assert.Equal(1, vm.PizzasBaked);
+            Assert.Equal("Pizza #1 baked", vm.LastBakedReceiptText);
+            Assert.InRange(vm.RecentActivity.Count, 1, 8);
+
+            // 注入廚房故障：故障與級聯中止訊息投影至兩站
+            vm.InjectKitchenFaultCommand.Execute(null);
+            vm.Simulation.Coordinator.ExecuteSingleCycle();
+            await WaitForAsync(() => vm.SupervisoryHost.CurrentSnapshot.State == SystemState.Faulted);
+            vm.RefreshTelemetry();
+            Assert.True(vm.IsKitchenFaultOrAborted);
+            Assert.True(vm.HasKitchenFault);
+            Assert.Contains("OVEN_OVERHEAT", vm.KitchenFaultText, StringComparison.Ordinal);
+            Assert.True(vm.IsPizzaOrderFaultOrAborted);
+            Assert.True(vm.HasPizzaOrderFault);
+
+            // E-STOP 投影至底部狀態列 INT 欄位
+            await vm.AcknowledgeAllAlarmsCommand.ExecuteAsync(null);
+            await vm.ResetCommand.ExecuteAsync(null);
+            await vm.StartCommand.ExecuteAsync(null);
+            await vm.TriggerEmergencyStopCommand.ExecuteAsync(null);
+            vm.RefreshTelemetry();
+            Assert.Equal("E-STOP", vm.ActiveInterruptText);
         }
         finally
         {

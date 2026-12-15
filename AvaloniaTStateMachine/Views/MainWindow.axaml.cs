@@ -70,10 +70,38 @@ public partial class MainWindow : Window
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (!e.Handled && e.Key == Key.F11)
+        if (!e.Handled)
         {
-            ToggleFullScreen();
-            e.Handled = true;
+            if (e.Key == Key.F11)
+            {
+                ToggleFullScreen();
+                e.Handled = true;
+            }
+            else if (DataContext is MainViewModel vm)
+            {
+                const KeyModifiers engineeringModifiers = KeyModifiers.Control | KeyModifiers.Shift;
+                if ((e.KeyModifiers & engineeringModifiers) == engineeringModifiers)
+                {
+                    if (e.Key == Key.M)
+                    {
+                        vm.ToggleFlowMonitorPageCommand.Execute(null);
+                        e.Handled = true;
+                    }
+                    else if (e.Key == Key.D)
+                    {
+                        vm.ToggleDesignerPageCommand.Execute(null);
+                        e.Handled = true;
+                    }
+                }
+                else if (e.Key == Key.Escape
+                    && vm.SelectedPage != HmiPage.ControlPanel
+                    && FocusManager?.GetFocusedElement() is not TextBox
+                    && e.Source is not TextBox)
+                {
+                    vm.ReturnToControlPanelCommand.Execute(null);
+                    e.Handled = true;
+                }
+            }
         }
 
         base.OnKeyDown(e);
