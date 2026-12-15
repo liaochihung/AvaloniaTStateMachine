@@ -4,7 +4,30 @@
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4)
 ![Avalonia](https://img.shields.io/badge/Avalonia-12.1.1-8B44AC)
 
+🌐 **繁體中文** | [English](README.en.md)
+
 基於 **.NET 10** 與 **Avalonia 12** 的跨平台、確定性（Deterministic）視覺化階層式狀態機框架與元件庫，專為 PC-based 自動化設備與多站並跑控制系統設計。全架構採用 **Functional Core / Imperative Shell** 與 **Deep Modules** 邊界切分，確保底層 Scan Thread 的執行確定性與 UI 執行緒的完全隔離。
+
+在上層監督與整機主控層（`StateMachine.Supervisory`），本專案導入 **Actor Model（[`Proto.Actor`](https://proto.actor/)）** 作為內部並發骨幹，帶來以下關鍵效益：
+- **Mailbox 序列化與無鎖狀態一致性**：整機生命週期指令、操作模式切換、警報去重與 `FaultPolicy` 故障聯動皆透過 Actor Mailbox 循序處理，無需顯式鎖即可消除競爭條件與死鎖風險。
+- **監督樹（Supervision Tree）故障隔離與自癒**：將系統控制（`SystemControlActor`）、警報管理（`AlarmManagerActor`）與事件匯流排（`EventBusActor`）隔離為受監督的子 Actor，單一模組異常可由監督策略隔離復原，不會干擾底層確定性 Scan Thread。
+- **非同步解耦與零洩漏邊界**：透過非阻塞 Bounded `Channel<T>` 橋接底層掃描迴圈與上層 Actor 系統，兼顧即時控制確定性與高響應度，且對外透過 `SupervisoryHost` 完全隱藏所有 `Proto.*` 實作型別。
+
+> **關於本專案與 UI 風格**：這是一個將我個人構想實作落地的 **MVP（Minimum Viable Product）** 原型作品。示範介面中刻意選用了**經典復古風格按鈕**，這純粹是出於我個人的喜好；如果您偏好更現代化的視覺外觀，也能輕鬆透過 Avalonia 的樣式（Styles）與主題資源自行替換成現代風格。
+
+---
+
+## 畫面預覽
+
+| PizzaOrder.Demo（雙層流程＋廚房並跑監控） | WaferDicing.Demo（Clean-Room 晶圓切割 HMI 運行中） |
+| :---: | :---: |
+| ![PizzaOrder Demo Monitor](docs/screenshots/pizza-order-monitor.png) | ![WaferDicing Demo Running](docs/screenshots/wafer-dicing-running.png) |
+
+| WaferDicing.Demo（離線流程設計器 Designer 模式） |
+| :---: |
+| ![WaferDicing Demo Designer](docs/screenshots/wafer-dicing-designer.png) |
+
+👉 [查看更多示範截圖（`docs/screenshots/`）](docs/screenshots/)
 
 ---
 
