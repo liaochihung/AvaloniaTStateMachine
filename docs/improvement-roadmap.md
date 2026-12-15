@@ -51,13 +51,12 @@
 ### 階段 B — 節點中斷點與離線模擬除錯
 - 於現有 `Maintenance` + `StepOnce` 之上，擴充節點中斷點（抵達前自動暫停）與無硬體 Mock Handler 離線跑 `.sm.json`，強化工程師單站與多站除錯能力。
 
-### 階段 C — 全自動晶圓切割機實戰範例（Wafer Dicing Saw）
-以真實半導體全自動雙刀切割機驗證多站仲裁、雙倍鏡自動對焦對位、切中品質閉環與非同步周邊交握（領域規格見 [dicing-saw-切割機結構與對位流程.md](dicing-saw-切割機結構與對位流程.md)）：
-- **Cassette Loader / Unloader**：進料、掃片（Slot Mapping）與切後回匣出料。
-- **Wafer Transfer Robot（共享搬運機械手 → `ResourceArbiter`）**：負責 Cassette ↔ Saw Chuck Table ↔ Wafer Washing Station 之間的搬運資源仲裁。
-- **Saw Chuck Table / 切割主站**：
-  - 上片真空確認 → `SubMachine` 1x Auto Focus（主軸 Z 軸上下掃描）＋粗對位（含九宮格搜尋）→ `SubMachine` 8x Auto Focus＋細對位＋DD Motor（θ 軸旋轉補正；視覺結果透過 `AsyncResultSlot` 無鎖序號匯入）→ 測高（Height Measurement）→ CH1 高速電主軸（Spindle）單／雙刀切割（期間依切距週期插入上一刀 Kerf Check：崩邊檢測、轉速對照表調整與熱漂移死區補償）→ θ 轉 90° → CH2 切割 → 切後 Wafer Blow 吹淨；並以 `PreTickSafetyGuard` 監控 `Y1`/`Y2` 雙刀防撞安全間距與 Chuck 真空失壓。
-- **Wafer Washing Station（獨立並跑清洗站）**：透過 `StationHandshake` 與 Robot 交接洗淨／甩乾流程後送回 Cassette。
+### 階段 C — Clean-Room 晶圓切割示範（`samples/WaferDicing.Demo`）
+以純教學用虛構模擬驗證多站資源仲裁、子機非同步結果槽、並跑清洗與安全門互鎖：
+- **Cassette Station（Z 軸料匣＋Wafer Mapping）**：裝入料匣後由 Z 軸逐槽掃描建立 `WaferMap`，依槽位狀態取放片（空匣自動保持待機）。
+- **Transfer Handler（共享搬運機械手 → `ResourceArbiter`）**：仲裁 Cassette ↔ Chuck ↔ Wash Station 之間的搬運資源請求。
+- **Dicing Saw ＋ Spindle / Vision Alignment**：主製程協調機整合 `VisionAlignment` 子機（透過 `AsyncResultSlot` 匯入模擬對位結果）、CH1 → 90° → CH2 模擬切割（經 `StationHandshake`）與 `PreTickSafetyGuard` 安全門互鎖／急停退刀。
+- **Wafer Wash Station（獨立並跑清洗甩乾站）**：清洗／高速甩乾後經 `ResourceArbiter` 送回原 Cassette Slot，與切割主流程並跑。
 
 ---
 
