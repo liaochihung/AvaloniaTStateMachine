@@ -9,6 +9,8 @@ internal readonly record struct TextRange(int Start, int Length);
 
 internal static class MinimalJson
 {
+    internal const int MaxDepth = 64;
+
     public static JsonValue Parse(string text, out string? error) =>
         Parse(text, out error, out _);
 
@@ -47,6 +49,7 @@ internal static class MinimalJson
     {
         private readonly string _text = text;
         private int _position;
+        private int _depth;
 
         public int Position => _position;
 
@@ -91,57 +94,77 @@ internal static class MinimalJson
 
         private JsonValue ReadObject()
         {
-            var start = _position;
-            Expect('{');
-            var map = new Dictionary<string, JsonValue>(StringComparer.Ordinal);
-            SkipWhitespace();
-            if (Peek() == '}')
-            {
-                _position++;
-                return new JsonValue(JsonKind.Object, map: map, span: new TextRange(start, _position - start));
-            }
+            if (++_depth > MaxDepth)
+                throw new JsonParseException($"JSON 巢狀深度超過上限 {MaxDepth}。", _position);
 
-            while (true)
+            try
             {
+                var start = _position;
+                Expect('{');
+                var map = new Dictionary<string, JsonValue>(StringComparer.Ordinal);
                 SkipWhitespace();
-                var key = ReadString();
-                SkipWhitespace();
-                Expect(':');
-                map[key] = ReadValue();
-                SkipWhitespace();
-                var errPos = _position;
-                var c = Peek();
-                _position++;
-                if (c == '}')
+                if (Peek() == '}')
+                {
+                    _position++;
                     return new JsonValue(JsonKind.Object, map: map, span: new TextRange(start, _position - start));
-                if (c != ',')
-                    throw new JsonParseException($"物件缺少 ',' 或 '}}'（位置 {errPos}）。", errPos);
+                }
+
+                while (true)
+                {
+                    SkipWhitespace();
+                    var key = ReadString();
+                    SkipWhitespace();
+                    Expect(':');
+                    map[key] = ReadValue();
+                    SkipWhitespace();
+                    var errPos = _position;
+                    var c = Peek();
+                    _position++;
+                    if (c == '}')
+                        return new JsonValue(JsonKind.Object, map: map, span: new TextRange(start, _position - start));
+                    if (c != ',')
+                        throw new JsonParseException($"物件缺少 ',' 或 '}}'（位置 {errPos}）。", errPos);
+                }
+            }
+            finally
+            {
+                _depth--;
             }
         }
 
         private JsonValue ReadArray()
         {
-            var start = _position;
-            Expect('[');
-            var list = new List<JsonValue>();
-            SkipWhitespace();
-            if (Peek() == ']')
-            {
-                _position++;
-                return new JsonValue(JsonKind.Array, list: list, span: new TextRange(start, _position - start));
-            }
+            if (++_depth > MaxDepth)
+                throw new JsonParseException($"JSON 巢狀深度超過上限 {MaxDepth}。", _position);
 
-            while (true)
+            try
             {
-                list.Add(ReadValue());
+                var start = _position;
+                Expect('[');
+                var list = new List<JsonValue>();
                 SkipWhitespace();
-                var errPos = _position;
-                var c = Peek();
-                _position++;
-                if (c == ']')
+                if (Peek() == ']')
+                {
+                    _position++;
                     return new JsonValue(JsonKind.Array, list: list, span: new TextRange(start, _position - start));
-                if (c != ',')
-                    throw new JsonParseException($"陣列缺少 ',' 或 ']'（位置 {errPos}）。", errPos);
+                }
+
+                while (true)
+                {
+                    list.Add(ReadValue());
+                    SkipWhitespace();
+                    var errPos = _position;
+                    var c = Peek();
+                    _position++;
+                    if (c == ']')
+                        return new JsonValue(JsonKind.Array, list: list, span: new TextRange(start, _position - start));
+                    if (c != ',')
+                        throw new JsonParseException($"陣列缺少 ',' 或 ']'（位置 {errPos}）。", errPos);
+                }
+            }
+            finally
+            {
+                _depth--;
             }
         }
 

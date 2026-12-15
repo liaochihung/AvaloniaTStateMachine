@@ -3,7 +3,7 @@
     <Nullable>enable</Nullable>
     <Deterministic>true</Deterministic>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
 
     <AvaloniaVersion>12.1.1</AvaloniaVersion>
     <!-- Latest 12.x stable Dock line whose Avalonia dependency is exactly 12.1.1

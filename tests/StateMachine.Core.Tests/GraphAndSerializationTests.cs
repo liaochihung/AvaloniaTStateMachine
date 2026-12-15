@@ -516,6 +516,21 @@ public class GraphValidatorTests
             && d.Severity == GraphDiagnosticSeverity.Warning);
     }
 
+    [Theory]
+    [InlineData("""{"name":null,"nodes":[],"transitions":[]}""")]
+    [InlineData("""{"name":"M","nodes":null,"transitions":[]}""")]
+    [InlineData("""{"name":"M","nodes":[],"transitions":null}""")]
+    [InlineData("""{"name":"M","nodes":[null],"transitions":[]}""")]
+    [InlineData("""{"name":"M","nodes":[],"transitions":[null]}""")]
+    public void Deserialize_NullRequiredCollectionsOrElements_ReturnsInvalidJson(string json)
+    {
+        var result = StateMachineJsonSerializer.Deserialize(json);
+
+        Assert.False(result.Success);
+        Assert.Null(result.Definition);
+        Assert.Contains(result.Diagnostics, d => d.Issue == GraphIssue.InvalidJson);
+    }
+
     private sealed class DictResolver(Dictionary<string, StateMachineDefinition> map) : ISubMachineResolver
     {
         public StateMachineDefinition? Resolve(string name) =>

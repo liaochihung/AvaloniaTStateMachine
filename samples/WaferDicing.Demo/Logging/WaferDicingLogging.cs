@@ -147,7 +147,7 @@ public static class WaferDicingLogging
                 return;
 
             logger.ForContext("SourceContext", $"Avalonia.{area}")
-                .Write(MapLevel(level), messageTemplate);
+                .Write(MapLevel(level), "{Message}", messageTemplate);
         }
 
         public void Log(
@@ -160,8 +160,11 @@ public static class WaferDicingLogging
             if (!IsEnabled(level, area))
                 return;
 
-            logger.ForContext("SourceContext", $"Avalonia.{area}")
-                .Write(MapLevel(level), messageTemplate, propertyValues);
+            var scoped = logger.ForContext("SourceContext", $"Avalonia.{area}");
+            if (propertyValues.Length == 0)
+                scoped.Write(MapLevel(level), "{Message}", messageTemplate);
+            else
+                scoped.Write(MapLevel(level), messageTemplate, propertyValues);
         }
 
         private static SerilogLogEventLevel MapLevel(AvaloniaLogEventLevel level) => level switch

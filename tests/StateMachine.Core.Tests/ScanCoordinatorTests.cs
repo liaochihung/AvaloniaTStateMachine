@@ -404,6 +404,84 @@ public class ScanCoordinatorTests
         Assert.True(snapshot.AvgScanTimeMs < snapshot.MaxScanTimeMs);
     }
 
+    [Fact]
+    public void LatchedInterrupt_BlocksStartAll_StartAllPaused_ResumeAll_AndStepAllOnce()
+    {
+        var idleStation = Machine("IdleStation");
+        var pausedStation = Machine("PausedStation");
+        var coordinator = new ScanCoordinator();
+        coordinator.AddStation(idleStation);
+        coordinator.AddStation(pausedStation);
+
+        Assert.Equal(2, coordinator.StartAllPaused());
+        Assert.True(idleStation.Reset());
+        Assert.Equal(MachineRunState.Idle, idleStation.State);
+        Assert.Equal(MachineRunState.Paused, pausedStation.State);
+
+        coordinator.TriggerInterrupt(InterruptSignal.EStop);
+
+        Assert.Equal(0, coordinator.StartAll());
+        Assert.Equal(0, coordinator.StartAllPaused());
+        Assert.Equal(0, coordinator.ResumeAll());
+        Assert.Equal(0, coordinator.StepAllOnce());
+
+        Assert.Equal(MachineRunState.Idle, idleStation.State);
+        Assert.Equal(MachineRunState.Aborted, pausedStation.State);
+    }
+
+    [Fact]
+    public void PreTickSafetyGuard_ThrowingException_FailSafesToSafetyGuardAbort()
+    {
+        var ticked = false;
+        var machine = new StateMachineInstance(
+            SimpleMachine(),
+            new MachineStepHandlers { Steps = new Dictionary<string, StepHandler> { ["work"] = _ => { ticked = true; return StepOutcome.Stay; } } });
+
+        var coordinator = new ScanCoordinator
+        {
+            PreTickSafetyGuard = () => throw new InvalidOperationException("sensor fault"),
+        };
+        coordinator.AddStation(machine);
+        coordinator.StartAll();
+
+        coordinator.ExecuteSingleCycle();
+
+        Assert.False(ticked);
+        Assert.Equal(InterruptSignal.SafetyGuard, coordinator.ActiveInterrupt);
+        Assert.Equal(MachineRunState.Aborted, machine.State);
+    }
+
+    [Fact]
+    public void ThrowingCallbacks_DoNotCrashExecuteSingleCycle_OrBackgroundLoop()
+    {
+        var machine = Machine("M");
+        var coordinator = new ScanCoordinator
+        {
+            OnBeforeScan = () => throw new InvalidOperationException("before failed"),
+            OnAfterScan = () => throw new InvalidOperationException("after failed"),
+            OnSafetyAbort = _ => throw new InvalidOperationException("abort hook failed"),
+        };
+        coordinator.AddStation(machine);
+        coordinator.StartAll();
+
+        coordinator.ExecuteSingleCycle();
+        Assert.Equal(1, coordinator.TickCount);
+
+        coordinator.StartLoop(4);
+        try
+        {
+            Assert.True(SpinWait(() => coordinator.TickCount >= 5, TimeSpan.FromSeconds(5)));
+            coordinator.TriggerInterrupt(InterruptSignal.EStop);
+            Assert.True(SpinWait(() => machine.State == MachineRunState.Aborted, TimeSpan.FromSeconds(5)));
+            var ticksAfterAbort = coordinator.TickCount;
+            Assert.True(SpinWait(() => coordinator.TickCount > ticksAfterAbort, TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            coordinator.StopLoop();
+        }
+    }
+
     private static bool SpinWait(Func<bool> condition, TimeSpan timeout)
     {
         var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;

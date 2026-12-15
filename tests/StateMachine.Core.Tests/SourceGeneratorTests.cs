@@ -558,4 +558,49 @@ public class SourceGeneratorTests
             alc.Unload();
         }
     }
+
+    [Fact]
+    public void DeeplyNestedJson_ReportsSMG001_WithoutStackOverflow()
+    {
+        var deeplyNested = new string('[', 100) + new string(']', 100);
+        var compilation = GeneratorTestHelper.CreateBaseCompilation();
+        var runResult = GeneratorTestHelper.RunGenerator(compilation, ("Deep.sm.json", deeplyNested));
+
+        Assert.Contains(runResult.Diagnostics, d => d.Id == "SMG001");
+        Assert.Empty(runResult.GeneratedTrees);
+    }
+
+    [Fact]
+    public void LineSeparatorCharsAndOverflowNumber_EmitValidCompilableCSharp()
+    {
+        var json = """
+        {
+          "name": "SafeEmit",
+          "namespace": "TestMachines",
+          "nodes": [
+            { "id": "start", "kind": "Start", "x": 1e309 },
+            { "id": "work", "kind": "Step", "title": "Line1\u2028Line2\u2029End" },
+            { "id": "end", "kind": "Stop" }
+          ],
+          "transitions": [
+            { "source": "start", "target": "work" },
+            { "source": "work", "target": "end" }
+          ]
+        }
+        """;
+        var compilation = GeneratorTestHelper.CreateBaseCompilation();
+        var runResult = GeneratorTestHelper.RunGenerator(compilation, ("SafeEmit.sm.json", json));
+
+        Assert.Empty(runResult.Diagnostics);
+        var tree = Assert.Single(runResult.GeneratedTrees);
+        var code = tree.GetText().ToString();
+        Assert.DoesNotContain("\u2028", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u2029", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("Infinity", code, StringComparison.Ordinal);
+
+        var updated = compilation.AddSyntaxTrees(runResult.GeneratedTrees);
+        using var stream = new MemoryStream();
+        var emit = updated.Emit(stream);
+        Assert.True(emit.Success, string.Join("; ", emit.Diagnostics.Where(d => d.Severity >= DiagnosticSeverity.Error).Select(d => d.ToString())));
+    }
 }

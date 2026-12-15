@@ -292,8 +292,13 @@ internal static class GeneratedCodeEmitter
 
     private static string IdSuffix(string id) => id;
 
-    private static string FormatDouble(double value) =>
-        value.ToString("R", CultureInfo.InvariantCulture) + "d";
+    private static string FormatDouble(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+            value = 0d;
+
+        return value.ToString("R", CultureInfo.InvariantCulture) + "d";
+    }
 
     public static string Quote(string value)
     {
@@ -309,6 +314,8 @@ internal static class GeneratedCodeEmitter
                 case '\r': sb.Append("\\r"); break;
                 case '\t': sb.Append("\\t"); break;
                 case '\0': sb.Append("\\0"); break;
+                case '\u2028': sb.Append("\\u2028"); break;
+                case '\u2029': sb.Append("\\u2029"); break;
                 default:
                     if (c < ' ' || (c >= 0x7F && c <= 0x9F))
                         sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
