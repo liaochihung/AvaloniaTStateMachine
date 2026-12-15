@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="samples/PizzaOrder.Demo/PizzaOrder.Demo.csproj" />
+  <Project Path="samples/WaferDicing.Demo/WaferDicing.Demo.csproj" />
   <Project Path="src/StateMachine.Core/StateMachine.Core.csproj" />
   <Project Path="src/StateMachine.Generators/StateMachine.Generators.csproj" />
   <Project Path="src/StateMachine.Avalonia/StateMachine.Avalonia.csproj" />
