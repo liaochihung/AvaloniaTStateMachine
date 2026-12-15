@@ -3,6 +3,7 @@
         xmlns:vm="using:AvaloniaTStateMachine.ViewModels"
         xmlns:sm="clr-namespace:StateMachine.Avalonia.Controls;assembly=StateMachine.Avalonia"
         xmlns:sup="clr-namespace:StateMachine.Supervisory;assembly=StateMachine.Supervisory"
+        xmlns:iconPacks="https://github.com/MahApps/IconPacks.Avalonia"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="1680" d:DesignHeight="940"
@@ -102,6 +103,53 @@
             <Setter Property="Padding" Value="14,12" />
         </Style>
 
+        <!-- 工站示意卡與狀態語意著色 -->
+        <Style Selector="Border.stationCard">
+            <Setter Property="Background" Value="{DynamicResource SmSurfaceElevated}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SmBorderStrong}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="14,12" />
+        </Style>
+        <Style Selector="Border.stationCard.statusRunning">
+            <Setter Property="BorderBrush" Value="{DynamicResource SmStatusRunning}" />
+        </Style>
+        <Style Selector="Border.stationCard.statusPaused">
+            <Setter Property="BorderBrush" Value="{DynamicResource SmStatusPaused}" />
+        </Style>
+        <Style Selector="Border.stationCard.statusDanger">
+            <Setter Property="Background" Value="{DynamicResource SmSurfaceBannerDanger}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SmBorderDanger}" />
+        </Style>
+
+        <!-- 站間互鎖橋 -->
+        <Style Selector="Border.interlockCard">
+            <Setter Property="Background" Value="{DynamicResource SmSurfaceElevated}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SmBorderSubtle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="12,10" />
+        </Style>
+        <Style Selector="Border.interlockCard.interlockReady">
+            <Setter Property="BorderBrush" Value="{DynamicResource SmStatusRunning}" />
+        </Style>
+        <Style Selector="Ellipse.interlockLamp">
+            <Setter Property="Fill" Value="{DynamicResource SmStatusIdle}" />
+        </Style>
+        <Style Selector="Ellipse.interlockLamp.interlockReady">
+            <Setter Property="Fill" Value="{DynamicResource SmStatusRunning}" />
+        </Style>
+        <Style Selector="Border.subMachineBadge">
+            <Setter Property="Background" Value="{DynamicResource SmSurfacePanel}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SmBorderSubtle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="10,6" />
+        </Style>
+        <Style Selector="Border.subMachineBadge.subActive">
+            <Setter Property="BorderBrush" Value="{DynamicResource SmAccentPrimary}" />
+        </Style>
+
         <!-- Tooltip 容器：承接停用按鈕的 hover 偵測並將氣泡置於控制項下方，避免與游標重疊 -->
         <Style Selector="Border.tooltipHost">
             <Setter Property="Background" Value="Transparent" />
@@ -116,7 +164,7 @@
 
     <!-- OffScreenMargin 內距補償 Windows 最大化時被虛擬工作區裁掉的邊框／標題列區域。 -->
     <Border Background="{DynamicResource SmSurfaceCanvas}" Padding="{Binding #ShellRoot.OffScreenMargin}">
-    <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
 
         <!-- ==================== 頂部整機主控列 ==================== -->
         <Border x:Name="SystemControlBar"
@@ -145,74 +193,118 @@
                 <!-- 模式切換（全走 SupervisoryHost.SetModeCommand） -->
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding AutoModeToolTip}">
                     <Button Classes="toolbar" Classes.active="{Binding IsAutoMode}"
-                            Content="Auto"
                             Command="{Binding SetModeCommand}"
                             CommandParameter="{x:Static sup:SystemMode.Auto}"
-                            AutomationProperties.Name="Auto Mode" />
+                            AutomationProperties.Name="Auto Mode">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="WandSparkles" Width="12" Height="12" />
+                        <TextBlock Text="Auto" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding ManualModeToolTip}">
                     <Button Classes="toolbar" Classes.active="{Binding IsManualMode}"
-                            Content="Manual"
                             Command="{Binding SetModeCommand}"
                             CommandParameter="{x:Static sup:SystemMode.Manual}"
-                            AutomationProperties.Name="Manual Mode" />
+                            AutomationProperties.Name="Manual Mode">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="User" Width="12" Height="12" />
+                        <TextBlock Text="Manual" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,14,2" ToolTip.Tip="{Binding MaintenanceModeToolTip}">
                     <Button Classes="toolbar" Classes.active="{Binding IsMaintenanceMode}"
-                            Content="Maintenance"
                             Command="{Binding SetModeCommand}"
                             CommandParameter="{x:Static sup:SystemMode.Maintenance}"
-                            AutomationProperties.Name="Maintenance Mode" />
+                            AutomationProperties.Name="Maintenance Mode">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="Wrench" Width="12" Height="12" />
+                        <TextBlock Text="Maintenance" />
+                      </StackPanel>
+                    </Button>
                 </Border>
 
                 <Border Width="1" Height="22" Background="{DynamicResource SmBorderStrong}" Margin="0,2,14,2" />
 
                 <!-- 運轉控制區（Start / Pause / Resume / Step / Stop） -->
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding StartToolTip}">
-                    <Button Classes="toolbar" Content="Start"
+                    <Button Classes="toolbar"
                             Command="{Binding StartCommand}"
-                            AutomationProperties.Name="HMI Start" />
+                            AutomationProperties.Name="HMI Start">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="Play" Width="12" Height="12" Foreground="{DynamicResource SmStatusRunning}" />
+                        <TextBlock Text="Start" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding PauseToolTip}">
-                    <Button Classes="toolbar" Content="Pause"
+                    <Button Classes="toolbar"
                             Command="{Binding PauseCommand}"
-                            AutomationProperties.Name="HMI Pause" />
+                            AutomationProperties.Name="HMI Pause">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="Pause" Width="12" Height="12" Foreground="{DynamicResource SmStatusPaused}" />
+                        <TextBlock Text="Pause" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding ResumeToolTip}">
-                    <Button Classes="toolbar" Content="Resume"
+                    <Button Classes="toolbar"
                             Command="{Binding ResumeCommand}"
-                            AutomationProperties.Name="HMI Resume" />
+                            AutomationProperties.Name="HMI Resume">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="Play" Width="12" Height="12" Foreground="{DynamicResource SmStatusCompleted}" />
+                        <TextBlock Text="Resume" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,6,2" ToolTip.Tip="{Binding StepOnceToolTip}">
-                    <Button Classes="toolbar" Content="Step"
+                    <Button Classes="toolbar"
                             Command="{Binding StepOnceCommand}"
-                            AutomationProperties.Name="HMI Step" />
+                            AutomationProperties.Name="HMI Step">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="StepForward" Width="12" Height="12" />
+                        <TextBlock Text="Step" />
+                      </StackPanel>
+                    </Button>
                 </Border>
                 <Border Classes="tooltipHost" Margin="0,2,14,2" ToolTip.Tip="{Binding StopToolTip}">
-                    <Button Classes="toolbar" Content="Stop"
+                    <Button Classes="toolbar"
                             Command="{Binding StopCommand}"
-                            AutomationProperties.Name="HMI Stop" />
+                            AutomationProperties.Name="HMI Stop">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="OctagonX" Width="12" Height="12" />
+                        <TextBlock Text="Stop" />
+                      </StackPanel>
+                    </Button>
                 </Border>
 
                 <Border Width="1" Height="22" Background="{DynamicResource SmBorderStrong}" Margin="0,2,14,2" />
 
                 <!-- 診斷工具區（View 層經 StorageProvider 存檔） -->
-                <Button Classes="toolbar" Content="Export Diagnostics"
+                <Button Classes="toolbar"
                         Click="OnExportDiagnosticsClick"
                         ToolTip.Tip="Export system diagnostics snapshot to JSON."
                         AutomationProperties.Name="Export Diagnostics"
-                        Margin="0,2,14,2" />
+                        Margin="0,2,14,2">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <iconPacks:PackIconLucide Kind="FileDown" Width="12" Height="12" />
+                    <TextBlock Text="Export Diagnostics" />
+                  </StackPanel>
+                </Button>
 
                 <Border Width="1" Height="22" Background="{DynamicResource SmBorderDanger}" Margin="0,2,14,2" />
 
                 <!-- 警報與安全復歸區（ALERTS / Reset / E-STOP） -->
-                <Button Classes="toolbar" Classes.alertActive="{Binding HasActiveAlarms}"
-                        Command="{Binding SelectPageCommand}"
-                        CommandParameter="{x:Static vm:HmiPage.Alarms}"
-                        ToolTip.Tip="Open Alarms &amp; History page."
+                <Button Classes="toolbar"
+                        Classes.active="{Binding IsAlarmsPage}"
+                        Classes.alertActive="{Binding HasActiveAlarms}"
+                        Command="{Binding ToggleAlarmsPageCommand}"
+                        ToolTip.Tip="Toggle Alarms &amp; History page."
                         AutomationProperties.Name="Alarm Count Badge"
                         Margin="0,2,8,2">
                     <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="BellRing" Width="12" Height="12" />
                         <TextBlock Classes="metricLabel" Text="ALERTS" />
                         <TextBlock Classes="metricValue" Text="{Binding ActiveAlarmCount}" />
                     </StackPanel>
@@ -220,33 +312,76 @@
 
                 <Border Classes="tooltipHost" Margin="0,2,8,2" ToolTip.Tip="{Binding ResetToolTip}">
                     <Button Classes="toolbar" Classes.resetReady="{Binding CanReset}"
-                            Content="Reset"
                             Command="{Binding ResetCommand}"
-                            AutomationProperties.Name="HMI Reset" />
+                            AutomationProperties.Name="HMI Reset">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="RotateCcw" Width="12" Height="12" />
+                        <TextBlock Text="Reset" />
+                      </StackPanel>
+                    </Button>
                 </Border>
 
                 <Border Classes="tooltipHost" Margin="0,2,0,2" ToolTip.Tip="{Binding EmergencyStopToolTip}">
-                    <Button Classes="estop" Content="E-STOP"
+                    <Button Classes="estop"
                             Command="{Binding TriggerEmergencyStopCommand}"
-                            AutomationProperties.Name="E-STOP" />
+                            AutomationProperties.Name="E-STOP">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="TriangleAlert" Width="12" Height="12" />
+                        <TextBlock Text="E-STOP" />
+                      </StackPanel>
+                    </Button>
                 </Border>
+
+                <Border Width="1" Height="22" Background="{DynamicResource SmBorderStrong}" Margin="14,2,14,2" />
+
+                <!-- 工程快捷按鈕（Demo 用，方便於主控頁快速切入流程監控／離線設計） -->
+                <Button Classes="toolbar"
+                        Classes.active="{Binding IsFlowMonitorPage}"
+                        Command="{Binding ToggleFlowMonitorPageCommand}"
+                        ToolTip.Tip="Toggle Live Flow Monitor (Ctrl+Shift+M)."
+                        AutomationProperties.Name="Flow Monitor Shortcut"
+                        Margin="0,2,8,2">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="MonitorPlay" Width="12" Height="12" />
+                        <TextBlock Text="Flow Monitor" />
+                    </StackPanel>
+                </Button>
+                <Button Classes="toolbar"
+                        Classes.active="{Binding IsDesignerPage}"
+                        Command="{Binding ToggleDesignerPageCommand}"
+                        ToolTip.Tip="Toggle Offline Designer (Ctrl+Shift+D)."
+                        AutomationProperties.Name="Designer Shortcut"
+                        Margin="0,2,0,2">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <iconPacks:PackIconLucide Kind="PencilRuler" Width="12" Height="12" />
+                        <TextBlock Text="Designer" />
+                    </StackPanel>
+                </Button>
 
             </WrapPanel>
 
             <!-- 視窗控制（無邊框壳層由本列承載 Minimize／Maximize／Close 與全螢幕） -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="12,0,0,0">
-                <Button Classes="toolbar" Content="⛶" Click="OnToggleFullScreenClick"
+                <Button Classes="toolbarIcon" Click="OnToggleFullScreenClick"
                         ToolTip.Tip="Enter / Exit Full Screen (F11)"
-                        AutomationProperties.Name="Toggle Fullscreen" />
-                <Button Classes="toolbar" Content="—" Click="OnMinimizeWindowClick"
+                        AutomationProperties.Name="Toggle Fullscreen">
+                  <iconPacks:PackIconLucide Kind="Maximize2" Width="12" Height="12" />
+                </Button>
+                <Button Classes="toolbarIcon" Click="OnMinimizeWindowClick"
                         ToolTip.Tip="Minimize"
-                        AutomationProperties.Name="Minimize Window" />
-                <Button Classes="toolbar" Content="▢" Click="OnMaximizeRestoreClick"
+                        AutomationProperties.Name="Minimize Window">
+                  <iconPacks:PackIconLucide Kind="Minus" Width="12" Height="12" />
+                </Button>
+                <Button Classes="toolbarIcon" Click="OnMaximizeRestoreClick"
                         ToolTip.Tip="Maximize / Restore"
-                        AutomationProperties.Name="Maximize Restore Window" />
-                <Button Classes="toolbar" Content="✕" Click="OnCloseWindowClick"
+                        AutomationProperties.Name="Maximize Restore Window">
+                  <iconPacks:PackIconLucide Kind="Square" Width="12" Height="12" />
+                </Button>
+                <Button Classes="toolbarIcon" Click="OnCloseWindowClick"
                         ToolTip.Tip="Close"
-                        AutomationProperties.Name="Close Window" />
+                        AutomationProperties.Name="Close Window">
+                  <iconPacks:PackIconLucide Kind="X" Width="12" Height="12" />
+                </Button>
             </StackPanel>
             </Grid>
         </Border>
@@ -264,130 +399,431 @@
                            Foreground="{DynamicResource SmTextOnBannerDanger}"
                            VerticalAlignment="Center"
                            TextWrapping="Wrap" />
-                <Button Grid.Column="1" Classes="toolbar" Content="✕"
+                <Button Grid.Column="1" Classes="toolbarIcon"
                         Command="{Binding ClearFeedbackCommand}"
                         AutomationProperties.Name="Clear Feedback"
-                        Margin="12,0,0,0" />
+                        Margin="12,0,0,0">
+                  <iconPacks:PackIconLucide Kind="X" Width="12" Height="12" />
+                </Button>
             </Grid>
         </Border>
 
-        <!-- ==================== 分頁導覽列 + 即時 KPI 摘要列 ==================== -->
-        <Border Grid.Row="2"
-                Padding="16,8"
-                Background="{DynamicResource SmSurfacePanel}"
-                BorderBrush="{DynamicResource SmBorderSubtle}"
-                BorderThickness="0,0,0,1">
-            <Grid ColumnDefinitions="Auto,*">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button Classes="toolbar" Classes.active="{Binding IsFlowMonitorPage}"
-                            Content="Flow &amp; Control"
-                            Command="{Binding SelectPageCommand}"
-                            CommandParameter="{x:Static vm:HmiPage.FlowMonitor}"
-                            AutomationProperties.Name="Flow Monitor Page" />
-                    <Button Classes="toolbar" Classes.active="{Binding IsDesignerPage}"
-                            Content="Designer"
-                            Command="{Binding SelectPageCommand}"
-                            CommandParameter="{x:Static vm:HmiPage.Designer}"
-                            AutomationProperties.Name="Designer Page" />
-                    <Button Classes="toolbar" Classes.active="{Binding IsAlarmsPage}"
-                            Content="Alarms"
-                            Command="{Binding SelectPageCommand}"
-                            CommandParameter="{x:Static vm:HmiPage.Alarms}"
-                            AutomationProperties.Name="Alarms Page" />
-                </StackPanel>
+        <!-- ==================== 主內容區（主控台 / 工程視圖 / 警報中心） ==================== -->
+        <Grid Grid.Row="2" RowDefinitions="Auto,*">
 
-                <WrapPanel Grid.Column="1"
-                           Orientation="Horizontal"
-                           HorizontalAlignment="Right"
-                           VerticalAlignment="Center"
-                           Margin="16,0,0,0">
-                    <Border Classes="metricPill" Margin="0,2,6,2">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock Classes="metricLabel" Text="ORDERS" />
-                            <TextBlock Classes="metricValue" Text="{Binding OrdersSaved}" />
+            <!-- FlowMonitor / Designer 共用工程頂部列 + 同屏模擬測試列 -->
+            <Border Grid.Row="0"
+                    IsVisible="{Binding IsEngineeringPage}"
+                    Padding="16,8"
+                    Background="{DynamicResource SmSurfaceToolbar}"
+                    BorderBrush="{DynamicResource SmBorderSubtle}"
+                    BorderThickness="0,0,0,1"
+                    AutomationProperties.Name="Engineering Simulation Bar">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <iconPacks:PackIconLucide Kind="MonitorPlay" Width="13" Height="13" Foreground="{DynamicResource SmAccentPrimary}" />
+                            <TextBlock Classes="metricValue" Text="{Binding EngineeringPageTitle}" />
+                            <TextBlock Classes="metricLabel" Text="{Binding EngineeringPageHint}" Margin="8,0,0,0" />
                         </StackPanel>
-                    </Border>
-                    <Border Classes="metricPill" Margin="0,2,6,2">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock Classes="metricLabel" Text="PIZZAS" />
-                            <TextBlock Classes="metricValue" Text="{Binding PizzasBaked}" />
-                        </StackPanel>
-                    </Border>
-                    <Border Classes="metricPill" Margin="0,2,6,2">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock Classes="metricLabel" Text="KITCHEN" />
-                            <TextBlock Classes="metricValue" Text="{Binding KitchenHandshakeText}" />
-                        </StackPanel>
-                    </Border>
-                    <Border Classes="metricPill" Margin="0,2,0,2">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock Classes="metricLabel" Text="LAST" />
-                            <TextBlock Classes="metricValue" Text="{Binding LastBakedReceiptText}" />
-                        </StackPanel>
-                    </Border>
-                </WrapPanel>
-            </Grid>
-        </Border>
-
-        <!-- ==================== 主內容區（三分頁） ==================== -->
-        <Grid Grid.Row="3">
-
-            <!-- FlowMonitor：同屏模擬控制列 + 唯讀流程監控（IsReadOnlyMonitor = true，於 VM 層設定） -->
-            <Panel IsVisible="{Binding IsFlowMonitorPage}"
-                   AutomationProperties.Name="Flow Monitor Page Content">
-                <Grid RowDefinitions="Auto,*">
-
-                    <!-- 同屏操作員模擬控制列 -->
-                    <Border Grid.Row="0"
-                            Padding="16,8"
-                            Background="{DynamicResource SmSurfaceToolbar}"
-                            BorderBrush="{DynamicResource SmBorderSubtle}"
-                            BorderThickness="0,0,0,1">
-                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Classes="tooltipHost" Margin="0,2,12,2" ToolTip.Tip="{Binding MakeCallToolTip}">
-                                <Button Classes="toolbar primary" Content="Make a Call"
-                                        Command="{Binding MakeCallCommand}"
-                                        AutomationProperties.Name="Make a Call"
-                                        FontWeight="Bold" />
-                            </Border>
-
-                            <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
-
-                            <CheckBox Content="More Pizza" IsChecked="{Binding MorePizza}" VerticalAlignment="Center" Margin="0,2,12,2" />
-                            <CheckBox Content="Address Valid" IsChecked="{Binding AddressValid}" VerticalAlignment="Center" Margin="0,2,12,2" />
-                            <CheckBox Content="Confirm Order" IsChecked="{Binding ConfirmOrder}" VerticalAlignment="Center" Margin="0,2,12,2" />
-                            <CheckBox Content="Simulate Timeout" IsChecked="{Binding SimulateTimeout}" VerticalAlignment="Center" Margin="0,2,12,2" />
-
-                            <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
-
-                            <TextBlock Text="Speed" VerticalAlignment="Center" Foreground="{DynamicResource SmTextSecondary}" Margin="0,2,6,2" />
-                            <ComboBox Width="140"
-                                      AutomationProperties.Name="Simulation Speed"
-                                      ItemsSource="{Binding SpeedLabels}"
-                                      SelectedIndex="{Binding SelectedSpeedIndex}"
-                                      VerticalAlignment="Center"
-                                      Margin="0,2,12,2" />
-                            <Border Classes="tooltipHost" Margin="0,2,12,2" ToolTip.Tip="{Binding InjectKitchenFaultToolTip}">
-                                <Button Classes="toolbar" Content="Inject Kitchen Fault"
-                                        Command="{Binding InjectKitchenFaultCommand}"
-                                        AutomationProperties.Name="Inject Kitchen Fault" />
-                            </Border>
-
-                            <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
-
-                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="0,2,0,2">
-                                <TextBlock Classes="metricValue" Foreground="{DynamicResource SmTextSecondary}" Text="{Binding PizzaOrderStatusText}" />
-                                <TextBlock Classes="metricValue" Foreground="{DynamicResource SmTextSecondary}" Text="{Binding KitchenStatusText}" />
+                        <Button Grid.Column="1"
+                                Classes="toolbar"
+                                Command="{Binding ReturnToControlPanelCommand}"
+                                AutomationProperties.Name="Back to Control Panel">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <iconPacks:PackIconLucide Kind="ArrowLeft" Width="12" Height="12" />
+                                <TextBlock Text="Back to Control Panel" />
                             </StackPanel>
-                        </WrapPanel>
-                    </Border>
+                        </Button>
+                    </Grid>
 
-                    <!-- 唯讀流程監控工作區 -->
-                    <sm:StateMachineWorkspaceView Grid.Row="1" DataContext="{Binding Workspace}" />
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Classes="tooltipHost" Margin="0,2,12,2" ToolTip.Tip="{Binding MakeCallToolTip}">
+                            <Button Classes="toolbar primary"
+                                    Command="{Binding MakeCallCommand}"
+                                    AutomationProperties.Name="Engineering Make a Call"
+                                    FontWeight="Bold">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <iconPacks:PackIconLucide Kind="Phone" Width="12" Height="12" />
+                                    <TextBlock Text="Make a Call" />
+                                </StackPanel>
+                            </Button>
+                        </Border>
+
+                        <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
+
+                        <CheckBox Content="More Pizza" IsChecked="{Binding MorePizza}" VerticalAlignment="Center" Margin="0,2,12,2" />
+                        <CheckBox Content="Address Valid" IsChecked="{Binding AddressValid}" VerticalAlignment="Center" Margin="0,2,12,2" />
+                        <CheckBox Content="Confirm Order" IsChecked="{Binding ConfirmOrder}" VerticalAlignment="Center" Margin="0,2,12,2" />
+                        <CheckBox Content="Simulate Timeout" IsChecked="{Binding SimulateTimeout}" VerticalAlignment="Center" Margin="0,2,12,2" />
+
+                        <Border Width="1" Height="20" Background="{DynamicResource SmBorderStrong}" Margin="0,2,12,2" />
+
+                        <TextBlock Text="Speed" VerticalAlignment="Center" Foreground="{DynamicResource SmTextSecondary}" Margin="0,2,6,2" />
+                        <ComboBox Width="140"
+                                  AutomationProperties.Name="Engineering Simulation Speed"
+                                  ItemsSource="{Binding SpeedLabels}"
+                                  SelectedIndex="{Binding SelectedSpeedIndex}"
+                                  VerticalAlignment="Center"
+                                  Margin="0,2,12,2" />
+                        <Border Classes="tooltipHost" Margin="0,2,0,2" ToolTip.Tip="{Binding InjectKitchenFaultToolTip}">
+                            <Button Classes="toolbar"
+                                    Command="{Binding InjectKitchenFaultCommand}"
+                                    AutomationProperties.Name="Engineering Inject Kitchen Fault">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <iconPacks:PackIconLucide Kind="CookingPot" Width="12" Height="12" />
+                                    <TextBlock Text="Inject Kitchen Fault" />
+                                </StackPanel>
+                            </Button>
+                        </Border>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <Grid Grid.Row="1">
+
+            <!-- ControlPanel：單機 HMI 主控台（預設啟動畫面） -->
+            <Panel IsVisible="{Binding IsControlPanelPage}"
+                   AutomationProperties.Name="Control Panel Page Content">
+                <Grid ColumnDefinitions="1.7*,1*" ColumnSpacing="16" Margin="16">
+
+                    <!-- 左欄：機台工站示意區 + 最近作業事件 -->
+                    <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="12">
+
+                        <!-- 機台工站示意卡 -->
+                        <Border Grid.Row="0"
+                                Classes="hmiCard"
+                                AutomationProperties.Name="Station Mimic Panel">
+                            <StackPanel Spacing="14">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <iconPacks:PackIconLucide Kind="Activity" Width="14" Height="14" Foreground="{DynamicResource SmAccentPrimary}" />
+                                        <TextBlock Classes="metricLabel" Text="PIZZA STORE MACHINE — STATION MIMIC" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1"
+                                               Classes="metricValue"
+                                               Foreground="{DynamicResource SmTextSecondary}"
+                                               Text="{Binding StationStateText}" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="12">
+
+                                    <!-- Station 1: PizzaOrder -->
+                                    <Border Grid.Column="0"
+                                            Classes="stationCard"
+                                            Classes.statusRunning="{Binding IsPizzaOrderRunning}"
+                                            Classes.statusPaused="{Binding IsPizzaOrderPaused}"
+                                            Classes.statusDanger="{Binding IsPizzaOrderFaultOrAborted}"
+                                            AutomationProperties.Name="PizzaOrder Station Card">
+                                        <StackPanel Spacing="10">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock Grid.Column="0"
+                                                           Classes="metricLabel"
+                                                           Text="1. ORDER INTAKE (PizzaOrder)"
+                                                           VerticalAlignment="Center" />
+                                                <Border Grid.Column="1" Classes="metricPill" Padding="8,2">
+                                                    <TextBlock Classes="metricValue" FontSize="11" Text="{Binding PizzaOrderState}" />
+                                                </Border>
+                                            </Grid>
+
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Classes="metricLabel" Text="CURRENT STEP" />
+                                                <TextBlock Classes="metricValue"
+                                                           FontSize="16"
+                                                           FontWeight="SemiBold"
+                                                           Text="{Binding PizzaOrderNodeText}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+
+                                            <Grid ColumnDefinitions="Auto,*">
+                                                <TextBlock Grid.Column="0" Classes="metricLabel" Text="STEP ELAPSED: " />
+                                                <TextBlock Grid.Column="1" Classes="metricValue" Text="{Binding PizzaOrderStepElapsedText}" />
+                                            </Grid>
+
+                                            <Border IsVisible="{Binding HasPizzaOrderFault}"
+                                                    Background="{DynamicResource SmSurfaceBannerDanger}"
+                                                    BorderBrush="{DynamicResource SmBorderDanger}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4"
+                                                    Padding="8,4">
+                                                <TextBlock Text="{Binding PizzaOrderFaultText}"
+                                                           Foreground="{DynamicResource SmTextOnBannerDanger}"
+                                                           FontSize="11"
+                                                           TextWrapping="Wrap" />
+                                            </Border>
+
+                                            <Border Classes="subMachineBadge"
+                                                    Classes.subActive="{Binding AddressSubMachineActive}">
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                                    <TextBlock Grid.Column="0" Classes="metricLabel" Text="SUB-MACHINE" />
+                                                    <TextBlock Grid.Column="1"
+                                                               Classes="metricValue"
+                                                               FontSize="11"
+                                                               HorizontalAlignment="Right"
+                                                               Text="{Binding AddressSubMachineText}" />
+                                                </Grid>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Interlock / Handshake Bridge -->
+                                    <Border Grid.Column="1"
+                                            Classes="interlockCard"
+                                            Classes.interlockReady="{Binding IsOvenReady}"
+                                            VerticalAlignment="Center"
+                                            MinWidth="150"
+                                            AutomationProperties.Name="Kitchen Interlock Bridge">
+                                        <StackPanel Spacing="8" HorizontalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                                <TextBlock Classes="metricLabel" Text="HANDSHAKE" />
+                                                <iconPacks:PackIconLucide Kind="ArrowRight" Width="13" Height="13" Foreground="{DynamicResource SmAccentPrimary}" />
+                                            </StackPanel>
+                                            <TextBlock Classes="metricValue"
+                                                       FontSize="13"
+                                                       HorizontalAlignment="Center"
+                                                       Text="{Binding KitchenHandshakeStateText}" />
+                                            <Border Height="1" Background="{DynamicResource SmBorderSubtle}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
+                                                <Ellipse Width="10" Height="10"
+                                                         Classes="interlockLamp"
+                                                         Classes.interlockReady="{Binding IsOvenReady}"
+                                                         VerticalAlignment="Center" />
+                                                <TextBlock Classes="metricLabel" Text="OVEN" />
+                                                <TextBlock Classes="metricValue" FontSize="11" Text="{Binding OvenInterlockText}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Station 2: KitchenStation -->
+                                    <Border Grid.Column="2"
+                                            Classes="stationCard"
+                                            Classes.statusRunning="{Binding IsKitchenRunning}"
+                                            Classes.statusPaused="{Binding IsKitchenPaused}"
+                                            Classes.statusDanger="{Binding IsKitchenFaultOrAborted}"
+                                            AutomationProperties.Name="Kitchen Station Card">
+                                        <StackPanel Spacing="10">
+                                            <Grid ColumnDefinitions="*,Auto">
+                                                <TextBlock Grid.Column="0"
+                                                           Classes="metricLabel"
+                                                           Text="2. KITCHEN OVEN (KitchenStation)"
+                                                           VerticalAlignment="Center" />
+                                                <Border Grid.Column="1" Classes="metricPill" Padding="8,2">
+                                                    <TextBlock Classes="metricValue" FontSize="11" Text="{Binding KitchenState}" />
+                                                </Border>
+                                            </Grid>
+
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Classes="metricLabel" Text="CURRENT STEP" />
+                                                <TextBlock Classes="metricValue"
+                                                           FontSize="16"
+                                                           FontWeight="SemiBold"
+                                                           Text="{Binding KitchenNodeText}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+
+                                            <Grid ColumnDefinitions="Auto,*">
+                                                <TextBlock Grid.Column="0" Classes="metricLabel" Text="STEP ELAPSED: " />
+                                                <TextBlock Grid.Column="1" Classes="metricValue" Text="{Binding KitchenStepElapsedText}" />
+                                            </Grid>
+
+                                            <Border IsVisible="{Binding HasKitchenFault}"
+                                                    Background="{DynamicResource SmSurfaceBannerDanger}"
+                                                    BorderBrush="{DynamicResource SmBorderDanger}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4"
+                                                    Padding="8,4">
+                                                <TextBlock Text="{Binding KitchenFaultText}"
+                                                           Foreground="{DynamicResource SmTextOnBannerDanger}"
+                                                           FontSize="11"
+                                                           TextWrapping="Wrap" />
+                                            </Border>
+
+                                            <Border Classes="subMachineBadge">
+                                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                                    <TextBlock Grid.Column="0" Classes="metricLabel" Text="LAST BAKED" />
+                                                    <TextBlock Grid.Column="1"
+                                                               Classes="metricValue"
+                                                               FontSize="11"
+                                                               HorizontalAlignment="Right"
+                                                               Text="{Binding LastBakedReceiptText}" />
+                                                </Grid>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 最近作業事件 -->
+                        <Border Grid.Row="1"
+                                Classes="hmiCard"
+                                AutomationProperties.Name="Recent Activity Panel">
+                            <DockPanel LastChildFill="True">
+                                <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                                    <TextBlock Grid.Column="0" Classes="metricLabel" Text="RECENT ACTIVITY" />
+                                    <TextBlock Grid.Column="1" Classes="metricLabel" Text="Latest 8 transitions" />
+                                </Grid>
+
+                                <TextBlock IsVisible="{Binding !HasRecentActivity}"
+                                           Text="No transitions recorded yet. Press Start or Make a Call to begin."
+                                           Foreground="{DynamicResource SmTextSecondary}"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Center" />
+
+                                <ListBox IsVisible="{Binding HasRecentActivity}"
+                                         ItemsSource="{Binding RecentActivity}"
+                                         Background="Transparent"
+                                         BorderThickness="0">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate DataType="vm:StationActivityEntry">
+                                            <Grid ColumnDefinitions="Auto,130,*,Auto,*" ColumnSpacing="10" Margin="0,2">
+                                                <TextBlock Grid.Column="0"
+                                                           Classes="metricValue"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource SmTextSecondary}"
+                                                           Text="{Binding Timestamp, StringFormat='{}{0:HH:mm:ss.fff}'}" />
+                                                <TextBlock Grid.Column="1"
+                                                           Classes="metricValue"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource SmAccentPrimary}"
+                                                           Text="{Binding Station}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="2"
+                                                           Classes="metricValue"
+                                                           FontSize="11"
+                                                           Text="{Binding FromNodeId}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="3"
+                                                           Classes="metricValue"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource SmTextSecondary}"
+                                                           Text="{Binding Port, StringFormat='[{0}] →'}" />
+                                                <TextBlock Grid.Column="4"
+                                                           Classes="metricValue"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource SmStatusRunning}"
+                                                           Text="{Binding ToNodeId}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- 右欄：操作員控制 + 生產計數 + 模擬參數 -->
+                    <ScrollViewer Grid.Column="1"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="12">
+
+                            <!-- 主作業按鈕卡 -->
+                            <Border Classes="hmiCard">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Classes="metricLabel" Text="OPERATOR ACTION" />
+                                    <Border Classes="tooltipHost" ToolTip.Tip="{Binding MakeCallToolTip}">
+                                        <Button Classes="toolbar primary"
+                                                Command="{Binding MakeCallCommand}"
+                                                AutomationProperties.Name="Make a Call"
+                                                HorizontalAlignment="Stretch"
+                                                Padding="14,12"
+                                                FontSize="14"
+                                                FontWeight="Bold">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <iconPacks:PackIconLucide Kind="Phone" Width="15" Height="15" />
+                                                <TextBlock Text="Make a Call" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Border>
+                                    <TextBlock IsVisible="{Binding MakeCallBlockedReason, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                               Text="{Binding MakeCallBlockedReason}"
+                                               Foreground="{DynamicResource SmStatusPaused}"
+                                               FontSize="11"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 生產計數卡 -->
+                            <Border Classes="hmiCard">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Classes="metricLabel" Text="PRODUCTION COUNTERS" />
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                        <Border Grid.Column="0"
+                                                Background="{DynamicResource SmSurfaceElevated}"
+                                                BorderBrush="{DynamicResource SmBorderSubtle}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="12,10">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Classes="metricLabel" Text="ORDERS" />
+                                                <TextBlock Classes="metricValue" FontSize="24" FontWeight="Bold" Text="{Binding OrdersSaved}" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Grid.Column="1"
+                                                Background="{DynamicResource SmSurfaceElevated}"
+                                                BorderBrush="{DynamicResource SmBorderSubtle}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                Padding="12,10">
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Classes="metricLabel" Text="PIZZAS" />
+                                                <TextBlock Classes="metricValue" FontSize="24" FontWeight="Bold" Text="{Binding PizzasBaked}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0" Classes="metricLabel" Text="LAST RECEIPT:" />
+                                        <TextBlock Grid.Column="1" Classes="metricValue" HorizontalAlignment="Right" Text="{Binding LastBakedReceiptText}" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 製程／模擬開關與故障注入 -->
+                            <Border Classes="hmiCard">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Classes="metricLabel" Text="SIMULATION &amp; PROCESS OPTIONS" />
+                                    <CheckBox Content="More Pizza" IsChecked="{Binding MorePizza}" />
+                                    <CheckBox Content="Address Valid" IsChecked="{Binding AddressValid}" />
+                                    <CheckBox Content="Confirm Order" IsChecked="{Binding ConfirmOrder}" />
+                                    <CheckBox Content="Simulate Timeout" IsChecked="{Binding SimulateTimeout}" />
+
+                                    <Border Height="1" Background="{DynamicResource SmBorderSubtle}" Margin="0,2" />
+
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                        <TextBlock Grid.Column="0" Text="Speed" VerticalAlignment="Center" Foreground="{DynamicResource SmTextSecondary}" />
+                                        <ComboBox Grid.Column="1"
+                                                  AutomationProperties.Name="Simulation Speed"
+                                                  ItemsSource="{Binding SpeedLabels}"
+                                                  SelectedIndex="{Binding SelectedSpeedIndex}"
+                                                  HorizontalAlignment="Stretch" />
+                                    </Grid>
+
+                                    <Border Classes="tooltipHost" ToolTip.Tip="{Binding InjectKitchenFaultToolTip}">
+                                        <Button Classes="toolbar"
+                                                Command="{Binding InjectKitchenFaultCommand}"
+                                                AutomationProperties.Name="Inject Kitchen Fault"
+                                                HorizontalAlignment="Stretch">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <iconPacks:PackIconLucide Kind="CookingPot" Width="13" Height="13" />
+                                                <TextBlock Text="Inject Kitchen Fault" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Grid>
             </Panel>
 
-            <!-- Designer：離線設計工作區（DesignerWorkspace，與線上監控完全隔離） -->
+            <!-- FlowMonitor：唯讀流程監控工作區 -->
+            <Panel IsVisible="{Binding IsFlowMonitorPage}"
+                   AutomationProperties.Name="Flow Monitor Page Content">
+                <sm:StateMachineWorkspaceView DataContext="{Binding Workspace}" />
+            </Panel>
+
+            <!-- Designer：離線設計工作區 -->
             <Panel IsVisible="{Binding IsDesignerPage}"
                    AutomationProperties.Name="Designer Page Content">
                 <sm:StateMachineWorkspaceView DataContext="{Binding DesignerWorkspace}" />
@@ -399,17 +835,44 @@
                    Margin="16">
                 <Grid RowDefinitions="Auto,*">
 
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
-                        <Button Classes="toolbar" Content="Raise Warning"
-                                Command="{Binding RaiseWarningAlarmCommand}"
-                                AutomationProperties.Name="Raise Warning" />
-                        <Button Classes="toolbar" Content="Raise Blocking Error"
-                                Command="{Binding RaiseBlockingAlarmCommand}"
-                                AutomationProperties.Name="Raise Blocking Error" />
-                        <Button Classes="toolbar" Content="Ack All"
-                                Command="{Binding AcknowledgeAllAlarmsCommand}"
-                                AutomationProperties.Name="Ack All" />
-                    </StackPanel>
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,12">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                            <Button Classes="toolbar"
+                                    Command="{Binding RaiseWarningAlarmCommand}"
+                                    AutomationProperties.Name="Raise Warning">
+                              <StackPanel Orientation="Horizontal" Spacing="5">
+                                <iconPacks:PackIconLucide Kind="TriangleAlert" Width="12" Height="12" />
+                                <TextBlock Text="Raise Warning" />
+                              </StackPanel>
+                            </Button>
+                            <Button Classes="toolbar"
+                                    Command="{Binding RaiseBlockingAlarmCommand}"
+                                    AutomationProperties.Name="Raise Blocking Error">
+                              <StackPanel Orientation="Horizontal" Spacing="5">
+                                <iconPacks:PackIconLucide Kind="OctagonAlert" Width="12" Height="12" />
+                                <TextBlock Text="Raise Blocking Error" />
+                              </StackPanel>
+                            </Button>
+                            <Button Classes="toolbar"
+                                    Command="{Binding AcknowledgeAllAlarmsCommand}"
+                                    AutomationProperties.Name="Ack All">
+                              <StackPanel Orientation="Horizontal" Spacing="5">
+                                <iconPacks:PackIconLucide Kind="CheckCheck" Width="12" Height="12" />
+                                <TextBlock Text="Ack All" />
+                              </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                        <Button Grid.Column="1"
+                                Classes="toolbar"
+                                Command="{Binding ReturnToControlPanelCommand}"
+                                AutomationProperties.Name="Back to Control Panel">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <iconPacks:PackIconLucide Kind="ArrowLeft" Width="12" Height="12" />
+                                <TextBlock Text="Back to Control Panel" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
 
                     <Grid Grid.Row="1" ColumnDefinitions="*,*">
 
@@ -436,15 +899,25 @@
                                                            Text="{Binding OccurrenceCount}" />
                                                 <TextBlock Grid.Column="4" Classes="metricLabel" Margin="0,0,8,0"
                                                            Text="{Binding State}" />
-                                                <Button Grid.Column="5" Classes="toolbar" Content="Ack"
+                                                <Button Grid.Column="5" Classes="toolbar"
                                                         Command="{Binding #ShellRoot.DataContext.AcknowledgeAlarmCommand}"
                                                         CommandParameter="{Binding AlarmId}"
                                                         AutomationProperties.Name="Ack Alarm"
-                                                        Margin="0,0,4,0" />
-                                                <Button Grid.Column="6" Classes="toolbar" Content="Clear"
+                                                        Margin="0,0,4,0">
+                                                  <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <iconPacks:PackIconLucide Kind="Check" Width="12" Height="12" />
+                                                    <TextBlock Text="Ack" />
+                                                  </StackPanel>
+                                                </Button>
+                                                <Button Grid.Column="6" Classes="toolbar"
                                                         Command="{Binding #ShellRoot.DataContext.ClearAlarmCommand}"
                                                         CommandParameter="{Binding AlarmId}"
-                                                        AutomationProperties.Name="Clear Alarm" />
+                                                        AutomationProperties.Name="Clear Alarm">
+                                                  <StackPanel Orientation="Horizontal" Spacing="5">
+                                                    <iconPacks:PackIconLucide Kind="CircleX" Width="12" Height="12" />
+                                                    <TextBlock Text="Clear" />
+                                                  </StackPanel>
+                                                </Button>
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
@@ -482,7 +955,72 @@
                     </Grid>
                 </Grid>
             </Panel>
+            </Grid>
         </Grid>
+
+        <!-- ==================== 底部單行掃描週期狀態列 ==================== -->
+        <Border x:Name="HmiStatusBar"
+                Grid.Row="3"
+                Padding="16,6"
+                Background="{DynamicResource SmSurfaceToolbar}"
+                BorderBrush="{DynamicResource SmBorderSubtle}"
+                BorderThickness="0,1,0,0"
+                AutomationProperties.Name="HMI Status Bar">
+            <Grid ColumnDefinitions="Auto,*">
+                <TextBlock Grid.Column="0"
+                           Classes="metricLabel"
+                           Text="SCAN CYCLE"
+                           VerticalAlignment="Center"
+                           Margin="0,0,12,0" />
+                <WrapPanel Grid.Column="1"
+                           Orientation="Horizontal"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center">
+                    <Border Classes="metricPill" Margin="0,1,6,1" ToolTip.Tip="Last scan cycle duration">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="LAST" />
+                            <TextBlock Classes="metricValue" Text="{Binding LastScanTimeText}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="metricPill" Margin="0,1,6,1" ToolTip.Tip="Average scan cycle duration">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="AVG" />
+                            <TextBlock Classes="metricValue" Text="{Binding AvgScanTimeText}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="metricPill" Margin="0,1,6,1" ToolTip.Tip="Peak scan cycle duration">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="MAX" />
+                            <TextBlock Classes="metricValue" Text="{Binding MaxScanTimeText}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="metricPill" Margin="0,1,6,1" ToolTip.Tip="Total scan ticks">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="TICKS" />
+                            <TextBlock Classes="metricValue" Text="{Binding TickCountText}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="metricPill"
+                            Classes.statusPaused="{Binding HasScanOverruns}"
+                            Margin="0,1,6,1"
+                            ToolTip.Tip="Scan cycle overrun count">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="OVR" />
+                            <TextBlock Classes="metricValue" Text="{Binding OverrunCountText}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="metricPill"
+                            Classes.statusDanger="{Binding IsSystemFaultOrEStop}"
+                            Margin="0,1,0,1"
+                            ToolTip.Tip="Latched safety interrupt">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="metricLabel" Text="INT" />
+                            <TextBlock Classes="metricValue" Text="{Binding ActiveInterruptText}" />
+                        </StackPanel>
+                    </Border>
+                </WrapPanel>
+            </Grid>
+        </Border>
     </Grid>
     </Border>
 

@@ -9,13 +9,21 @@ using StateMachine.Supervisory;
 
 namespace AvaloniaTStateMachine.ViewModels;
 
-/// <summary>HMI 殼層分頁：流程監控與模擬控制／離線設計／警報中心。</summary>
+/// <summary>HMI 殼層分頁：單機主控台（預設）／唯讀流程監控／離線設計／警報中心。</summary>
 public enum HmiPage
 {
+    ControlPanel,
     FlowMonitor,
     Designer,
     Alarms,
 }
+
+public sealed record StationActivityEntry(
+    string Station,
+    string FromNodeId,
+    string Port,
+    string ToNodeId,
+    DateTimeOffset Timestamp);
 
 public sealed partial class MainViewModel : ViewModelBase
 {
@@ -76,6 +84,87 @@ public sealed partial class MainViewModel : ViewModelBase
     private string _lastBakedReceiptText = "None yet";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPizzaOrderRunning), nameof(IsPizzaOrderPaused), nameof(IsPizzaOrderFaultOrAborted))]
+    private MachineRunState _pizzaOrderState;
+
+    public bool IsPizzaOrderRunning => PizzaOrderState == MachineRunState.Running;
+    public bool IsPizzaOrderPaused => PizzaOrderState == MachineRunState.Paused;
+    public bool IsPizzaOrderFaultOrAborted => PizzaOrderState is MachineRunState.Faulted or MachineRunState.Aborted;
+
+    [ObservableProperty]
+    private string _pizzaOrderNodeText = "Idle";
+
+    [ObservableProperty]
+    private string _pizzaOrderStepElapsedText = "--";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPizzaOrderFault))]
+    private string? _pizzaOrderFaultText;
+
+    public bool HasPizzaOrderFault => !string.IsNullOrWhiteSpace(PizzaOrderFaultText);
+
+    [ObservableProperty]
+    private bool _addressSubMachineActive;
+
+    [ObservableProperty]
+    private string _addressSubMachineText = "Standby";
+
+    [ObservableProperty]
+    private string _kitchenHandshakeStateText = "Idle";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OvenInterlockText))]
+    private bool _isOvenReady;
+
+    public string OvenInterlockText => IsOvenReady ? "READY" : "BUSY / OFF";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsKitchenRunning), nameof(IsKitchenPaused), nameof(IsKitchenFaultOrAborted))]
+    private MachineRunState _kitchenState;
+
+    public bool IsKitchenRunning => KitchenState == MachineRunState.Running;
+    public bool IsKitchenPaused => KitchenState == MachineRunState.Paused;
+    public bool IsKitchenFaultOrAborted => KitchenState is MachineRunState.Faulted or MachineRunState.Aborted;
+
+    [ObservableProperty]
+    private string _kitchenNodeText = "Idle";
+
+    [ObservableProperty]
+    private string _kitchenStepElapsedText = "--";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasKitchenFault))]
+    private string? _kitchenFaultText;
+
+    public bool HasKitchenFault => !string.IsNullOrWhiteSpace(KitchenFaultText);
+
+    public ObservableCollection<StationActivityEntry> RecentActivity { get; } = new();
+
+    [ObservableProperty]
+    private bool _hasRecentActivity;
+
+    [ObservableProperty]
+    private string _lastScanTimeText = "0.00 ms";
+
+    [ObservableProperty]
+    private string _avgScanTimeText = "0.00 ms";
+
+    [ObservableProperty]
+    private string _maxScanTimeText = "0.00 ms";
+
+    [ObservableProperty]
+    private string _tickCountText = "0";
+
+    [ObservableProperty]
+    private string _overrunCountText = "0";
+
+    [ObservableProperty]
+    private bool _hasScanOverruns;
+
+    [ObservableProperty]
+    private string _activeInterruptText = "None";
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCommandFeedback))]
     private string? _lastCommandFeedback;
 
@@ -118,16 +207,37 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>目前為 Maintenance 模式。</summary>
     public bool IsMaintenanceMode => SystemMode == SystemMode.Maintenance;
 
-    /// <summary>目前選取的 HMI 分頁；預設流程監控主頁。僅 FlowMonitor 頁允許背景輪詢。</summary>
+    /// <summary>目前選取的 HMI 分頁；預設單機主控台。僅 FlowMonitor 頁允許背景輪詢。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsFlowMonitorPage), nameof(IsDesignerPage), nameof(IsAlarmsPage))]
-    private HmiPage _selectedPage = HmiPage.FlowMonitor;
+    [NotifyPropertyChangedFor(
+        nameof(IsControlPanelPage),
+        nameof(IsFlowMonitorPage),
+        nameof(IsDesignerPage),
+        nameof(IsAlarmsPage),
+        nameof(IsEngineeringPage),
+        nameof(EngineeringPageTitle),
+        nameof(EngineeringPageHint))]
+    private HmiPage _selectedPage = HmiPage.ControlPanel;
 
-    /// <summary>目前為流程監控主頁（同屏模擬控制 + 內嵌唯讀狀態機監控）。</summary>
+    /// <summary>目前為單機主控台主頁。</summary>
+    public bool IsControlPanelPage => SelectedPage == HmiPage.ControlPanel;
+
+    /// <summary>目前為流程監控頁（唯讀狀態機監控）。</summary>
     public bool IsFlowMonitorPage => SelectedPage == HmiPage.FlowMonitor;
 
     /// <summary>目前為離線設計頁（DesignerWorkspace）。</summary>
     public bool IsDesignerPage => SelectedPage == HmiPage.Designer;
+
+    /// <summary>目前為工程快捷頁（FlowMonitor 或 Designer）。</summary>
+    public bool IsEngineeringPage => SelectedPage is HmiPage.FlowMonitor or HmiPage.Designer;
+
+    public string EngineeringPageTitle => SelectedPage == HmiPage.Designer
+        ? "ENGINEERING — OFFLINE DESIGNER"
+        : "ENGINEERING — LIVE FLOW MONITOR";
+
+    public string EngineeringPageHint => SelectedPage == HmiPage.Designer
+        ? "(Ctrl+Shift+D / Esc to return)"
+        : "(Ctrl+Shift+M / Esc to return)";
 
     /// <summary>目前為警報中心頁。</summary>
     public bool IsAlarmsPage => SelectedPage == HmiPage.Alarms;
@@ -166,6 +276,21 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>分頁切換：維持 Workspace.IsPollingPaused == (SelectedPage != FlowMonitor) 不變量。</summary>
     [RelayCommand]
     private void SelectPage(HmiPage page) => SelectedPage = page;
+
+    [RelayCommand]
+    private void ToggleAlarmsPage() =>
+        SelectedPage = SelectedPage == HmiPage.Alarms ? HmiPage.ControlPanel : HmiPage.Alarms;
+
+    [RelayCommand]
+    private void ToggleFlowMonitorPage() =>
+        SelectedPage = SelectedPage == HmiPage.FlowMonitor ? HmiPage.ControlPanel : HmiPage.FlowMonitor;
+
+    [RelayCommand]
+    private void ToggleDesignerPage() =>
+        SelectedPage = SelectedPage == HmiPage.Designer ? HmiPage.ControlPanel : HmiPage.Designer;
+
+    [RelayCommand]
+    private void ReturnToControlPanel() => SelectedPage = HmiPage.ControlPanel;
 
     partial void OnMorePizzaChanged(bool value) => Simulation.SetMorePizza(value);
     partial void OnAddressValidChanged(bool value) => Simulation.SetAddressValid(value);
@@ -444,10 +569,126 @@ public sealed partial class MainViewModel : ViewModelBase
         PizzaOrderStatusText = FormatStationText("PizzaOrder", pizzaState, pizzaRuntime?.CurrentNodeId);
         KitchenStatusText = FormatStationText("Kitchen", kitchenState, kitchenRuntime?.CurrentNodeId);
         LastBakedReceiptText = telemetry.LastBakedReceipt ?? "None yet";
+
+        PizzaOrderState = pizzaState;
+        PizzaOrderNodeText = pizzaRuntime?.CurrentNodeId ?? pizzaState.ToString();
+        PizzaOrderStepElapsedText = FormatStepElapsed(pizzaRuntime?.StepElapsed);
+        PizzaOrderFaultText = FormatStationFault(pizzaRuntime);
+
+        var subMachine = pizzaRuntime?.ActiveSubMachine;
+        AddressSubMachineActive = subMachine is not null;
+        AddressSubMachineText = subMachine is null
+            ? "Standby"
+            : $"{subMachine.State} @ {subMachine.CurrentNodeId ?? "-"}";
+
+        KitchenHandshakeStateText = telemetry.KitchenHandshakeState.ToString();
+        IsOvenReady = telemetry.IsOvenReady;
+
+        KitchenState = kitchenState;
+        KitchenNodeText = kitchenRuntime?.CurrentNodeId ?? kitchenState.ToString();
+        KitchenStepElapsedText = FormatStepElapsed(kitchenRuntime?.StepElapsed);
+        KitchenFaultText = FormatStationFault(kitchenRuntime);
+
+        SyncRecentActivity(controlSnapshot);
+
+        if (controlSnapshot is null)
+        {
+            LastScanTimeText = "0.00 ms";
+            AvgScanTimeText = "0.00 ms";
+            MaxScanTimeText = "0.00 ms";
+            TickCountText = "0";
+            OverrunCountText = "0";
+            HasScanOverruns = false;
+        }
+        else
+        {
+            LastScanTimeText = $"{controlSnapshot.LastScanTimeMs:F2} ms";
+            AvgScanTimeText = $"{controlSnapshot.AvgScanTimeMs:F2} ms";
+            MaxScanTimeText = $"{controlSnapshot.MaxScanTimeMs:F2} ms";
+            TickCountText = controlSnapshot.TickCount.ToString("N0");
+            OverrunCountText = controlSnapshot.OverrunCount.ToString("N0");
+            HasScanOverruns = controlSnapshot.OverrunCount > 0;
+        }
+
+        var effectiveInterrupt = interrupt != InterruptSignal.None
+            ? interrupt
+            : controlSnapshot?.ActiveInterrupt ?? InterruptSignal.None;
+        ActiveInterruptText = effectiveInterrupt switch
+        {
+            InterruptSignal.EStop => "E-STOP",
+            InterruptSignal.SafetyGuard => "SafetyGuard",
+            _ => "None",
+        };
     }
 
     private static string FormatStationText(string label, MachineRunState state, string? nodeId) =>
         nodeId is null ? $"{label}: {state}" : $"{label}: {state} @ {nodeId}";
+
+    private static string FormatStepElapsed(TimeSpan? elapsed) =>
+        elapsed is { } ts ? $"{ts.TotalMilliseconds:F0} ms" : "--";
+
+    private static string? FormatStationFault(MachineRuntimeSnapshot? runtime)
+    {
+        if (runtime is null)
+            return null;
+
+        if (!string.IsNullOrWhiteSpace(runtime.FaultCode))
+        {
+            return string.IsNullOrWhiteSpace(runtime.FaultMessage)
+                ? runtime.FaultCode
+                : $"{runtime.FaultCode}: {runtime.FaultMessage}";
+        }
+
+        return !string.IsNullOrWhiteSpace(runtime.AbortReason) ? runtime.AbortReason : null;
+    }
+
+    private void SyncRecentActivity(SystemRuntimeSnapshot? controlSnapshot)
+    {
+        if (controlSnapshot is null)
+        {
+            if (RecentActivity.Count > 0)
+            {
+                RecentActivity.Clear();
+                HasRecentActivity = false;
+            }
+
+            return;
+        }
+
+        var entries = new List<StationActivityEntry>();
+        foreach (var station in controlSnapshot.Stations)
+        {
+            AppendStationTransitions(entries, station);
+            if (station.ActiveSubMachine is { } sub)
+                AppendStationTransitions(entries, sub);
+        }
+
+        var latest = entries
+            .OrderByDescending(e => e.Timestamp)
+            .Take(8)
+            .ToList();
+
+        if (latest.Count == RecentActivity.Count && latest.SequenceEqual(RecentActivity))
+            return;
+
+        RecentActivity.Clear();
+        foreach (var entry in latest)
+            RecentActivity.Add(entry);
+        HasRecentActivity = RecentActivity.Count > 0;
+    }
+
+    private static void AppendStationTransitions(List<StationActivityEntry> target, MachineRuntimeSnapshot station)
+    {
+        foreach (var transition in station.History)
+        {
+            target.Add(new StationActivityEntry(
+                station.MachineName,
+                transition.FromNodeId,
+                string.IsNullOrWhiteSpace(transition.Port) ? "Next" : transition.Port,
+                transition.ToNodeId,
+                transition.Timestamp));
+        }
+    }
 
     private void NotifyCommandAvailabilityChanged()
     {

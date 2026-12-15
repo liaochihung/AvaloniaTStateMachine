@@ -5,9 +5,11 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using IconPacks.Avalonia.Lucide;
 using Nodify.Avalonia;
 using StateMachine.Avalonia.Controls;
 using StateMachine.Avalonia.Docking;
@@ -1316,6 +1318,57 @@ public class WorkspaceViewSmokeTests(HeadlessSessionFixture fixture) : IClassFix
             Dispatcher.UIThread.RunJobs();
             Assert.DoesNotContain("selected", rowA.Classes);
             Assert.Contains("selected", rowB.Classes);
+
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PackIconLucide_InButton_RendersNonEmptyGeometryAndFill()
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            var icon = new PackIconLucide
+            {
+                Kind = PackIconLucideKind.Play,
+                Width = 12,
+                Height = 12,
+            };
+
+            var button = new Button
+            {
+                Content = new StackPanel
+                {
+                    Orientation = global::Avalonia.Layout.Orientation.Horizontal,
+                    Spacing = 5,
+                    Children =
+                    {
+                        icon,
+                        new TextBlock { Text = "Start" },
+                    },
+                },
+            };
+
+            var window = new Window
+            {
+                Width = 400,
+                Height = 200,
+            };
+            window.Styles.Add(new StyleInclude(new Uri("avares://StateMachine.Avalonia/"))
+            {
+                Source = new Uri("avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml"),
+            });
+            window.Content = button;
+
+            window.Show();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.NotNull(icon.Data);
+            var path = icon.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Path>().Single();
+            Assert.NotNull(path.Data);
+            Assert.True(path.Data.Bounds.Width > 0 && path.Data.Bounds.Height > 0);
+            Assert.NotNull(path.Fill);
 
             window.Close();
         }, CancellationToken.None);

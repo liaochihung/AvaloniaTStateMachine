@@ -24,17 +24,28 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    /// <summary>Kiosk 模式：啟動參數含 --kiosk（忽略大小寫）時直接以全螢幕啟動 MainWindow。</summary>
+    /// <summary>Kiosk 與隱藏工程模式啟動參數（--kiosk / --flow-monitor / --designer，忽略大小寫）。</summary>
     public static MainWindow CreateMainWindow(IEnumerable<string?>? startupArgs)
     {
+        var args = startupArgs as string?[] ?? startupArgs?.ToArray() ?? [];
+        var vm = new MainViewModel();
+
+        if (HasArg(args, "--designer"))
+            vm.SelectedPage = HmiPage.Designer;
+        else if (HasArg(args, "--flow-monitor"))
+            vm.SelectedPage = HmiPage.FlowMonitor;
+
         var window = new MainWindow
         {
-            DataContext = new MainViewModel(),
+            DataContext = vm,
         };
 
-        if (startupArgs?.Any(arg => string.Equals(arg, "--kiosk", StringComparison.OrdinalIgnoreCase)) == true)
+        if (HasArg(args, "--kiosk"))
             window.WindowState = WindowState.FullScreen;
 
         return window;
     }
+
+    private static bool HasArg(string?[] args, string flag) =>
+        args.Any(arg => string.Equals(arg, flag, StringComparison.OrdinalIgnoreCase));
 }
