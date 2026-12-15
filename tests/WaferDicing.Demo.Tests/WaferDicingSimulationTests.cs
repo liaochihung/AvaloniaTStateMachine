@@ -358,6 +358,76 @@ public sealed class WaferDicingSimulationTests
         Assert.Equal(2, TransitionCount(spindleHistory, "RotateWafer90", "Next", "DiceChannel2"));
     }
 
+    [Fact]
+    public async Task Stop後保留TransitionHistory_下次Start才清空()
+    {
+        var time = new FakeTimeProvider();
+        using var simulation = CreateSimulation(time);
+        simulation.CompleteHoming();
+        simulation.LoadRecipe();
+        simulation.LoadCassette(SingleOccupancy);
+        await using var host = new SupervisoryHost(
+            simulation.Coordinator,
+            new SupervisoryOptions { TimeProvider = time });
+
+        Assert.True((await host.StartAsync()).IsAccepted);
+        Assert.True(RunUntil(time, simulation.Coordinator, () => simulation.CurrentTelemetry.WafersCompleted == 1));
+        RunCycles(time, simulation.Coordinator, 3);
+
+        var historyBeforeStop = simulation.DicingSaw.CaptureSnapshot().History;
+        var spindleHistoryBeforeStop = Station(simulation, "SpindleStation").CaptureSnapshot().History;
+        Assert.NotEmpty(historyBeforeStop);
+        Assert.NotEmpty(spindleHistoryBeforeStop);
+
+        Assert.True((await host.StopAsync()).IsAccepted);
+        Assert.Equal(SystemState.Standby, (await host.GetSnapshotAsync()).State);
+        Assert.Equal(MachineRunState.Idle, simulation.DicingSaw.State);
+        Assert.Equal(historyBeforeStop, simulation.DicingSaw.CaptureSnapshot().History);
+        Assert.Equal(spindleHistoryBeforeStop, Station(simulation, "SpindleStation").CaptureSnapshot().History);
+
+        Assert.True((await host.StartAsync()).IsAccepted);
+        RunCycles(time, simulation.Coordinator, 1);
+
+        var restartedHistory = simulation.DicingSaw.CaptureSnapshot().History;
+        Assert.True(restartedHistory.Count < historyBeforeStop.Count);
+        Assert.DoesNotContain(restartedHistory, record => record.FromNodeId == "RequestDice");
+    }
+
+    [Fact]
+    public void 全數槽位完成後_UnloadCassette退匣清空並回到WaitCassette可再裝入下一匣()
+    {
+        var time = new FakeTimeProvider();
+        using var simulation = CreateSimulation(time);
+        simulation.CompleteHoming();
+        simulation.LoadRecipe();
+        simulation.Start();
+        simulation.LoadCassette(SingleOccupancy);
+
+        Assert.True(RunUntil(time, simulation.Coordinator, () => simulation.CurrentTelemetry.WafersCompleted == 1));
+        RunCycles(time, simulation.Coordinator, 5);
+
+        Assert.True(simulation.CurrentTelemetry.IsCassetteLoaded);
+        Assert.True(simulation.CurrentTelemetry.IsCassetteMapped);
+
+        simulation.UnloadCassette();
+        Assert.True(RunUntil(
+            time,
+            simulation.Coordinator,
+            () => !simulation.CurrentTelemetry.IsCassetteLoaded
+                && Station(simulation, "CassetteStation").CurrentNodeId == "WaitCassette"));
+
+        var unloaded = simulation.CurrentTelemetry;
+        Assert.False(unloaded.IsCassetteLoaded);
+        Assert.False(unloaded.IsCassetteMapped);
+        Assert.Equal(0, unloaded.DetectedWaferCount);
+        Assert.Equal(0, unloaded.CassetteZSlot);
+        Assert.All(unloaded.CassetteSlots, slot => Assert.Equal(WaferSlotStatus.Empty, slot));
+
+        simulation.LoadCassette(TwoOccupancy);
+        Assert.True(RunUntil(time, simulation.Coordinator, () => simulation.CurrentTelemetry.WafersCompleted == 2));
+        Assert.Equal(2, simulation.CurrentTelemetry.DetectedWaferCount);
+    }
+
     private static WaferDicingSimulation CreateSimulation(FakeTimeProvider time)
     {
         var simulation = new WaferDicingSimulation(time);

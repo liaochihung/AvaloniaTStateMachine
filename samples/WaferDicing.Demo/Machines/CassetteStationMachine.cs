@@ -41,6 +41,7 @@ public sealed class CassetteStationMachine
     private int _scanCursor;
     private long _activePositionRequestId;
     private int _activePositionSlotIndex = -1;
+    private bool _unloadRequested;
     private bool _stopRequested;
 
     public CassetteStationMachine(
@@ -77,7 +78,18 @@ public sealed class CassetteStationMachine
             Array.Copy(slotOccupancy, occupancy, occupancy.Length);
 
         _pendingOccupancy = occupancy;
+        _unloadRequested = false;
         _stopRequested = false;
+    }
+
+    public bool RequestUnloadCassette()
+    {
+        if (!_interlock.IsCassetteLoaded || HasInProcessSlot())
+            return false;
+
+        _pendingOccupancy = null;
+        _unloadRequested = true;
+        return true;
     }
 
     public void RequestStop() => _stopRequested = true;
@@ -116,13 +128,9 @@ public sealed class CassetteStationMachine
         _scanCursor = 0;
         _activePositionRequestId = 0;
         _activePositionSlotIndex = -1;
+        _unloadRequested = false;
         _stopRequested = false;
-        Array.Clear(_slots);
-        _interlock.IsCassetteLoaded = false;
-        _interlock.IsCassetteMapped = false;
-        _interlock.DetectedWaferCount = 0;
-        _interlock.ZSlot = 0;
-        _interlock.WaferMap = null;
+        ClearCassetteState();
     }
 
     public StateMachineDefinition BuildDefinition() => BuildBuilder().BuildDefinition();
@@ -148,6 +156,7 @@ public sealed class CassetteStationMachine
             .Transition("ScanSlots", "WaitSlotRequest")
             .Transition("WaitSlotRequest", "MoveZ")
             .Transition("WaitSlotRequest", "ScanSlots", "Loaded")
+            .Transition("WaitSlotRequest", "WaitCassette", "Unloaded")
             .Transition("WaitSlotRequest", "StopDone", "Stop")
             .Transition("MoveZ", "ConfirmPosition")
             .Transition("ConfirmPosition", "LoopServe");
@@ -203,6 +212,13 @@ public sealed class CassetteStationMachine
     {
         if (_stopRequested)
             return StepOutcome.To("Stop");
+
+        if (_unloadRequested && !HasInProcessSlot())
+        {
+            _unloadRequested = false;
+            ClearCassetteState();
+            return StepOutcome.To("Unloaded");
+        }
 
         if (TryBeginLoad())
             return StepOutcome.To("Loaded");
@@ -260,5 +276,26 @@ public sealed class CassetteStationMachine
 
         _slots[slotIndex] = nextStatus;
         return true;
+    }
+
+    private bool HasInProcessSlot()
+    {
+        foreach (var slot in _slots)
+        {
+            if (slot == WaferSlotStatus.InProcess)
+                return true;
+        }
+
+        return false;
+    }
+
+    private void ClearCassetteState()
+    {
+        Array.Clear(_slots);
+        _interlock.IsCassetteLoaded = false;
+        _interlock.IsCassetteMapped = false;
+        _interlock.DetectedWaferCount = 0;
+        _interlock.ZSlot = 0;
+        _interlock.WaferMap = null;
     }
 }

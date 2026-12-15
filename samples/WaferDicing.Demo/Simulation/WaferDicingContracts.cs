@@ -165,6 +165,7 @@ public abstract record WaferDicingCommand
     public sealed record CompleteHoming : WaferDicingCommand;
     public sealed record LoadRecipe : WaferDicingCommand;
     public sealed record LoadCassette(bool[]? SlotOccupancy = null) : WaferDicingCommand;
+    public sealed record UnloadCassette : WaferDicingCommand;
     public sealed record SetSafetyDoorClosed(bool Value) : WaferDicingCommand;
     public sealed record SetCoolantFlowOk(bool Value) : WaferDicingCommand;
     public sealed record SetVisionOutcome(SimulatedVisionMode Mode) : WaferDicingCommand;
@@ -184,6 +185,7 @@ public sealed record WaferDicingTelemetrySnapshot(
     bool IsAirBlowActive,
     IReadOnlyList<WaferSlotStatus> CassetteSlots,
     int CassetteZSlot,
+    bool IsCassetteLoaded,
     bool IsCassetteMapped,
     int DetectedWaferCount,
     int WafersCompleted,

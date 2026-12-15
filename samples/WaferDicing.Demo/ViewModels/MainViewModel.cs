@@ -167,6 +167,12 @@ public sealed partial class MainViewModel : ViewModelBase
     private bool _transferBusy;
 
     [ObservableProperty]
+    private bool _isCassetteLoaded;
+
+    [ObservableProperty]
+    private bool _canUnloadCassette;
+
+    [ObservableProperty]
     private bool _isCassetteMapped;
 
     [ObservableProperty]
@@ -347,6 +353,10 @@ public sealed partial class MainViewModel : ViewModelBase
             () => Simulation.LoadCassette(new bool[Simulation.CassetteStation.SlotCount]),
             "Empty cassette load");
 
+    [RelayCommand(CanExecute = nameof(CanUnloadCassette))]
+    private void UnloadCassette() =>
+        EnqueueSimulationCommand(() => Simulation.UnloadCassette(), "Take away cassette");
+
     [RelayCommand(CanExecute = nameof(CanInjectCoolantFault))]
     private void InjectCoolantFault()
     {
@@ -497,12 +507,26 @@ public sealed partial class MainViewModel : ViewModelBase
         IsVacuumChuckLocked = telemetry.IsVacuumChuckLocked;
         WashPhase = telemetry.WashPhase;
         TransferBusy = telemetry.TransferBusy;
+        IsCassetteLoaded = telemetry.IsCassetteLoaded;
         IsCassetteMapped = telemetry.IsCassetteMapped;
         CassetteZSlot = telemetry.CassetteZSlot;
         DetectedWaferCount = telemetry.DetectedWaferCount;
         WafersCompleted = telemetry.WafersCompleted;
         WafersRejected = telemetry.WafersRejected;
         SyncCassetteSlots(telemetry.CassetteSlots, telemetry.CassetteZSlot);
+
+        var nextCanUnload = telemetry.IsCassetteLoaded
+            && telemetry.IsCassetteMapped
+            && !telemetry.TransferBusy
+            && telemetry.WashPhase == WashPhase.Idle
+            && !telemetry.IsVacuumChuckLocked
+            && telemetry.CassetteSlots.All(slot =>
+                slot is WaferSlotStatus.Empty or WaferSlotStatus.Completed or WaferSlotStatus.Rejected);
+        if (CanUnloadCassette != nextCanUnload)
+        {
+            CanUnloadCassette = nextCanUnload;
+            UnloadCassetteCommand.NotifyCanExecuteChanged();
+        }
 
         var controlSnapshot = Simulation.Coordinator.CurrentSnapshot;
         DicingSawStatusText = FormatStationText("DicingSaw", controlSnapshot);

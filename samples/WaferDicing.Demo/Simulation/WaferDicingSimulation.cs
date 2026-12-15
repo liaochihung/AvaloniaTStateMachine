@@ -98,6 +98,8 @@ public sealed class WaferDicingSimulation : IDisposable
     public void LoadCassette(bool[]? slotOccupancy = null) =>
         _commands.Enqueue(new WaferDicingCommand.LoadCassette(slotOccupancy));
 
+    public void UnloadCassette() => _commands.Enqueue(new WaferDicingCommand.UnloadCassette());
+
     public void SetSafetyDoorClosed(bool closed) => _commands.Enqueue(new WaferDicingCommand.SetSafetyDoorClosed(closed));
 
     public void SetCoolantFlowOk(bool ok) => _commands.Enqueue(new WaferDicingCommand.SetCoolantFlowOk(ok));
@@ -137,6 +139,9 @@ public sealed class WaferDicingSimulation : IDisposable
             case WaferDicingCommand.LoadCassette c:
                 _cassetteHost.RequestLoadCassette(c.SlotOccupancy);
                 break;
+            case WaferDicingCommand.UnloadCassette:
+                _cassetteHost.RequestUnloadCassette();
+                break;
             case WaferDicingCommand.SetSafetyDoorClosed c:
                 _control.IsSafetyDoorClosed = c.Value;
                 break;
@@ -175,7 +180,9 @@ public sealed class WaferDicingSimulation : IDisposable
 
         while (_commands.TryDequeue(out var command))
         {
-            if (command is not (WaferDicingCommand.LoadCassette or WaferDicingCommand.InjectCoolantFault))
+            if (command is not (WaferDicingCommand.LoadCassette
+                or WaferDicingCommand.UnloadCassette
+                or WaferDicingCommand.InjectCoolantFault))
                 ApplyCommand(command);
         }
 
@@ -201,6 +208,7 @@ public sealed class WaferDicingSimulation : IDisposable
             _transferInterlock.IsAirBlowActive,
             [.. _cassetteInterlock.Slots],
             _cassetteInterlock.ZSlot,
+            _cassetteInterlock.IsCassetteLoaded,
             _cassetteInterlock.IsCassetteMapped,
             _cassetteInterlock.DetectedWaferCount,
             CountSlots(WaferSlotStatus.Completed),

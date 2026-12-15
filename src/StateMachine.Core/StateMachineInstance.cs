@@ -92,6 +92,7 @@ public class StateMachineInstance
         _abortReason = null;
 
         _linkHops = 0;
+        _history.Clear();
         Enter(_startNode.Id, port: null, isInitial: true);
         return true;
     }
@@ -161,7 +162,6 @@ public class StateMachineInstance
         _faultCode = null;
         _faultMessage = null;
         _abortReason = null;
-        _history.Clear();
         OnReset();
         return true;
     }

@@ -598,6 +598,17 @@
                                             <TextBlock Text="Load Empty Cassette" />
                                         </StackPanel>
                                     </Button>
+                                    <Button Classes="toolbar primary"
+                                            IsVisible="{Binding CanUnloadCassette}"
+                                            Command="{Binding UnloadCassetteCommand}"
+                                            ToolTip.Tip="All slots finished; take away the processed cassette."
+                                            AutomationProperties.Name="Take Away Cassette"
+                                            Margin="8,0,0,0">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <iconPacks:PackIconLucide Kind="LogOut" Width="12" Height="12" />
+                                            <TextBlock Text="Take Away Cassette" />
+                                        </StackPanel>
+                                    </Button>
                                 </WrapPanel>
 
                                 <ItemsControl ItemsSource="{Binding CassetteSlots}"
