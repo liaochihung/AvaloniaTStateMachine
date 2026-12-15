@@ -285,8 +285,14 @@ internal static class SmDocumentParser
 
     private static bool TryOptionalNumber(Dictionary<string, JsonValue> fields, string key, out double value)
     {
-        if (fields.TryGetValue(key, out var v) && v.TryGetNumber(out value))
+        if (fields.TryGetValue(key, out var v)
+            && v.TryGetNumber(out value)
+            && !double.IsNaN(value)
+            && !double.IsInfinity(value))
+        {
             return true;
+        }
+
         value = 0;
         return false;
     }

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Threading.Channels;
 using StateMachine.Core;
 using StateMachine.Supervisory.Internal.Actors;
@@ -13,7 +12,7 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
     private readonly Action<object> _sendToSupervisor;
     private readonly Channel<BridgeEnvelope> _controlChannel;
     private readonly Channel<SupervisoryEvent> _telemetryChannel;
-    private readonly ConcurrentQueue<Action> _downlinkActions = new();
+    private readonly Channel<Action> _downlinkActions;
     private readonly Dictionary<StateMachineInstance, ObservedStationState> _lastStates = new();
     private readonly object _stationCacheGate = new();
     private readonly Task _pumpTask;
@@ -57,6 +56,14 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
             },
             _ => Interlocked.Increment(ref _droppedEventCount));
 
+        _downlinkActions = Channel.CreateBounded<Action>(
+            new BoundedChannelOptions(Math.Max(channelCapacity, 256))
+            {
+                FullMode = BoundedChannelFullMode.DropOldest,
+                SingleReader = true,
+                SingleWriter = false,
+            });
+
         _previousOnBeforeScan = coordinator.OnBeforeScan;
         _previousOnAfterScan = coordinator.OnAfterScan;
         _previousOnSafetyAbort = coordinator.OnSafetyAbort;
@@ -72,7 +79,7 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
 
     public long DroppedEventCount => Interlocked.Read(ref _droppedEventCount);
 
-    public void EnqueueControlAction(Action action) => _downlinkActions.Enqueue(action);
+    public void EnqueueControlAction(Action action) => _downlinkActions.Writer.TryWrite(action);
 
     public bool TryPublishEvent(SupervisoryEvent evt)
     {
@@ -151,6 +158,7 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
         _coordinator.OnSafetyAbort = _previousOnSafetyAbort;
         _coordinator.OnReset = _previousOnReset;
 
+        _downlinkActions.Writer.TryComplete();
         _controlChannel.Writer.TryComplete();
         _telemetryChannel.Writer.TryComplete();
         await _pumpTask.ConfigureAwait(false);
@@ -158,8 +166,17 @@ internal sealed class ControlPlaneBridge : IAsyncDisposable
 
     private void HandleBeforeScan()
     {
-        while (_downlinkActions.TryDequeue(out var action))
-            action();
+        while (_downlinkActions.Reader.TryRead(out var action))
+        {
+            try
+            {
+                action();
+            }
+            catch
+            {
+                // Isolate downlink action faults so remaining queued actions and _previousOnBeforeScan still run.
+            }
+        }
 
         _previousOnBeforeScan?.Invoke();
     }

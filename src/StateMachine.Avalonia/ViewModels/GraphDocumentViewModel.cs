@@ -1145,6 +1145,9 @@ public sealed partial class GraphDocumentViewModel : ObservableObject
 
     public void LoadFromFile(string path)
     {
+        if (new FileInfo(path).Length > StateMachineJsonSerializer.MaxFileSizeBytes)
+            throw new InvalidDataException($"檔案大小超過上限（{StateMachineJsonSerializer.MaxFileSizeBytes / (1024 * 1024)} MB）。");
+
         LoadFromJson(File.ReadAllText(path));
         SourceFilePath = path;
         MarkClean();

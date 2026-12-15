@@ -39,6 +39,9 @@ public class StateMachineInstance
         int linkHopLimit = DefaultLinkHopLimit,
         int historyCapacity = DefaultHistoryCapacity)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(linkHopLimit);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(historyCapacity);
+
         var validation = GraphValidator.Validate(definition, subMachineResolver);
         if (!validation.IsValid)
             throw new ArgumentException(

@@ -950,6 +950,12 @@ public sealed partial class StateMachineWorkspaceViewModel : ObservableObject, I
                 return false;
             }
 
+            if (new FileInfo(path).Length > StateMachineJsonSerializer.MaxFileSizeBytes)
+            {
+                DocumentOperationError = $"檔案大小超過上限（{StateMachineJsonSerializer.MaxFileSizeBytes / (1024 * 1024)} MB）。";
+                return false;
+            }
+
             var result = StateMachineJsonSerializer.Deserialize(File.ReadAllText(path));
             if (!result.Success || result.Definition is null)
             {

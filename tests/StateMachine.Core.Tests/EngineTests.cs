@@ -541,4 +541,14 @@ public class EngineTests
         Assert.True(machine.Reset());
         Assert.Equal(1, resetCount);
     }
+
+    [Theory]
+    [InlineData(-1, 16)]
+    [InlineData(0, 0)]
+    [InlineData(0, -5)]
+    public void Constructor_InvalidLimits_ThrowsArgumentOutOfRangeException(int linkHopLimit, int historyCapacity)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new StateMachineInstance(FlowMachine(), linkHopLimit: linkHopLimit, historyCapacity: historyCapacity));
+    }
 }

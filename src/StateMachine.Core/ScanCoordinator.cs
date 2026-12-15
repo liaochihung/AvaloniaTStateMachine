@@ -99,6 +99,9 @@ public sealed class ScanCoordinator : IDisposable
     {
         lock (_cycleGate)
         {
+            if (ActiveInterrupt != InterruptSignal.None)
+                return 0;
+
             var count = Stations.Count(s => s.Start());
             PublishCurrentSnapshot(ActiveInterrupt);
             return count;
@@ -109,6 +112,9 @@ public sealed class ScanCoordinator : IDisposable
     {
         lock (_cycleGate)
         {
+            if (ActiveInterrupt != InterruptSignal.None)
+                return 0;
+
             var count = 0;
             foreach (var station in Stations)
             {
@@ -139,6 +145,9 @@ public sealed class ScanCoordinator : IDisposable
     {
         lock (_cycleGate)
         {
+            if (ActiveInterrupt != InterruptSignal.None)
+                return 0;
+
             var count = Stations.Count(s => s.Resume());
             PublishCurrentSnapshot(ActiveInterrupt);
             return count;
@@ -149,7 +158,15 @@ public sealed class ScanCoordinator : IDisposable
     {
         lock (_cycleGate)
         {
-            OnBeforeScan?.Invoke();
+            var signal = LatchInterrupt();
+            if (signal != InterruptSignal.None)
+            {
+                HandleLatchedInterrupt(signal);
+                PublishCurrentSnapshot(signal);
+                return 0;
+            }
+
+            InvokeSafe(OnBeforeScan);
             var count = Stations.Count(s => s.StepOnce());
             PublishCurrentSnapshot(ActiveInterrupt);
             return count;
@@ -237,7 +254,15 @@ public sealed class ScanCoordinator : IDisposable
         while (!_stopRequested)
         {
             var cycleStart = Stopwatch.GetTimestamp();
-            RunCycle(targetCycleMs);
+            try
+            {
+                RunCycle(targetCycleMs);
+            }
+            catch
+            {
+                // Last-resort guard so an unexpected exception never silently terminates the scan thread.
+            }
+
             if (_stopRequested)
                 break;
 
@@ -256,24 +281,18 @@ public sealed class ScanCoordinator : IDisposable
 
             if (signal != InterruptSignal.None)
             {
-                if (!_interruptHandled)
-                {
-                    _interruptHandled = true;
-                    foreach (var station in Stations)
-                        station.Abort($"SafetyAbort:{signal}");
-                    OnSafetyAbort?.Invoke(signal);
-                }
+                HandleLatchedInterrupt(signal);
             }
             else
             {
-                OnBeforeScan?.Invoke();
+                InvokeSafe(OnBeforeScan);
                 foreach (var station in Stations)
                 {
                     if (station.State == MachineRunState.Running)
                         station.Tick();
                 }
 
-                OnAfterScan?.Invoke();
+                InvokeSafe(OnAfterScan);
             }
 
             var ticks = Interlocked.Increment(ref _tickCount);
@@ -288,6 +307,40 @@ public sealed class ScanCoordinator : IDisposable
                 Interlocked.Increment(ref _overrunCount);
 
             PublishCurrentSnapshot(signal);
+        }
+    }
+
+    private void HandleLatchedInterrupt(InterruptSignal signal)
+    {
+        if (_interruptHandled)
+            return;
+
+        _interruptHandled = true;
+        foreach (var station in Stations)
+            station.Abort($"SafetyAbort:{signal}");
+
+        try
+        {
+            OnSafetyAbort?.Invoke(signal);
+        }
+        catch
+        {
+            // Safety abort callback faults must not terminate the scan thread.
+        }
+    }
+
+    private static void InvokeSafe(Action? callback)
+    {
+        if (callback is null)
+            return;
+
+        try
+        {
+            callback();
+        }
+        catch
+        {
+            // Keep scan loop alive even if an external hook throws.
         }
     }
 
@@ -307,11 +360,18 @@ public sealed class ScanCoordinator : IDisposable
         if (signal != InterruptSignal.None)
             return signal;
 
-        if (PreTickSafetyGuard?.Invoke() is { } guard && guard != InterruptSignal.None
-            && Interlocked.CompareExchange(ref _interrupt, (int)guard, 0) == 0)
+        InterruptSignal? guard;
+        try
         {
-            return guard;
+            guard = PreTickSafetyGuard?.Invoke();
         }
+        catch
+        {
+            guard = InterruptSignal.SafetyGuard;
+        }
+
+        if (guard is { } tripped && tripped != InterruptSignal.None)
+            Interlocked.CompareExchange(ref _interrupt, (int)tripped, 0);
 
         return ActiveInterrupt;
     }
