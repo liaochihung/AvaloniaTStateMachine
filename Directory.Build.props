@@ -19,5 +19,8 @@
     <XunitVersion>2.9.3</XunitVersion>
     <XunitRunnerVisualStudioVersion>3.0.2</XunitRunnerVisualStudioVersion>
     <TimeProviderTestingVersion>10.0.0</TimeProviderTestingVersion>
+    <SerilogVersion>4.2.0</SerilogVersion>
+    <SerilogSinksFileVersion>6.0.0</SerilogSinksFileVersion>
+    <SerilogSinksAsyncVersion>2.1.0</SerilogSinksAsyncVersion>
   </PropertyGroup>
 </Project>

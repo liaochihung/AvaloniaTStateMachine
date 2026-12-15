@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Serilog;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
 using StateMachine.Supervisory;
+using WaferDicing.Demo.Logging;
 using WaferDicing.Demo.Machines;
 using WaferDicing.Demo.Simulation;
 
@@ -25,6 +27,8 @@ public sealed partial class MainViewModel : ViewModelBase
     private static readonly TimeSpan ShutdownTimeout = TimeSpan.FromSeconds(5);
 
     private int _shutdownStarted;
+    private readonly ILogger _logger;
+    private readonly IDisposable _auditSubscription;
     private SupervisoryCapabilities _capabilities;
     private IReadOnlyList<AlarmRecord>? _activeAlarmsSource;
     private IReadOnlyList<AlarmRecord>? _alarmHistorySource;
@@ -213,12 +217,13 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private string _activeInterruptText = "None";
 
-    public MainViewModel() : this(null)
+    public MainViewModel() : this(null, null)
     {
     }
 
-    public MainViewModel(TimeProvider? timeProvider)
+    public MainViewModel(TimeProvider? timeProvider, ILogger? logger = null)
     {
+        _logger = (logger ?? Log.Logger).ForContext<MainViewModel>();
         Simulation = new WaferDicingSimulation(timeProvider);
         SupervisoryHost = new SupervisoryHost(
             Simulation.Coordinator,
@@ -227,6 +232,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 TimeProvider = timeProvider,
                 FaultPolicy = FaultPolicy.AbortOtherStations,
             });
+        _auditSubscription = WaferDicingLogging.AttachSupervisoryAudit(SupervisoryHost, _logger);
         _capabilities = SupervisoryHost.CurrentSnapshot.Capabilities;
         Workspace = BuildWorkspace();
         DesignerWorkspace = BuildDesignerWorkspace();
@@ -376,6 +382,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private void EnqueueSimulationCommand(Action enqueue, string label)
     {
         enqueue();
+        _logger.Information("Operator action queued: {Action}", label);
         LastCommandFeedback = IsSystemRunning || IsSystemPaused
             ? null
             : $"{label} queued; it takes effect when the scan cycle resumes.";
@@ -469,6 +476,14 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private void ApplyCommandResult(CommandResult result)
     {
+        if (!result.IsAccepted)
+        {
+            _logger.Warning(
+                "Supervisory command rejected: {RejectionCode} - {Message}",
+                result.RejectionCode,
+                result.Message);
+        }
+
         LastCommandFeedback = result.IsAccepted
             ? null
             : result.Message ?? result.RejectionCode ?? "Command was rejected.";
@@ -662,6 +677,7 @@ public sealed partial class MainViewModel : ViewModelBase
         {
         }
 
+        _auditSubscription.Dispose();
         Simulation.Dispose();
         Workspace.Dispose();
         DesignerWorkspace.Dispose();

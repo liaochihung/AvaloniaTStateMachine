@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using StateMachine.Core;
 using StateMachine.Supervisory;
+using WaferDicing.Demo.Logging;
 using WaferDicing.Demo.Simulation;
 using Xunit;
 
@@ -426,6 +427,46 @@ public sealed class WaferDicingSimulationTests
         simulation.LoadCassette(TwoOccupancy);
         Assert.True(RunUntil(time, simulation.Coordinator, () => simulation.CurrentTelemetry.WafersCompleted == 2));
         Assert.Equal(2, simulation.CurrentTelemetry.DetectedWaferCount);
+    }
+
+    [Fact]
+    public async Task Serilog稽核訂閱_注入冷卻水故障後非同步寫入狀態與警報紀錄至檔案()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"wafer-dicing-log-test-{Guid.NewGuid():N}");
+        try
+        {
+            var time = new FakeTimeProvider();
+            using (var logger = WaferDicingLogging.CreateFileLogger(tempDir))
+            {
+                using var simulation = CreateSimulation(time);
+                simulation.CompleteHoming();
+                simulation.LoadRecipe();
+                simulation.LoadCassette(MixedOccupancy);
+                await using var host = new SupervisoryHost(
+                    simulation.Coordinator,
+                    new SupervisoryOptions { TimeProvider = time });
+                using var audit = WaferDicingLogging.AttachSupervisoryAudit(host, logger);
+
+                Assert.True((await host.StartAsync()).IsAccepted);
+                Assert.True(RunUntil(time, simulation.Coordinator, () => simulation.DicingSaw.CurrentNodeId == "RequestDice"));
+
+                simulation.InjectCoolantFault();
+                RunCycles(time, simulation.Coordinator, 1);
+                await host.FlushEventsAsync();
+            }
+
+            var logFiles = Directory.GetFiles(tempDir, "wafer-dicing-*.log");
+            Assert.NotEmpty(logFiles);
+            var contents = string.Join(Environment.NewLine, logFiles.Select(File.ReadAllText));
+            Assert.Contains("SystemStateChanged", contents, StringComparison.Ordinal);
+            Assert.Contains("StationStateChanged", contents, StringComparison.Ordinal);
+            Assert.Contains("COOLANT_LOSS", contents, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
     }
 
     private static WaferDicingSimulation CreateSimulation(FakeTimeProvider time)
