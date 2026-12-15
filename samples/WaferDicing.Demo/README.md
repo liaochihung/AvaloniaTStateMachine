@@ -24,7 +24,7 @@
 
 ## 架構概覽
 
-整机由 `StateMachine.Supervisory` 的 `SupervisoryHost` 控管生命週期、模式與警報；
+整機由 `StateMachine.Supervisory` 的 `SupervisoryHost` 控管生命週期、模式與警報；
 5 台主站 + 1 台對位子機掛在 `ScanCoordinator` 的單一 Scan Thread 上確定性推進。
 
 ```mermaid
@@ -71,10 +71,19 @@ Wash 並跑與 Air Blow 指示、測高／換刀 Radio、故障模擬、警報�
 
 ## 目前的實作狀態
 
-本目錄目前為**專案骨架**（sdd/wafer-dicing-demo 任務 1）：僅含 csproj（已接好
-`AdditionalFiles Machines/*.sm.json` 與 Source Generator Analyzer 引用）、`app.manifest`、
-最小可編譯 `Program.cs` 與本 README。`Simulation/`、`Machines/`、`ViewModels/`、`Views/`
-與測試專案將依 `sdd/wafer-dicing-demo/tasks.md` 逐條完成。
+本範例已**完整實作**（sdd/wafer-dicing-demo 任務 1–8 全部完成）：
+
+- `Machines/`：6 張狀態機（`CassetteStation`／`TransferHandler`／`SpindleStation`／`WashStation` 純 C# Builder；`DicingSaw` 與 `VisionAlignment` 為 `.sm.json` + Source Generator）。
+- `Simulation/`：`WaferDicingContracts`（Slot/WaferMap、互鎖、`DicingRecipe`、遙測快照）與 `WaferDicingSimulation` 深模組總裝配。
+- `ViewModels/`：`MainViewModel` 對接 `SupervisoryHost`（一鍵復歸／載入菜單、測高／換刀 Radio、Cassette N-Slot 與 Wash 並跑狀態、警報中心、Monitor／Designer 雙工作區）。
+- `App.axaml(.cs)`／`Program.cs`／`ViewLocator.cs`／`Views/MainWindow.axaml(.cs)`：完整 Avalonia 12 工業 HMI 殼層，與 `PizzaOrder.Demo` 相同的 FluentTheme + StateMachine 主題資源、無邊框壳層、關窗 `Shutdown` 與 Designer 髒文件關閉確認；Scan 迴圈於視窗 `Opened` 時以 20 ms 目標週期啟動。
+- `tests/WaferDicing.Demo.Tests`：公開邊界行為測試（含六個驗收情境）。
+
+啟動（亦可由 VS Code 執行與除錯面板選取 “Launch Wafer Dicing App (F5)”）：
+
+```bash
+dotnet run --project samples/WaferDicing.Demo/WaferDicing.Demo.csproj
+```
 
 ## 建置
 

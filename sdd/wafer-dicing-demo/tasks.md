@@ -7,7 +7,7 @@
 - [x] 實作 `Machines/DicingSaw.sm.json` + `Machines/DicingSawMachine.cs` 與 `Simulation/WaferDicingSimulation.cs`（總裝配、`CompleteHoming` / `LoadRecipe` / `SetBladeCheckMode`、`PreTickSafetyGuard`、`OnSafetyAbort`、`OnReset`）（驗收：`dotnet build samples/WaferDicing.Demo/WaferDicing.Demo.csproj --configuration Release`）
 - [x] 建立 `tests/WaferDicing.Demo.Tests` 撰寫公開邊界行為測試（復歸／載入菜單前置門檻、Cassette Z 軸 Mapping 掃描與空匣防護、測高／換刀分支、多片並跑切割＋吹氣初清＋清洗回匣、對位重試／失敗／逾時退片、安全門 `SafetyGuard` 與冷卻水異常級聯）（驗收：`dotnet test tests/WaferDicing.Demo.Tests/WaferDicing.Demo.Tests.csproj --configuration Release`）
 - [x] 實作 `ViewModels/ViewModelBase.cs` 與 `ViewModels/MainViewModel.cs`（對接 `SupervisoryHost`、一鍵復歸與載入菜單按鈕、測高／換刀 Radio 選項、Cassette N-Slot 狀態、Wash 並跑狀態與 Air Blow 指示、故障模擬、警報中心與 Monitor／Designer 雙工作區）（驗收：`dotnet build samples/WaferDicing.Demo/WaferDicing.Demo.csproj --configuration Release`）
-- [ ] 實作 `App.axaml`、`App.axaml.cs`、`Program.cs`、`ViewLocator.cs`、`Views/MainWindow.axaml(.cs)`，更新 `.vscode/launch.json` 與根目錄 `README.md`，執行全量建置與測試回歸驗證（驗收：`dotnet build AvaloniaTStateMachine.slnx --configuration Release && dotnet test AvaloniaTStateMachine.slnx --configuration Release --no-build`）
+- [x] 實作 `App.axaml`、`App.axaml.cs`、`Program.cs`、`ViewLocator.cs`、`Views/MainWindow.axaml(.cs)`，更新 `.vscode/launch.json` 與根目錄 `README.md`，執行全量建置與測試回歸驗證（驗收：`dotnet build AvaloniaTStateMachine.slnx --configuration Release && dotnet test AvaloniaTStateMachine.slnx --configuration Release --no-build`）
 
 ---
 

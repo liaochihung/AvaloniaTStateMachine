@@ -1,14 +1,40 @@
+using Avalonia;
+using Avalonia.Media;
 using System;
 
 namespace WaferDicing.Demo;
 
 sealed class Program
 {
-    // 骨架階段（sdd/wafer-dicing-demo 任務 1）僅保留入口佔位；
-    // Avalonia 殼層（App.axaml / MainWindow）與 Simulation 總裝配將於後續任務接上。
+    // Initialization code. Don't use any Avalonia, third-party APIs or any
+    // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
+    // yet and stuff might break.
     [STAThread]
-    public static void Main(string[] args)
+    public static void Main(string[] args) => BuildAvaloniaApp()
+        .StartWithClassicDesktopLifetime(args);
+
+    // Avalonia configuration, don't remove; also used by visual designer.
+    public static AppBuilder BuildAvaloniaApp()
     {
-        // 尚無 UI 與模擬邏輯；保持最小可編譯入口。
+        var builder = AppBuilder.Configure<App>()
+            .UsePlatformDetect()
+#if DEBUG
+            .WithDeveloperTools()
+#endif
+            .WithInterFont()
+            .LogToTrace();
+
+        // Linux 上 Skia 的預設 typeface 名稱可能為空，FontManager 會 fallback 到 SystemFonts[0]；
+        // 若該字型為沒有 cmap table 的 Type1 字型（如 Bitstream Charter），直接讀取 $Default
+        // GlyphTypeface 的文字排版（含 Dock 拖曳 overlay/preview）會拋 InvalidOperationException。
+        if (OperatingSystem.IsLinux())
+        {
+            builder = builder.With(new FontManagerOptions
+            {
+                DefaultFamilyName = "fonts:Inter#Inter, Noto Sans CJK TC, DejaVu Sans, sans-serif",
+            });
+        }
+
+        return builder;
     }
 }

@@ -13,6 +13,19 @@
       "cwd": "${workspaceFolder}/samples/PizzaOrder.Demo",
       "stopAtEntry": false,
       "console": "internalConsole"
+    },
+    {
+      // 從執行與除錯面板選取：建置並啟動 Avalonia Wafer Dicing（晶圓切割）示範應用
+      "name": "Launch Wafer Dicing App (F5)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      // WaferDicing 示範專案（sdd/wafer-dicing-demo）
+      "program": "${workspaceFolder}/samples/WaferDicing.Demo/bin/Debug/net10.0/WaferDicing.Demo.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/samples/WaferDicing.Demo",
+      "stopAtEntry": false,
+      "console": "internalConsole"
     }
   ]
 }

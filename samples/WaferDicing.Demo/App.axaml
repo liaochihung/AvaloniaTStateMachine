@@ -1,0 +1,17 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="WaferDicing.Demo.App"
+             xmlns:local="using:WaferDicing.Demo"
+             RequestedThemeVariant="Light">
+             <!-- Locked to the same Fluent + StateMachine theme pairing as PizzaOrder.Demo
+                  for industrial control surface consistency. -->
+
+    <Application.DataTemplates>
+        <local:ViewLocator />
+    </Application.DataTemplates>
+
+    <Application.Styles>
+        <FluentTheme />
+        <StyleInclude Source="avares://StateMachine.Avalonia/Themes/StateMachineTheme.axaml" />
+    </Application.Styles>
+</Application>
