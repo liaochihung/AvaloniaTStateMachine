@@ -2,7 +2,7 @@
 using Avalonia.Media;
 using System;
 
-namespace AvaloniaTStateMachine;
+namespace PizzaOrder.Demo;
 
 sealed class Program
 {

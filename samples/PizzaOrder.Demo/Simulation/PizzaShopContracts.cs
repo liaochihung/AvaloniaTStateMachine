@@ -1,6 +1,6 @@
 using StateMachine.Core;
 
-namespace AvaloniaTStateMachine.Simulation;
+namespace PizzaOrder.Demo.Simulation;
 
 public readonly record struct BakeOrderCommand(long OrderNumber);
 

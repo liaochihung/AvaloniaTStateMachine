@@ -1,6 +1,6 @@
 {
   "name": "PizzaOrder",
-  "namespace": "AvaloniaTStateMachine.Machines",
+  "namespace": "PizzaOrder.Demo.Machines",
   "version": 1,
   "nodes": [
     {

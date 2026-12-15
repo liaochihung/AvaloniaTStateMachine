@@ -4,10 +4,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using AvaloniaTStateMachine.ViewModels;
-using AvaloniaTStateMachine.Views;
+using PizzaOrder.Demo.ViewModels;
+using PizzaOrder.Demo.Views;
 
-namespace AvaloniaTStateMachine;
+namespace PizzaOrder.Demo;
 
 public partial class App : Application
 {

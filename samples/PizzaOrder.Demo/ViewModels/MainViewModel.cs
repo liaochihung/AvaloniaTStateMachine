@@ -1,13 +1,13 @@
 using System.Collections.ObjectModel;
-using AvaloniaTStateMachine.Machines;
-using AvaloniaTStateMachine.Simulation;
+using PizzaOrder.Demo.Machines;
+using PizzaOrder.Demo.Simulation;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;
 using StateMachine.Supervisory;
 
-namespace AvaloniaTStateMachine.ViewModels;
+namespace PizzaOrder.Demo.ViewModels;
 
 /// <summary>HMI 殼層分頁：單機主控台（預設）／唯讀流程監控／離線設計／警報中心。</summary>
 public enum HmiPage

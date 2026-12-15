@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
-using AvaloniaTStateMachine.Simulation;
-using AvaloniaTStateMachine.ViewModels;
+using PizzaOrder.Demo.Simulation;
+using PizzaOrder.Demo.ViewModels;
 using Microsoft.Extensions.Time.Testing;
 using StateMachine.Avalonia.ViewModels;
 using StateMachine.Core;

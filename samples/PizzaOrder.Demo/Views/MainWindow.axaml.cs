@@ -6,11 +6,11 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using AvaloniaTStateMachine.ViewModels;
+using PizzaOrder.Demo.ViewModels;
 using StateMachine.Avalonia.Controls;
 using StateMachine.Avalonia.ViewModels;
 
-namespace AvaloniaTStateMachine.Views;
+namespace PizzaOrder.Demo.Views;
 
 public partial class MainWindow : Window
 {

@@ -2,9 +2,9 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
-using AvaloniaTStateMachine.ViewModels;
+using PizzaOrder.Demo.ViewModels;
 
-namespace AvaloniaTStateMachine;
+namespace PizzaOrder.Demo;
 
 /// <summary>
 /// Given a view model, returns the corresponding view if possible.

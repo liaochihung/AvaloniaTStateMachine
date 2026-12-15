@@ -8,9 +8,9 @@
       "request": "launch",
       "preLaunchTask": "build",
       // 主啟動專案
-      "program": "${workspaceFolder}/AvaloniaTStateMachine/bin/Debug/net10.0/AvaloniaTStateMachine.dll",
+      "program": "${workspaceFolder}/samples/PizzaOrder.Demo/bin/Debug/net10.0/PizzaOrder.Demo.dll",
       "args": [],
-      "cwd": "${workspaceFolder}/AvaloniaTStateMachine",
+      "cwd": "${workspaceFolder}/samples/PizzaOrder.Demo",
       "stopAtEntry": false,
       "console": "internalConsole"
     }

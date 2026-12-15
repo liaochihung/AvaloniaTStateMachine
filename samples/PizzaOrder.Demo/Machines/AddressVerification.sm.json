@@ -1,7 +1,7 @@
 {
-  "$schema": "../../schemas/sm-schema.json",
+  "$schema": "../../../schemas/sm-schema.json",
   "name": "AddressVerification",
-  "namespace": "AvaloniaTStateMachine.Machines",
+  "namespace": "PizzaOrder.Demo.Machines",
   "version": 1,
   "nodes": [
     { "id": "Start", "kind": "Start", "title": "Start", "x": 120, "y": 20 },

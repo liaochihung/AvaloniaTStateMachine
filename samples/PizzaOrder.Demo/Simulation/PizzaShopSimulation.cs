@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
-using AvaloniaTStateMachine.Machines;
+using PizzaOrder.Demo.Machines;
 using StateMachine.Core;
 
-namespace AvaloniaTStateMachine.Simulation;
+namespace PizzaOrder.Demo.Simulation;
 
 /// <summary>
 /// Pizza Shop 示範應用總裝配：依角色注入 Single-Writer 互鎖與 StationHandshake，

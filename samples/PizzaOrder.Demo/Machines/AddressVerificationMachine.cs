@@ -1,7 +1,7 @@
-using AvaloniaTStateMachine.Simulation;
+using PizzaOrder.Demo.Simulation;
 using StateMachine.Core;
 
-namespace AvaloniaTStateMachine.Machines;
+namespace PizzaOrder.Demo.Machines;
 
 public sealed class AddressVerificationMachine : AddressVerificationMachineBase
 {
