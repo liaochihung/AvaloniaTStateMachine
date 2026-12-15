@@ -26,10 +26,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../src/StateMachine.Core/StateMachine.Core.csproj" />
-    <ProjectReference Include="../src/StateMachine.Avalonia/StateMachine.Avalonia.csproj" />
-    <ProjectReference Include="../src/StateMachine.Generators/StateMachine.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="../src/StateMachine.Supervisory/StateMachine.Supervisory.csproj" />
+    <ProjectReference Include="../../src/StateMachine.Core/StateMachine.Core.csproj" />
+    <ProjectReference Include="../../src/StateMachine.Avalonia/StateMachine.Avalonia.csproj" />
+    <ProjectReference Include="../../src/StateMachine.Generators/StateMachine.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/StateMachine.Supervisory/StateMachine.Supervisory.csproj" />
   </ItemGroup>
 
   <ItemGroup>

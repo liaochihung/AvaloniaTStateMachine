@@ -2,7 +2,7 @@ using System.Text.Json;
 using StateMachine.Core;
 using StateMachine.Supervisory;
 
-namespace AvaloniaTStateMachine.Simulation;
+namespace PizzaOrder.Demo.Simulation;
 
 /// <summary>
 /// 一鍵診斷 JSON 匯出的純函式：將整機 Supervisory 快照（狀態／模式／丟棄事件數）、

@@ -25,7 +25,7 @@
 
 ```mermaid
 flowchart TB
-    App["AvaloniaTStateMachine<br/>(Pizza Shop 多層 + 並跑廚房示範應用)"]
+    App["samples/PizzaOrder.Demo<br/>(Pizza Shop 多層 + 並跑廚房示範應用)"]
     UI["StateMachine.Avalonia<br/>(Canvas / WorkspaceView / Dock / Themes)"]
     Sup["StateMachine.Supervisory<br/>(SupervisoryHost / Proto.Actor / AlarmBook)"]
     Core["StateMachine.Core<br/>(Engine / ScanCoordinator / Handshake / Arbiter / AsyncResultSlot)"]
@@ -44,7 +44,7 @@ flowchart TB
 | `src/StateMachine.Generators` | `netstandard2.0` | Roslyn Incremental Source Generator，將 `*.sm.json` 轉為強型別 `<Name>MachineBase` 與 `SMG001`–`SMG010` 編譯診斷 |
 | `src/StateMachine.Supervisory` | `net10.0` | 上層主控與監督層，內部以 `Proto.Actor` 協調整機狀態、模式、警報生命週期與事件匯流排 |
 | `src/StateMachine.Avalonia` | `net10.0` | Avalonia 12 視覺化元件庫，封裝 `Nodify.Avalonia` 畫布與 `Dock.Avalonia` 多窗格工作區 |
-| `AvaloniaTStateMachine` | `net10.0` | 雙層（`PizzaOrder` → `AddressVerification`）＋並跑廚房站（`KitchenStation`）互動示範桌面應用 |
+| `samples/PizzaOrder.Demo` | `net10.0` | 雙層（`PizzaOrder` → `AddressVerification`）＋並跑廚房站（`KitchenStation`）互動示範桌面應用 |
 | `tests/StateMachine.Core.Tests` | `net10.0` | 核心引擎、階層級聯、超時、Source Generator、Handshake / Arbiter / AsyncResultSlot 行為測試 |
 | `tests/StateMachine.Supervisory.Tests` | `net10.0` | 整機主控生命週期、故障聯動、警報管理、急停、非阻塞橋接與公開 API 零洩漏測試 |
 | `tests/StateMachine.Avalonia.Tests` | `net10.0` | ViewModel、編輯 Undo/Redo、Dock 停靠、Headless UI 冒煙測試與端對端 Pizza Shop 測試 |
@@ -67,7 +67,7 @@ dotnet build AvaloniaTStateMachine.slnx --configuration Release
 dotnet test AvaloniaTStateMachine.slnx --configuration Release --no-build
 
 # 啟動 Pizza Shop 示範桌面應用
-dotnet run --project AvaloniaTStateMachine/AvaloniaTStateMachine.csproj
+dotnet run --project samples/PizzaOrder.Demo/PizzaOrder.Demo.csproj
 ```
 
 示範應用預設以三窗格並排同步監看三台狀態機：

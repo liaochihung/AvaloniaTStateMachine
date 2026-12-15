@@ -1,6 +1,6 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace AvaloniaTStateMachine.ViewModels;
+namespace PizzaOrder.Demo.ViewModels;
 
 public abstract class ViewModelBase : ObservableObject
 {

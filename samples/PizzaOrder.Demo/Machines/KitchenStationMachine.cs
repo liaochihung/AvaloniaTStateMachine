@@ -1,7 +1,7 @@
-using AvaloniaTStateMachine.Simulation;
+using PizzaOrder.Demo.Simulation;
 using StateMachine.Core;
 
-namespace AvaloniaTStateMachine.Machines;
+namespace PizzaOrder.Demo.Machines;
 
 /// <summary>
 /// 獨立並跑的廚房站：純 C# StateMachineBuilder Fluent API 示範，

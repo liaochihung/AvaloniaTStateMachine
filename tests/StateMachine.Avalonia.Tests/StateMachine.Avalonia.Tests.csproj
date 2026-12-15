@@ -19,7 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/StateMachine.Core/StateMachine.Core.csproj" />
     <ProjectReference Include="../../src/StateMachine.Avalonia/StateMachine.Avalonia.csproj" />
-    <ProjectReference Include="../../AvaloniaTStateMachine/AvaloniaTStateMachine.csproj" />
+    <ProjectReference Include="../../samples/PizzaOrder.Demo/PizzaOrder.Demo.csproj" />
   </ItemGroup>
 
 </Project>

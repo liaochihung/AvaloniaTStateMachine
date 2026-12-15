@@ -574,23 +574,37 @@ public class SmSchemaTests
     public void SampleMachineFiles_Deserialize_And_Validate_Cleanly()
     {
         var repoRoot = FindRepoRoot();
-        var machinesDir = Path.Combine(repoRoot, "AvaloniaTStateMachine", "Machines");
-        var files = Directory.GetFiles(machinesDir, "*.sm.json");
-        Assert.NotEmpty(files);
+        var samplesDir = Path.Combine(repoRoot, "samples");
+        Assert.True(Directory.Exists(samplesDir), $"找不到 samples 目錄：{samplesDir}");
 
-        var definitions = new Dictionary<string, StateMachineDefinition>(StringComparer.Ordinal);
-        foreach (var file in files)
-        {
-            var result = StateMachineJsonSerializer.Deserialize(File.ReadAllText(file));
-            Assert.True(result.Success, $"Failed to deserialize {file}: {string.Join("; ", result.Diagnostics.Select(d => d.Message))}");
-            definitions[result.Definition!.Name] = result.Definition;
-        }
+        // 掃描 samples/*/Machines，自動涵蓋所有範例應用。
+        var machinesDirs = Directory
+            .GetDirectories(samplesDir)
+            .Select(d => Path.Combine(d, "Machines"))
+            .Where(Directory.Exists)
+            .ToArray();
+        Assert.NotEmpty(machinesDirs);
 
-        var resolver = new Resolver(definitions);
-        foreach (var def in definitions.Values)
+        foreach (var machinesDir in machinesDirs)
         {
-            var validation = GraphValidator.Validate(def, resolver);
-            Assert.True(validation.IsValid, $"Validation failed for {def.Name}: {string.Join("; ", validation.Diagnostics.Select(d => d.Message))}");
+            var files = Directory.GetFiles(machinesDir, "*.sm.json");
+            Assert.NotEmpty(files);
+
+            // 每個 sample 各自建立獨立 Resolver，避免未來跨 sample 的機台名稱衝突。
+            var definitions = new Dictionary<string, StateMachineDefinition>(StringComparer.Ordinal);
+            foreach (var file in files)
+            {
+                var result = StateMachineJsonSerializer.Deserialize(File.ReadAllText(file));
+                Assert.True(result.Success, $"Failed to deserialize {file}: {string.Join("; ", result.Diagnostics.Select(d => d.Message))}");
+                definitions[result.Definition!.Name] = result.Definition;
+            }
+
+            var resolver = new Resolver(definitions);
+            foreach (var def in definitions.Values)
+            {
+                var validation = GraphValidator.Validate(def, resolver);
+                Assert.True(validation.IsValid, $"Validation failed for {def.Name}: {string.Join("; ", validation.Diagnostics.Select(d => d.Message))}");
+            }
         }
     }
 
