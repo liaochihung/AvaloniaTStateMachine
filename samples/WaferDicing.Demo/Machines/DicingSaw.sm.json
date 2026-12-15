@@ -1,0 +1,43 @@
+{
+  "$schema": "../../../schemas/sm-schema.json",
+  "name": "DicingSaw",
+  "namespace": "WaferDicing.Demo.Machines",
+  "version": 1,
+  "nodes": [
+    { "id": "Start", "kind": "Start", "title": "Start", "x": 200, "y": 20 },
+    { "id": "InitCheck", "kind": "Step", "title": "Init Check (Home / Recipe / Safety / Coolant)", "x": 180, "y": 110 },
+    { "id": "WaitMappedCassette", "kind": "Step", "title": "Wait Mapped Cassette", "x": 180, "y": 220 },
+    { "id": "RequestLoadToChuck", "kind": "Step", "title": "Request Load To Chuck", "x": 180, "y": 330 },
+    { "id": "AlignWafer", "kind": "SubMachine", "title": "Align Wafer", "x": 440, "y": 330, "subMachineRef": "VisionAlignment" },
+    { "id": "CheckAlignRetry", "kind": "Decision", "title": "Retry Alignment?", "x": 442, "y": 470 },
+    { "id": "AlignmentFault", "kind": "Step", "title": "Alignment Fault", "x": 700, "y": 470 },
+    { "id": "RequestRejectToCassette", "kind": "Step", "title": "Request Reject To Cassette", "x": 700, "y": 580 },
+    { "id": "RequestDice", "kind": "Step", "title": "Request Dice", "x": 180, "y": 470 },
+    { "id": "WaitWashReady", "kind": "Step", "title": "Wait Wash Ready", "x": 180, "y": 580 },
+    { "id": "RequestTransferToWash", "kind": "Step", "title": "Request Transfer To Wash", "x": 180, "y": 690 },
+    { "id": "CheckNextWafer", "kind": "Decision", "title": "Next Wafer?", "x": 440, "y": 690 },
+    { "id": "StopDone", "kind": "Stop", "title": "Shutdown", "stopOutcome": "Shutdown", "x": -60, "y": 330 }
+  ],
+  "transitions": [
+    { "source": "Start", "target": "InitCheck" },
+    { "source": "InitCheck", "target": "WaitMappedCassette" },
+    { "source": "InitCheck", "port": "Stop", "target": "StopDone" },
+    { "source": "WaitMappedCassette", "target": "RequestLoadToChuck" },
+    { "source": "WaitMappedCassette", "port": "Stop", "target": "StopDone" },
+    { "source": "RequestLoadToChuck", "target": "AlignWafer" },
+    { "source": "RequestLoadToChuck", "port": "Stop", "target": "StopDone" },
+    { "source": "AlignWafer", "port": "Aligned", "target": "RequestDice" },
+    { "source": "AlignWafer", "port": "Failed", "target": "CheckAlignRetry" },
+    { "source": "AlignWafer", "port": "Timeout", "target": "AlignmentFault" },
+    { "source": "CheckAlignRetry", "port": "Retry", "target": "AlignWafer" },
+    { "source": "CheckAlignRetry", "port": "Reject", "target": "AlignmentFault" },
+    { "source": "AlignmentFault", "target": "RequestRejectToCassette" },
+    { "source": "RequestRejectToCassette", "target": "CheckNextWafer" },
+    { "source": "RequestDice", "target": "WaitWashReady" },
+    { "source": "WaitWashReady", "target": "RequestTransferToWash" },
+    { "source": "WaitWashReady", "port": "Stop", "target": "StopDone" },
+    { "source": "RequestTransferToWash", "target": "CheckNextWafer" },
+    { "source": "CheckNextWafer", "port": "NextWafer", "target": "RequestLoadToChuck" },
+    { "source": "CheckNextWafer", "port": "Idle", "target": "WaitMappedCassette" }
+  ]
+}

@@ -441,19 +441,26 @@ public class EngineTests
     }
 
     [Fact]
-    public void Reset_ClearsHistoryAndNode()
+    public void Reset_ClearsNodeAndPreservesHistory_UntilNextStart()
     {
         var machine = new StateMachineInstance(FlowMachine(), Decision("False"));
         machine.Start();
         machine.Tick();
         machine.Tick();
+        var historyBeforeReset = machine.CaptureSnapshot().History;
+        Assert.NotEmpty(historyBeforeReset);
 
         Assert.True(machine.Reset());
 
-        var snapshot = machine.CaptureSnapshot();
-        Assert.Equal(MachineRunState.Idle, snapshot.State);
-        Assert.Null(snapshot.CurrentNodeId);
-        Assert.Empty(snapshot.History);
+        var afterReset = machine.CaptureSnapshot();
+        Assert.Equal(MachineRunState.Idle, afterReset.State);
+        Assert.Null(afterReset.CurrentNodeId);
+        Assert.Equal(historyBeforeReset, afterReset.History);
+
+        Assert.True(machine.Start());
+        var afterRestart = machine.CaptureSnapshot();
+        Assert.Equal(MachineRunState.Running, afterRestart.State);
+        Assert.Single(afterRestart.History);
     }
 
     private static StateMachineInstance CompletedMachine()

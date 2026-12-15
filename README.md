@@ -26,6 +26,7 @@
 ```mermaid
 flowchart TB
     App["samples/PizzaOrder.Demo<br/>(Pizza Shop 多層 + 並跑廚房示範應用)"]
+    App2["samples/WaferDicing.Demo<br/>(晶圓切割 5 主站 + 對位子機 Clean-Room 示範應用)"]
     UI["StateMachine.Avalonia<br/>(Canvas / WorkspaceView / Dock / Themes)"]
     Sup["StateMachine.Supervisory<br/>(SupervisoryHost / Proto.Actor / AlarmBook)"]
     Core["StateMachine.Core<br/>(Engine / ScanCoordinator / Handshake / Arbiter / AsyncResultSlot)"]
@@ -34,6 +35,9 @@ flowchart TB
     App --> UI
     App --> Core
     App -. "Analyzer (AdditionalFiles: *.sm.json)" .-> Gen
+    App2 --> UI
+    App2 --> Core
+    App2 -. "Analyzer (AdditionalFiles: *.sm.json)" .-> Gen
     UI --> Core
     Sup --> Core
 ```
@@ -45,9 +49,11 @@ flowchart TB
 | `src/StateMachine.Supervisory` | `net10.0` | 上層主控與監督層，內部以 `Proto.Actor` 協調整機狀態、模式、警報生命週期與事件匯流排 |
 | `src/StateMachine.Avalonia` | `net10.0` | Avalonia 12 視覺化元件庫，封裝 `Nodify.Avalonia` 畫布與 `Dock.Avalonia` 多窗格工作區 |
 | `samples/PizzaOrder.Demo` | `net10.0` | 雙層（`PizzaOrder` → `AddressVerification`）＋並跑廚房站（`KitchenStation`）互動示範桌面應用 |
+| `samples/WaferDicing.Demo` | `net10.0` | Clean-Room 晶圓切割機（Cassette Z 軸 Mapping／`ResourceArbiter` 搬運仲裁／`AsyncResultSlot` 視覺對位／測高換刀分支／Wash 並跑／`COOLANT_LOSS` 故障級聯）工業 HMI 示範桌面應用 |
 | `tests/StateMachine.Core.Tests` | `net10.0` | 核心引擎、階層級聯、超時、Source Generator、Handshake / Arbiter / AsyncResultSlot 行為測試 |
 | `tests/StateMachine.Supervisory.Tests` | `net10.0` | 整機主控生命週期、故障聯動、警報管理、急停、非阻塞橋接與公開 API 零洩漏測試 |
 | `tests/StateMachine.Avalonia.Tests` | `net10.0` | ViewModel、編輯 Undo/Redo、Dock 停靠、Headless UI 冒煙測試與端對端 Pizza Shop 測試 |
+| `tests/WaferDicing.Demo.Tests` | `net10.0` | 晶圓切割模擬公開邊界行為測試（復歸／載入菜單門檻、Z 軸 Mapping 與空匣防護、測高／換刀分支、多片並跑＋吹氣初清＋回匣、對位重試／退片、安全門與冷卻水級聯） |
 
 ---
 
@@ -68,12 +74,19 @@ dotnet test AvaloniaTStateMachine.slnx --configuration Release --no-build
 
 # 啟動 Pizza Shop 示範桌面應用
 dotnet run --project samples/PizzaOrder.Demo/PizzaOrder.Demo.csproj
+
+# 啟動 Wafer Dicing（晶圓切割）示範桌面應用
+dotnet run --project samples/WaferDicing.Demo/WaferDicing.Demo.csproj
 ```
 
 示範應用預設以三窗格並排同步監看三台狀態機：
 1. **`PizzaOrderMachine`**（`PizzaOrder.sm.json` + Source Generator）：主接單流程。
 2. **`AddressVerificationMachine`**（`AddressVerification.sm.json` + Source Generator）：由 `PizzaOrder` 的 `SubMachine` 節點呼叫，回傳 `Done` 或 `InvalidAddress` 決定父流程分流。
 3. **`KitchenStationMachine`**（純 C# `StateMachineBuilder`）：獨立並跑的廚房烘烤站，透過 `KitchenInterlock` 發布爐溫許可，並以 `StationHandshake<BakeOrderCommand, BakeOrderResult>` 與主流程進行 1-to-1 訂單交接。
+
+### Wafer Dicing 示範應用
+
+`samples/WaferDicing.Demo` 為 Clean-Room（純教學用虛構模擬）晶圓切割機示範，5 主站＋1 對位子機掛於單一 `ScanCoordinator`，由 `SupervisoryHost` 控管整機生命週期、模式與警報，示範 `CassetteStation`（Z 軸 Wafer Mapping 與 N-Slot 狀態）、`TransferHandler`（`ResourceArbiter` 搬運仲裁，含 `AirBlowPreClean`）、`DicingSaw`／`VisionAlignment`（`.sm.json` + Source Generator 主流程與 `AsyncResultSlot` 非同步對位子機）、`SpindleStation`（測高／換刀分支與 `COOLANT_LOSS` 故障注入）與 `WashStation`（清洗／甩乾並跑回匣）。HMI 提供一鍵復歸／載入菜單、Cassette Slot 狀態列、互鎖指示燈、故障注入與警報中心，以及 Flow Monitor／Designer 雙工作區。細節與免責聲明見 [samples/WaferDicing.Demo/README.md](samples/WaferDicing.Demo/README.md)。
 
 ---
 

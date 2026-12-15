@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="samples/PizzaOrder.Demo/PizzaOrder.Demo.csproj" />
+  <Project Path="samples/WaferDicing.Demo/WaferDicing.Demo.csproj" />
   <Project Path="src/StateMachine.Core/StateMachine.Core.csproj" />
   <Project Path="src/StateMachine.Generators/StateMachine.Generators.csproj" />
   <Project Path="src/StateMachine.Avalonia/StateMachine.Avalonia.csproj" />
@@ -7,4 +8,5 @@
   <Project Path="tests/StateMachine.Core.Tests/StateMachine.Core.Tests.csproj" />
   <Project Path="tests/StateMachine.Avalonia.Tests/StateMachine.Avalonia.Tests.csproj" />
   <Project Path="tests/StateMachine.Supervisory.Tests/StateMachine.Supervisory.Tests.csproj" />
+  <Project Path="tests/WaferDicing.Demo.Tests/WaferDicing.Demo.Tests.csproj" />
 </Solution>
