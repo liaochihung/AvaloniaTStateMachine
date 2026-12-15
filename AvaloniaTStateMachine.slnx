@@ -8,4 +8,5 @@
   <Project Path="tests/StateMachine.Core.Tests/StateMachine.Core.Tests.csproj" />
   <Project Path="tests/StateMachine.Avalonia.Tests/StateMachine.Avalonia.Tests.csproj" />
   <Project Path="tests/StateMachine.Supervisory.Tests/StateMachine.Supervisory.Tests.csproj" />
+  <Project Path="tests/WaferDicing.Demo.Tests/WaferDicing.Demo.Tests.csproj" />
 </Solution>
