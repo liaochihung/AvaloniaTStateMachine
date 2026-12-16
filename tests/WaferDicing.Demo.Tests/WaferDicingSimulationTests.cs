@@ -246,6 +246,7 @@ public sealed class WaferDicingSimulationTests
         Assert.Equal("InitCheck", simulation.DicingSaw.CurrentNodeId);
 
         simulation.SetSafetyDoorClosed(true);
+        await host.FlushEventsAsync();
         Assert.True((await host.AcknowledgeAllAlarmsAsync()).IsAccepted);
         Assert.True((await host.ResetAsync()).IsAccepted);
 

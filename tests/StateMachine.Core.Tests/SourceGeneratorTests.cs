@@ -113,8 +113,12 @@ internal static class GeneratorTestHelper
     private static IEnumerable<MetadataReference> RuntimeReferences()
     {
         var dir = System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!;
-        return Directory.GetFiles(dir, "*.dll")
-            .Select(f => (MetadataReference)MetadataReference.CreateFromFile(f));
+        var trustedAssemblies = (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? string.Empty)
+            .Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+
+        return trustedAssemblies
+            .Where(path => string.Equals(System.IO.Path.GetDirectoryName(path), dir, StringComparison.OrdinalIgnoreCase))
+            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path));
     }
 
     public static CSharpCompilation CreateBaseCompilation(params string[] userSources)
